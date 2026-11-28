@@ -41,10 +41,23 @@ class NarrowStairs(unittest.TestCase):
                                 kinds(b))
                 self.assertTrue(kinds(b) & {"bedroom", "kidsbedroom"}, kinds(b))
 
+    def test_three_wide_has_its_stairs_in_the_room(self):
+        # Too short for a stair hall: the flight rises out of the room along
+        # the wall, as in a two-up two-down (Anfield: 99 such houses).
+        for width, height, street in ((3, 7, "S"), (3, 8, "N"), (8, 3, "E"), (7, 3, "W")):
+            for seed in range(8):
+                b = build_building(width, height, levels=2, seed=seed, street=street,
+                                   profile=GB)
+                self.assertEqual(len(b.storeys), 2, (width, height, street))
+                self.assertTrue(kinds(b) & {"bedroom", "kidsbedroom"}, kinds(b))
+                self.assertEqual(len(b.stairs), 1)
+
     def test_elsewhere_nothing_changes(self):
         for width in (4, 5):
             for b in houses(width, 10, BASE) + houses(width, 10, None):
                 self.assertEqual(len(b.storeys), 1)
+        for b in houses(3, 8, BASE):
+            self.assertEqual(len(b.storeys), 1)
 
     def test_wider_british_houses_are_built_as_before(self):
         for gb, base in zip(houses(7, 10, GB), houses(7, 10, BASE)):

@@ -154,10 +154,15 @@ def build_building(width: int, height: int, levels: int = 1,
                 and min(width, height) >= NARROW_CORE_WIDE + 2):   # a tile of hall beside
             core = _pick_core(width, height, mask, rng, street, min_gap=1,
                               core_wide=NARROW_CORE_WIDE)
-    if levels > 1 and core is None:
+    stairs = None
+    if (levels > 1 and core is None and kind in (None, "house")
+            and getattr(profile, "narrow_stairs", False)):
+        stairs = _stairs_in_room(width, height, mask, street, party)
+    if levels > 1 and core is None and stairs is None:
         levels = 1          # nowhere to put a staircase, so one floor it is
 
-    stairs = _stairs_in_core(core, hug_wall=hug_wall) if core is not None and levels > 1 else None
+    if core is not None and levels > 1:
+        stairs = _stairs_in_core(core, hug_wall=hug_wall)
     lift = access.lift if access is not None else None
     shaft = shaft_door = None
     if tcore is not None:
@@ -515,6 +520,38 @@ def _shop_doors(plan: "Plan", street: str | None) -> None:
         door = _door_on_run(plan, side, wall)
         if door not in plan.doors:
             plan.doors.append(door)
+
+
+def _stairs_in_room(width: int, height: int, mask, street: str | None,
+                    party: dict | None) -> tuple[int, int, str] | None:
+    """A flight up the party wall of a house too narrow for a stair hall.
+
+    A terraced house three tiles wide is a two-up two-down with its stairs
+    rising out of the room against the next house, not a stair shaft that
+    leaves no floor: the flight (top landing and STAIR_RUN tiles) goes at
+    the back, along a side wall, the party wall first.
+    """
+    along_y = height >= width
+    span, across = (height, width) if along_y else (width, height)
+    if span < STAIR_RUN + 1 or across < 2:
+        return None
+    # The back is away from the street; a flight's top landing is its low end.
+    front_low = street == ("N" if along_y else "W")
+    start = span - STAIR_RUN if front_low else 1
+    walls = {}
+    for side in (0, across - 1):
+        line = [(side, start + i) if along_y else (start + i, side)
+                for i in range(-1, STAIR_RUN)]
+        if mask is not None and not all(mask[y][x] for x, y in line):
+            continue
+        edge = 0 if side == 0 else side + 1
+        walls[side] = sum((edge, p, "W") in (party or {}) if along_y
+                          else (p, edge, "N") in (party or {})
+                          for p in range(start - 1, start + STAIR_RUN))
+    if not walls:
+        return None
+    side = max(walls, key=lambda s: (walls[s], -s))
+    return (side, start, "N") if along_y else (start, side, "W")
 
 
 def _stair_foot(stairs: tuple[int, int, str] | None) -> tuple[int, int] | None:
