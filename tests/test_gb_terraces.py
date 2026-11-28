@@ -39,6 +39,16 @@ class TerraceWidths(unittest.TestCase):
         self.assertEqual(len(row_units(fp, None, "terrace", 0, 1.0)), 4)
         self.assertEqual(len(row_units(fp, None, "terrace", 0, 1.0, region="gb")), 6)
 
+    def test_a_shallow_terrace_leaves_no_house_too_narrow_for_its_stairs(self):
+        # Five deep, the flight runs across the house: 77 tiles cut at 5.5 m
+        # made twelve houses of six and one of five, the five at one storey.
+        units = row_units(footprint(77, 5), None, "terrace", 0, 1.0, region="gb")
+        self.assertGreaterEqual(min(max(u.width, u.height) for u in units), 6)
+        self.assertEqual(len(units), 12)
+        # deep enough for stairs front to back: cut as before
+        self.assertEqual(len(row_units(footprint(77, 9), None, "terrace", 0, 1.0,
+                                       region="gb")), 13)
+
     def test_a_british_semi_mapped_as_one_outline_is_two_houses(self):
         fp = footprint(12, 8)
         self.assertEqual(len(row_units(fp, None, "semidetached_house", 0, 1.0)), 1)
