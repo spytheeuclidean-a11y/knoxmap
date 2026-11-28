@@ -39,6 +39,18 @@ class TerraceWidths(unittest.TestCase):
         self.assertEqual(len(row_units(fp, None, "terrace", 0, 1.0)), 4)
         self.assertEqual(len(row_units(fp, None, "terrace", 0, 1.0, region="gb")), 6)
 
+    def test_a_terraces_height_is_drawn_for_one_house_not_the_row(self):
+        from knoxbuild.build import house_tiles
+        from knoxbuild.regional import area_level_pool
+        row = footprint(77, 5)                 # Anfield: a 385 m2 Victorian row
+        one = house_tiles(row, None, "terrace", 0, 1.0, True, "gb")
+        self.assertLessEqual(one, 40)
+        self.assertEqual(area_level_pool(None, one, "gb"), area_level_pool(None, 35, "gb"))
+        # a detached house, other regions, and other kinds keep their own size
+        self.assertEqual(house_tiles(footprint(12, 8), None, "yes", 0, 1.0, True, "gb"), 96)
+        self.assertEqual(house_tiles(row, None, "terrace", 0, 1.0, True, None), 385)
+        self.assertEqual(house_tiles(row, "shop", "retail", 0, 1.0, True, "gb"), 385)
+
     def test_a_british_semi_mapped_as_one_outline_is_two_houses(self):
         fp = footprint(12, 8)
         self.assertEqual(len(row_units(fp, None, "semidetached_house", 0, 1.0)), 1)

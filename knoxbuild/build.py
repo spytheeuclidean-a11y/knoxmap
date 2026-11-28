@@ -414,6 +414,21 @@ def row_units(fp, special: str | None, btag: str, n_uses: int,
                     metres_per_tile, max_side)
 
 
+def house_tiles(fp, special: str | None, btag: str, n_uses: int,
+                metres_per_tile: float, split: bool, region: str | None) -> int:
+    """The footprint a British house's storeys are drawn for: one house's.
+
+    A terrace drawn as one outline is cut into houses (row_units) after its
+    height is drawn, and the row stands at one height. Drawn for the whole
+    outline, a 385 m2 row of Victorian two-up two-downs fell in the 300+ m2
+    band and came out three storeys one time in three (Anfield).
+    """
+    if region != "gb" or special not in (None, "house"):
+        return fp.tiles
+    units = row_units(fp, special, btag, n_uses, metres_per_tile, split=split, region=region)
+    return fp.tiles // max(1, len(units))
+
+
 # Kinds with no walls and windows of their own (knoxbuild/catalog.py
 # SPECIAL_STYLES), dressed as the nearest kind that has: an army base is
 # built like a works, a station or a library like any other public building.
@@ -1836,7 +1851,9 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                                                       here):
               special = "apartment"
               commercial = True
-          levels, measured = building_levels(tags, special, fp.tiles,
+          storey_tiles = house_tiles(fp, special, btag, len(uses), metres_per_tile,
+                                     not settings.max_buildings, region)
+          levels, measured = building_levels(tags, special, storey_tiles,
                                              style_rng, here,
                                              metres_per_tile=metres_per_tile,
                                              region=region)
