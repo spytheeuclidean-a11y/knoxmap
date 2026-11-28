@@ -44,13 +44,17 @@ class NarrowStairs(unittest.TestCase):
     def test_three_wide_has_its_stairs_in_the_room(self):
         # Too short for a stair hall: the flight rises out of the room along
         # the wall, as in a two-up two-down (Anfield: 99 such houses).
+        from knoxbuild.audit import audit
         for width, height, street in ((3, 7, "S"), (3, 8, "N"), (8, 3, "E"), (7, 3, "W")):
-            for seed in range(8):
+            for seed in range(30):
                 b = build_building(width, height, levels=2, seed=seed, street=street,
                                    profile=GB)
                 self.assertEqual(len(b.storeys), 2, (width, height, street))
                 self.assertTrue(kinds(b) & {"bedroom", "kidsbedroom"}, kinds(b))
                 self.assertEqual(len(b.stairs), 1)
+                found = {k: v for k, v in audit(b, "house").items()
+                         if v and not k.startswith("stat:")}
+                self.assertEqual(found, {}, (width, height, street, seed))
 
     def test_elsewhere_nothing_changes(self):
         for width in (4, 5):
