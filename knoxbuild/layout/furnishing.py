@@ -788,18 +788,40 @@ def _place_windows(building: "Building", kind: str | None,
             have = [e for e in front_edges if e in set(storey.windows)]
             spots = [e for e in front_edges
                      if e not in doors and e not in storey.party and e not in have
-                     and e not in wall_edges and (e[0], e[1]) not in on_corner]
+                     and (e[0], e[1]) not in on_corner]
+            hung_over = set()
             while len(have) < want and spots:
-                # Over a ground-floor opening, off the wall's ends (next
-                # door's party wall), not beside another window, and then as
-                # far from the door as that allows.
+                # Over a ground-floor opening, clear of anything hung there,
+                # off the wall's ends (next door's party wall), not beside
+                # another window, and then as far from the door as that allows.
                 spot = max(spots, key=lambda e: (
-                    e in below, e not in ends,
+                    e in below, e not in wall_edges, e not in ends,
                     all(abs(e[0] - w[0]) + abs(e[1] - w[1]) > 1 for w in have),
                     min((abs(e[0] - x) + abs(e[1] - y) for x, y, _d in doors), default=0)))
                 add(spot)
                 have.append(spot)
                 spots.remove(spot)
+                if spot in wall_edges:
+                    hung_over.add(spot)
+            if hung_over:
+                # A front three tiles wide has two places for its windows, and
+                # a light switch or a picture on one left the street a blank
+                # wall (Anfield's north-facing terraces). The window wins and
+                # the switch goes back on another wall.
+                from .assemble import _relight
+                kept, unlit = [], set()
+                for piece in storey.furniture:
+                    role, fx, fy, fd = piece
+                    if _is_wall_piece(role) and any(
+                            _wall_edge(cx, cy, fd) in hung_over
+                            for cx, cy in _cells_for(role, fx, fy, fd)):
+                        if role == SWITCH:
+                            unlit.add(storey.grid[fy][fx])
+                        continue
+                    kept.append(piece)
+                storey.furniture = kept
+                storey.wall_pieces -= hung_over
+                _relight(storey, unlit, set(storey.windows) | set(storey.doors))
 
 
 # A piece against a wall should have its back to that wall. Most pieces define
