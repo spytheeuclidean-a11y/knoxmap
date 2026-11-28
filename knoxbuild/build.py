@@ -422,11 +422,18 @@ def house_tiles(fp, special: str | None, btag: str, n_uses: int,
     height is drawn, and the row stands at one height. Drawn for the whole
     outline, a 385 m2 row of Victorian two-up two-downs fell in the 300+ m2
     band and came out three storeys one time in three (Anfield).
+
+    A house of a row is a terraced house whatever its size, drawn from the
+    terraced band: drawn for 72 m2 houses, whole rows came out bungalows.
     """
     if region != "gb" or special not in (None, "house"):
         return fp.tiles
     units = row_units(fp, special, btag, n_uses, metres_per_tile, split=split, region=region)
-    return fp.tiles // max(1, len(units))
+    if len(units) < 2:
+        return fp.tiles
+    from .regional import GB_TERRACED_HOUSE_M2
+    terraced = int(GB_TERRACED_HOUSE_M2 / (metres_per_tile * metres_per_tile))
+    return min(fp.tiles // len(units), terraced)
 
 
 # Kinds with no walls and windows of their own (knoxbuild/catalog.py

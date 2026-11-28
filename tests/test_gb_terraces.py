@@ -46,6 +46,9 @@ class TerraceWidths(unittest.TestCase):
         one = house_tiles(row, None, "terrace", 0, 1.0, True, "gb")
         self.assertLessEqual(one, 40)
         self.assertEqual(area_level_pool(None, one, "gb"), area_level_pool(None, 35, "gb"))
+        # Anfield: a row of 6x12 houses is terraced houses, never a row of bungalows
+        deep = house_tiles(footprint(78, 12), None, "terrace", 0, 1.0, True, "gb")
+        self.assertNotIn(1, area_level_pool(None, deep, "gb"))
         # a detached house, other regions, and other kinds keep their own size
         self.assertEqual(house_tiles(footprint(12, 8), None, "yes", 0, 1.0, True, "gb"), 96)
         self.assertEqual(house_tiles(row, None, "terrace", 0, 1.0, True, None), 385)

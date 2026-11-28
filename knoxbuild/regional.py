@@ -302,8 +302,9 @@ CN_AREA_OVERRIDES = {
 # where the default reads a footprint that small as a bungalow. Up to 60 m2
 # it is a terraced or semi-detached house (the odd three-storey town house);
 # bungalows stand on the larger footprints, about one house in six there.
+GB_TERRACED_HOUSE_M2 = 60
 GB_AREA_OVERRIDES = {
-    None: ((60, (2, 2, 2, 2, 2, 2, 2, 3)), (120, (1, 2, 2, 2, 2, 2)),
+    None: ((GB_TERRACED_HOUSE_M2, (2, 2, 2, 2, 2, 2, 2, 3)), (120, (1, 2, 2, 2, 2, 2)),
            (300, (2, 2, 2, 3)), (None, (2, 2, 3))),
 }
 _AREA_OVERRIDES = {"cn": CN_AREA_OVERRIDES, "gb": GB_AREA_OVERRIDES}
