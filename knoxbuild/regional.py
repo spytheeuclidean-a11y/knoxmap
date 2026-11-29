@@ -251,6 +251,60 @@ def gb_house_styles() -> list[dict]:
     return _GB_STYLES
 
 
+# A Russian town: precast panel and brick blocks under flat bitumen, and in the
+# private sector timber, brick, render and painted walls under the catalog's own
+# pitched roofs. Never clapboard, sidings, logs or trailers (American wood).
+# Repeats are weights.
+RU_BASES = {"apartment": ("panel", "panel", "brick", "brick", "painted"),
+            "house": ("timber", "timber", "brick", "render", "painted")}
+# Which of Project Russia's wall groups (catalog RUS_EXTERIOR_WALLS) suit which.
+RU_MOD_WALLS = {"apartment": ("panel", "brick"),
+                "house": ("timber", "brick", "plaster")}
+
+_RU_STYLES: dict = {}
+
+
+def _russian(base: dict, block: bool) -> dict:
+    """One catalog house style as a Russian one: flat roof on a block, shutters
+    only on timber (the carved platbands of the private sector)."""
+    style = _flat_roofed(base) if block else dict(base)
+    style["name"] = f"ru_{base['name']}"
+    if base["name"] != "timber":
+        style.pop("shutters", None)
+    return style
+
+
+def ru_house_styles(kind: str | None) -> list[dict]:
+    """The styles a Russian building of this kind is built from: "apartment" for
+    a block, anything else a house. With Project Russia Tiles in use its walls
+    join the pool as well. Composed once per kind and mod state."""
+    from . import catalog as C
+    from .layout import _project_russia_ready
+
+    kind = "apartment" if kind == "apartment" else "house"
+    mods = bool(_project_russia_ready())
+    if (kind, mods) not in _RU_STYLES:
+        by_name = {s["name"]: s for s in C.HOUSE_STYLES}
+        block = kind == "apartment"
+        pool = [_russian(by_name[n], block) for n in RU_BASES[kind] if n in by_name]
+        if mods and pool:
+            donor = by_name.get("panel" if block else "timber") or by_name[RU_BASES[kind][0]]
+            inside = getattr(C, "RUS_INTERIOR_WALLS", []) or []
+            groups = getattr(C, "RUS_EXTERIOR_WALLS", {}) or {}
+            walls = [(g, w) for g in RU_MOD_WALLS[kind] for w in groups.get(g, ())]
+            for i, (group, wall) in enumerate(walls):
+                style = _russian(donor, block)
+                if group != "timber":
+                    style.pop("shutters", None)
+                style["name"] = f"ru_{wall['name']}"
+                style["exterior"] = wall["entry"]
+                if inside:
+                    style["interior"] = inside[i % len(inside)]["entry"]
+                pool.append(style)
+        _RU_STYLES[(kind, mods)] = pool
+    return _RU_STYLES[(kind, mods)]
+
+
 # ---------------------------------------------------------------------------
 # Storeys
 # ---------------------------------------------------------------------------

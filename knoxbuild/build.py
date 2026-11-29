@@ -921,7 +921,8 @@ def pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
     use_erika = _erika_ready() and MELOS_STYLE_PCT <= mod_roll < MELOS_STYLE_PCT + ERIKA_STYLE_PCT
 
     kind = BORROWED_STYLE.get(kind or "", kind)
-    if kind and (kind in C.SPECIAL_STYLES or kind in STATION_KINDS):
+    # A Russian block is built from the ru pool, not the apartment's own walls.
+    if kind and (kind in C.SPECIAL_STYLES or kind in STATION_KINDS)             and not (region == "ru" and kind == "apartment"):
         all_variants = wall_variants(kind)
         if use_melos:
             pool = [v for v in all_variants if "melos_tiles_walls_" in v.get("name", "")]
@@ -949,6 +950,15 @@ def pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
         # Dated ones too: a Victorian terrace is brick as well.
         from . import regional
         styles = regional.gb_house_styles()
+    elif region == "ru":
+        from . import regional
+        styles = regional.ru_house_styles(kind)
+        if kind == "apartment":
+            # The walls, roof and trim are Russian; the shop fronts and floors
+            # the apartment style carries stay.
+            styles = [{**C.SPECIAL_STYLES["apartment"], **s} for s in styles]
+            for s in styles:
+                s.pop("shutters", None)
     elif use_melos:
         styles = _melos_house_styles() or C.HOUSE_STYLES
     elif use_erika:
