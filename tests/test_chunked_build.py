@@ -125,6 +125,28 @@ class QuadrantBuildTests(unittest.TestCase):
             with open(os.path.join(tmp, FENCE_TILE_DEPENDENCIES), encoding="utf-8") as f:
                 self.assertEqual(json.load(f), {"DemoFences": [fence, gate]})
 
+    def test_every_part_gets_the_map_country(self):
+        # map_country reads <map>_knoxdata.json from the folder being built; a
+        # part without a copy of it built a Russian map with no region.
+        from knoxbuild import regional
+        seen = {}
+
+        def fake_build(q_dir, **_kw):
+            name = f"qmap_{os.path.basename(q_dir)}"
+            seen[name] = regional.map_country(q_dir, name)
+            return 1
+
+        with tempfile.TemporaryDirectory() as tmp:
+            south, west = 40.0, 20.0
+            dlat = 1050 / 111320.0
+            dlon = 1050 / (111320.0 * np.cos(np.radians(south)))
+            renderer.render([], south, west, south + dlat, west + dlon,
+                            meters_per_tile=1.0, output_dir=tmp, map_name="qmap")
+            knoxfiles.write(os.path.join(tmp, "qmap_knoxdata.json"), {"region": "RU"})
+            with mock.patch.object(chunked_build, "BUILD_CHUNK_MIN_CELLS", 4),                     mock.patch("knoxbuild.build.build", fake_build):
+                build(tmp, settings=Settings.from_dict({"preset": "town", "seed": 42}))
+        self.assertEqual(seen, {"qmap_q0": "RU"})
+
     def _seam_town(self, tmp, spans):
         """A 4x4-cell map built in four parts, with a 16-tile-deep house over
         each (x0, x1) given relative to the seam between parts 0 and 1.

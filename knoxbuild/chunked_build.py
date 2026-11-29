@@ -192,7 +192,8 @@ def build_chunked(
     src_bmp = os.path.join(out_dir, f"{map_name}.bmp")
     src_veg = os.path.join(out_dir, f"{map_name}_veg.bmp")
     src_hier = os.path.join(out_dir, f"{map_name}_road_hierarchy.bmp")
-    sidecars = ["_areas.geojson", "_points.json"]
+    # _knoxdata.json carries the map's country, which each part reads for its regional profile.
+    sidecars = ["_areas.geojson", "_points.json", "_knoxdata.json"]
     if apartment_plans:
         # Plans need the same pedestrian network and OSM entrances/shops in
         # each part, with the sub-projector translating them into its window.
