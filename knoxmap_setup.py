@@ -502,6 +502,7 @@ def configure_tools(tools: Path, game: Path | None) -> None:
 
         add_erikas_tiles(tools, tilesets, two_x)
         add_melos_tiles(tools, tilesets, two_x)
+        add_project_russia_tiles(tools, tilesets, two_x)
 
     # The rules last, and whether or not there is a game: the kerbs and street
     # furniture need no artwork, and the tree rules say what they are missing
@@ -631,6 +632,67 @@ def add_melos_tiles(tools: Path, tilesets: Path, two_x: Path) -> None:
     if add:
         tilesets.write_text(text.rstrip("\n") + "\n" + add, encoding="utf-8")
     say(f"      Melos Tiles set up ({len(catalog)} sheets)")
+
+
+def add_project_russia_tiles(tools: Path, tilesets: Path, two_x: Path) -> None:
+    """Project Russia Tiles, if subscribed: extract the sheets KnoxMap's Russian
+    profile uses. They come from several packs, so each is taken from the pack
+    that holds it and listed under that pack's name."""
+    import gzip
+    import json
+
+    from tools import extract_tiles
+
+    media = knoxpaths.project_russia_media()
+    if media is None:
+        say("      Project Russia Tiles not installed - skipping")
+        return
+    cat_path = Path(__file__).resolve().parent / "knoxbuild" / "data" / "project_russia_catalog.json.gz"
+    if not cat_path.is_file():
+        say("      Project Russia catalog missing - skipping")
+        return
+    with gzip.open(cat_path, "rt", encoding="utf-8") as f:
+        wanted = set(json.load(f).get("PROJECT_RUSSIA_SHEETS", ()))
+
+    catalog: dict[str, tuple[int, int]] = {}
+    for def_path in sorted(media.glob("*.tiles")):
+        for name, _fname, cols, rows, _tiles in extract_tiles.read_tiles_bin(str(def_path)):
+            if name in wanted:
+                catalog[name] = (cols, rows)
+
+    text = tilesets.read_text(encoding="utf-8", errors="replace")
+    todo = {n for n in catalog
+            if not (two_x / f"{n}.png").exists() or f"/{n}\n" not in text}
+    if todo:
+        # Which pack holds a sheet is only known by reading the packs, so a
+        # second run with everything in place skips this scan altogether.
+        pack_of: dict[str, str] = {}
+        for pack in sorted((media / "texturepacks").glob("*.pack")):
+            reader = extract_tiles.PackReader(str(pack))
+            try:
+                for _page, entries, read_png in reader.pages():
+                    for ename, *_rest in entries:
+                        parsed = extract_tiles.split_name(ename)
+                        if parsed and parsed[0] in todo:
+                            pack_of.setdefault(parsed[0], pack.name)
+                    read_png()
+            finally:
+                reader.f.close()
+        for pack in sorted(set(pack_of.values())):
+            missing = {n for n, p in pack_of.items()
+                       if p == pack and not (two_x / f"{n}.png").exists()}
+            if missing:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    extract_tiles.extract_pack(str(media / "texturepacks" / pack),
+                                               catalog, missing, str(two_x))
+        add = "".join(
+            f"tileset\n{{\n    file = {pack_of[n]}/{n}\n    size = {c},{r}\n}}\n"
+            for n, (c, r) in sorted(catalog.items())
+            if n in pack_of and f"/{n}\n" not in text
+        )
+        if add:
+            tilesets.write_text(text.rstrip("\n") + "\n" + add, encoding="utf-8")
+    say(f"      Project Russia Tiles set up ({len(catalog)} sheets)")
 
 
 # ---- 5. where the game keeps mods ---------------------------------------------------

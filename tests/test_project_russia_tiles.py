@@ -101,5 +101,88 @@ class ProjectRussiaCatalogTests(unittest.TestCase):
             self.assertEqual(tool.build_catalog(media), json.load(f))
 
 
+class ProjectRussiaSetupTests(unittest.TestCase):
+    """Setup's extraction, with the mod and the extractor faked out."""
+
+    SHEETS = sorted(C.PROJECT_RUSSIA_SHEETS)
+    DECOY = "not_in_the_catalog"
+
+    def setUp(self):
+        import knoxmap_setup
+        from tools import extract_tiles
+        self.setup, self.et = knoxmap_setup, extract_tiles
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.media = root / "media"
+        (self.media / "texturepacks").mkdir(parents=True)
+        for pack in ("one.pack", "two.pack"):
+            (self.media / "texturepacks" / pack).write_bytes(b"x")
+        (self.media / "defs.tiles").write_bytes(b"x")
+        self.tilesets = root / "tools" / "Tilesets.txt"
+        self.tilesets.parent.mkdir(parents=True)
+        self.tilesets.write_text("tileset\n{\n    file = other.pack/old\n    size = 8,8\n}\n")
+        self.two_x = root / "tools" / "Tiles" / "2x"
+        half = len(self.SHEETS) // 2
+        self.holds = {"one.pack": self.SHEETS[:half],
+                      "two.pack": self.SHEETS[half:] + [self.DECOY]}
+        self.said: list[str] = []
+        self.extracted: list[tuple[str, set]] = []
+
+    def _pages(self, pack_path):
+        names = self.holds[Path(pack_path).name]
+
+        class Reader:
+            f = mock.Mock()
+
+            def pages(_self):
+                yield "page", [(f"{n}_0", 0, 0, 8, 8, 0, 0, 8, 8) for n in names], lambda: b""
+        return Reader()
+
+    def _extract(self, pack_path, catalog, wanted, out_dir, merge=False):
+        self.extracted.append((Path(pack_path).name, set(wanted)))
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+        for n in wanted:
+            (Path(out_dir) / f"{n}.png").write_bytes(b"x")
+        return set(wanted)
+
+    def _run(self, media):
+        defs = [(n, n + ".png", 2, 3, {}) for n in self.SHEETS + [self.DECOY]]
+        with mock.patch.object(knoxpaths, "project_russia_media", return_value=media), \
+                mock.patch.object(self.setup, "say", side_effect=self.said.append), \
+                mock.patch.object(self.et, "read_tiles_bin", return_value=defs), \
+                mock.patch.object(self.et, "PackReader", side_effect=self._pages), \
+                mock.patch.object(self.et, "extract_pack", side_effect=self._extract):
+            self.setup.add_project_russia_tiles(self.tilesets.parent, self.tilesets, self.two_x)
+
+    def test_setup_skips_quietly_without_the_mod(self):
+        self._run(None)
+        self.assertEqual(len(self.said), 1)
+        self.assertIn("not installed - skipping", self.said[0])
+        self.assertFalse(self.two_x.exists())
+        self.assertNotIn("Russia", self.tilesets.read_text())
+
+    def test_setup_adds_only_catalog_sheets(self):
+        self._run(self.media)
+        asked = {n for _pack, wanted in self.extracted for n in wanted}
+        self.assertEqual(asked, set(self.SHEETS))
+        self.assertEqual({p for p, _ in self.extracted}, {"one.pack", "two.pack"})
+        text = self.tilesets.read_text()
+        for pack, names in self.holds.items():
+            for n in names:
+                line = f"file = {pack}/{n}\n    size = 2,3"
+                self.assertEqual(text.count(line), 0 if n == self.DECOY else 1, n)
+        self.assertTrue((self.two_x / "edit_ddd_RUS_Walls_house.png").exists())
+        self.assertFalse((self.two_x / f"{self.DECOY}.png").exists())
+
+    def test_second_run_extracts_and_adds_nothing(self):
+        self._run(self.media)
+        before = self.tilesets.read_text()
+        self.extracted.clear()
+        self._run(self.media)
+        self.assertEqual(self.extracted, [])
+        self.assertEqual(self.tilesets.read_text(), before)
+
+
 if __name__ == "__main__":
     unittest.main()
