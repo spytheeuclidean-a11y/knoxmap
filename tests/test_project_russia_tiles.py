@@ -208,3 +208,91 @@ class ProjectRussiaSetupTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProjectRussiaBuildDecisionTests(unittest.TestCase):
+    def tearDown(self):
+        from knoxbuild.layout import furnishing
+        furnishing._PROJECT_RUSSIA.clear()
+        furnishing._PROJECT_RUSSIA_ALLOWED.clear()
+
+    def test_wanted_truth_table(self):
+        from knoxbuild.build import project_russia_wanted
+        for setting in ("auto", "on", "off"):
+            for region in ("ru", "gb", None):
+                for vanilla in (0, 1):
+                    want = (not vanilla and (setting == "on" or (setting == "auto" and region == "ru")))
+                    self.assertIs(project_russia_wanted(setting, region, vanilla), want,
+                                  (setting, region, vanilla))
+
+    def test_not_ready_when_mod_missing(self):
+        from knoxbuild.layout import furnishing
+        with mock.patch.object(knoxpaths, "project_russia_ready", return_value=False):
+            furnishing.use_project_russia_tiles(True)
+            self.assertFalse(furnishing._project_russia_ready())
+
+    def test_ready_when_allowed_and_installed_and_asked_once(self):
+        from knoxbuild.layout import furnishing
+        with mock.patch.object(knoxpaths, "project_russia_ready", return_value=True) as ready:
+            furnishing.use_project_russia_tiles(True)
+            self.assertTrue(furnishing._project_russia_ready())
+            self.assertTrue(furnishing._project_russia_ready())
+            self.assertEqual(ready.call_count, 1)
+
+    def test_not_ready_when_not_allowed(self):
+        from knoxbuild.layout import furnishing
+        with mock.patch.object(knoxpaths, "project_russia_ready", return_value=True):
+            furnishing.use_project_russia_tiles(False)
+            self.assertFalse(furnishing._project_russia_ready())
+
+    def test_env_override_turns_it_off(self):
+        from knoxbuild.layout import furnishing
+        with mock.patch.object(knoxpaths, "project_russia_ready", return_value=True), \
+                mock.patch.dict("os.environ", {"KNOXMAP_NO_MOD_TILES": "1"}):
+            furnishing.use_project_russia_tiles(True)
+            self.assertFalse(furnishing._project_russia_ready())
+
+    def test_use_mod_tiles_leaves_it_alone(self):
+        from knoxbuild.layout import furnishing
+        with mock.patch.object(knoxpaths, "project_russia_ready", return_value=True):
+            furnishing.use_project_russia_tiles(True)
+            furnishing.use_mod_tiles(False)
+            self.assertTrue(furnishing._project_russia_ready())
+
+    def test_fingerprint_follows_it(self):
+        from knoxbuild import build
+        with mock.patch("knoxbuild.layout._project_russia_ready", return_value=False):
+            off = build._code_fingerprint()
+        with mock.patch("knoxbuild.layout._project_russia_ready", return_value=True):
+            on = build._code_fingerprint()
+        self.assertNotEqual(off, on)
+
+
+class ProjectRussiaRequireTests(unittest.TestCase):
+    """mod.info asks for the mod only when a compiled lot used one of its sheets."""
+
+    def _require(self, *lots: bytes) -> list[str]:
+        from tools import make_map_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "project"
+            (project / "lots").mkdir(parents=True)
+            (project / "buildings").mkdir()
+            for i, body in enumerate(lots):
+                (project / "lots" / f"world_{i}_0.lotheader").write_bytes(body)
+            mods = Path(tmp) / "mods"
+            root, _n, _extras = make_map_mod.package(str(project), "My Map", "mymap",
+                                                     mods_dir=str(mods))
+            info = (Path(root) / "mod.info").read_text(encoding="utf-8")
+        line = [ln for ln in info.splitlines() if ln.startswith("require=")]
+        return line[0][len("require="):].split(",") if line else []
+
+    def test_only_when_used(self):
+        self.assertNotIn(knoxpaths.PROJECT_RUSSIA_MOD_ID, self._require(b"plain tiles"))
+        sheet = C.PROJECT_RUSSIA_SHEETS[-1].encode()
+        self.assertEqual(self._require(b"plain", b"x" + sheet + b"_3"), [knoxpaths.PROJECT_RUSSIA_MOD_ID])
+
+    def test_with_melos_each_id_once(self):
+        sheet = C.PROJECT_RUSSIA_SHEETS[0].encode()
+        got = self._require(b"melos_tiles_walls_01 " + sheet, sheet, b"melos_tiles_x")
+        self.assertEqual(sorted(got), sorted([knoxpaths.MELOS_TILES_MOD_ID,
+                                              knoxpaths.PROJECT_RUSSIA_MOD_ID]))

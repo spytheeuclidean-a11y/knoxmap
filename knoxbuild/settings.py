@@ -181,6 +181,7 @@ class Settings:
     arch_style: str = "auto"
 
     # Russian-built map tiles: auto detects a Russian map, on/off force it.
+    # Only takes effect when the Project Russia Tiles mod is installed.
     project_russia_tiles: str = "auto"
 
     # How tall the buildings OpenStreetMap says nothing about come out.
