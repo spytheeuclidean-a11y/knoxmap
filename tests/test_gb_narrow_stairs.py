@@ -56,6 +56,35 @@ class NarrowStairs(unittest.TestCase):
                          if v and not k.startswith("stat:")}
                 self.assertEqual(found, {}, (width, height, street, seed))
 
+    def test_the_flight_can_be_climbed_from_its_foot_whichever_side_the_street_is(self):
+        # A flight is entered from its high end. With the street to the north
+        # or west it stood against the back wall, so no one could step onto
+        # it from the ground floor; and a bin or a sofa beside the foot shut
+        # it in, because the walkway was drawn straight down the flight.
+        from knoxbuild.layout.core import STAIR_RUN
+        from knoxbuild.layout.furnishing import _blocks, _is_wall_piece, _tiles_under
+        for width, height, street in ((3, 7, "S"), (3, 8, "N"), (8, 3, "E"), (7, 3, "W"),
+                                      (3, 7, "N"), (7, 3, "W")):
+            ww, hh = (width, height) if street in "SN" else (height, width)
+            for seed in range(25):
+                b = build_building(ww, hh, levels=2, seed=seed, street=street, profile=GB)
+                x, y, d = b.stairs[0]
+                dx, dy = (0, 1) if d == "N" else (1, 0)
+                foot = (x + dx * STAIR_RUN, y + dy * STAIR_RUN)
+                ground = b.storeys[0]
+                rows, cols = len(ground.grid), len(ground.grid[0])
+                inside = lambda p: 0 <= p[1] < rows and 0 <= p[0] < cols and ground.grid[p[1]][p[0]]
+                solid = {t for role, fx, fy, o in ground.furniture
+                         if _blocks(role) and not _is_wall_piece(role)
+                         for t in _tiles_under(role, fx, fy, o)}
+                flight = {(x + dx * i, y + dy * i) for i in range(STAIR_RUN)}
+                where = (width, height, street, seed)
+                self.assertTrue(inside(foot), where)
+                self.assertNotIn(foot, solid, where)
+                step = [(foot[0] + a, foot[1] + c) for a, c in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+                self.assertTrue(any(inside(p) and p not in solid and p not in flight
+                                    for p in step), where)
+
     def test_elsewhere_nothing_changes(self):
         for width in (4, 5):
             for b in houses(width, 10, BASE) + houses(width, 10, None):

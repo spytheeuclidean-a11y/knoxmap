@@ -1585,6 +1585,9 @@ def _room_walkway(plan: Plan, idx: int, door_tiles: set,
         sx, sy, sd = stairs
         dx, dy = (0, 1) if sd == "N" else (1, 0)
         entries += [(sx - dx, sy - dy), (sx + dx * STAIR_RUN, sy + dy * STAIR_RUN)]
+        # A flight standing in the room is not floor to walk: the path from its
+        # top to its foot goes round it, not down it, or it keeps nothing clear.
+        cells = cells - {(sx + dx * i, sy + dy * i) for i in range(STAIR_RUN)}
     walk = FR.walkway(cells, entries)
     clear = door_tiles & cells
     todo = sorted(walk)
@@ -2310,9 +2313,10 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                              pieces=STORE_PIECES, most=STORE_MAX_PIECES)
         plan.sleeve |= sleeve
         if not r.is_core:
-            # A narrow house's flight stands in its room (assemble._stairs_in_room).
+            # A narrow house's flight stands in its room (assemble._stairs_in_room):
+            # a bin on the walkway, which reaches its foot, cut the foot off.
             interiors.dress_room(plan, idx, r, random.Random(f"{room_seed}:dress"),
-                                 door_edges, no_go | stair_tiles, keeps_open, walk,
+                                 door_edges, no_go | stair_tiles | walk, keeps_open, walk,
                                  stairs=stair_tiles)
 
 

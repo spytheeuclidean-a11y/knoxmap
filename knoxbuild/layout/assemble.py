@@ -533,15 +533,17 @@ def _stairs_in_room(width: int, height: int, mask, street: str | None,
     """
     along_y = height >= width
     span, across = (height, width) if along_y else (width, height)
-    if span < STAIR_RUN + 1 or across < 2:
+    # A flight is climbed from its high end, so that end needs a tile of floor
+    # to step from: the top landing, the flight and the foot are STAIR_RUN + 2.
+    if span < STAIR_RUN + 2 or across < 2:
         return None
     # The back is away from the street; a flight's top landing is its low end.
     front_low = street == ("N" if along_y else "W")
-    start = span - STAIR_RUN if front_low else 1
+    start = span - STAIR_RUN - 1 if front_low else 1
     walls = {}
     for side in (0, across - 1):
         line = [(side, start + i) if along_y else (start + i, side)
-                for i in range(-1, STAIR_RUN)]
+                for i in range(-1, STAIR_RUN + 1)]
         if mask is not None and not all(mask[y][x] for x, y in line):
             continue
         edge = 0 if side == 0 else side + 1
