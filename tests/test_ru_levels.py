@@ -1,0 +1,59 @@
+import hashlib
+import random
+
+import pytest
+
+from knoxbuild.build import DEFAULT_LEVELS, building_levels
+from knoxbuild.regional import AREA_LEVEL_TABLE, area_level_pool
+from knoxbuild.settings import Settings
+
+
+def test_apartment_pools():
+    pool = area_level_pool("apartment", 300, "ru")
+    assert pool and set(pool) <= {5, 9}
+    assert max(set(pool), key=pool.count) == 5
+    assert set(area_level_pool("apartment", 900, "ru")) & {9, 12, 16}
+
+
+def test_houses_are_one_or_two():
+    assert set(area_level_pool(None, 80, "ru")) <= {1, 2}
+
+
+@pytest.mark.parametrize("region", [None, "gb", "cn", "ru"])
+def test_tagged_levels_beat_the_table(region):
+    levels, measured = building_levels({"building:levels": "7"}, "apartment", 400,
+                                       random.Random(0), Settings(max_levels=12),
+                                       metres_per_tile=2.0, region=region)
+    assert (levels, measured) == (7, True)
+
+
+@pytest.mark.parametrize("region", [None, "ru"])
+def test_clamped_by_max_levels(region):
+    s = Settings(max_levels=6)
+    tagged = building_levels({"building:levels": "16"}, "apartment", 400,
+                             random.Random(0), s, metres_per_tile=2.0, region=region)
+    assert tagged == (6, True)
+    for seed in range(40):
+        levels, measured = building_levels({}, "apartment", 4000, random.Random(seed),
+                                           s, metres_per_tile=2.0, region=region)
+        assert 1 <= levels <= 6 and not measured
+
+
+@pytest.mark.parametrize("tags", [{}, {"building:levels": "9"}, {"building:levels": "x"}])
+@pytest.mark.parametrize("kind", [None, "apartment", "shop"])
+@pytest.mark.parametrize("tiles", [0, 1, 3])
+def test_tiny_outline_on_ru_map(tags, kind, tiles):
+    levels, _ = building_levels(tags, kind, tiles, random.Random(1),
+                                Settings(max_levels=6), metres_per_tile=1.0, region="ru")
+    assert 1 <= levels <= 6
+
+
+def test_us_gb_cn_pools_unchanged():
+    # Digest of every pool from the code before the ru table existed.
+    kinds = sorted(set(AREA_LEVEL_TABLE) | set(DEFAULT_LEVELS) | {"mall", "castle", "zzz"},
+                   key=str)
+    areas = [10, 60, 100, 120, 150, 300, 301, 600, 800, 900, 2000, 2500, 5000]
+    got = {f"{r}|{k}|{a}": area_level_pool(k, a, r)
+           for r in (None, "gb", "cn", "us") for k in kinds for a in areas}
+    digest = hashlib.sha256(repr(sorted(got.items())).encode()).hexdigest()
+    assert digest == "ab6725226143793aeb4e5fa346b48c956e7cca8f62590176a28039a7250d3fc3"

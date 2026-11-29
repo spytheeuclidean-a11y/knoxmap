@@ -378,7 +378,16 @@ GB_AREA_OVERRIDES = {
     None: ((60, (2, 2, 2, 2, 2, 2, 2, 3)), (120, (1, 2, 2, 2, 2, 2)),
            (300, (2, 2, 2, 3)), (None, (2, 2, 3))),
 }
-_AREA_OVERRIDES = {"cn": CN_AREA_OVERRIDES, "gb": GB_AREA_OVERRIDES}
+# Russian housing: the Soviet series are five storeys (khrushchevka), nine
+# (the panel block) and 12-16 (the later towers); a house is one or two storeys
+# (a dacha, a village izba). Unmeasured against OSM level counts: tune once
+# the test maps' histograms are in.
+RU_AREA_OVERRIDES = {
+    "apartment": ((300, (5, 5, 5, 9)), (600, (5, 9, 9)), (None, (9, 9, 12, 16))),
+    None: ((120, (1, 1, 2)), (None, (2, 2, 3))),
+}
+_AREA_OVERRIDES = {"cn": CN_AREA_OVERRIDES, "gb": GB_AREA_OVERRIDES,
+                   "ru": RU_AREA_OVERRIDES}
 
 
 # ---------------------------------------------------------------------------
