@@ -384,11 +384,19 @@ def row_units(fp, special: str | None, btag: str, n_uses: int,
     if special == "mall" and max_side is None and \
             fp.tiles * metres_per_tile * metres_per_tile <= MALL_MAX_M2:
         return [fp]
-    if region == "gb" and special == "garage" and btag == "garages":
-        # A British block of lock-up garages: one door each, side by side.
-        from .regional import GB_LOCKUP_FRONTAGE_M
-        unit = max(1, int(round(GB_LOCKUP_FRONTAGE_M / metres_per_tile)))
-        return _cut_big(split_row(fp, unit), metres_per_tile, max_side)
+    if region in ("gb", "ru") and special == "garage" and btag == "garages":
+        # A block of lock-up garages (GB) or a garage cooperative (RU): one
+        # door each, side by side.
+        from .footprint import MIN_ROOM_SIDE
+        from .regional import GB_LOCKUP_FRONTAGE_M, RU_GARAGE_FRONTAGE_M
+        frontage = {"gb": GB_LOCKUP_FRONTAGE_M, "ru": RU_GARAGE_FRONTAGE_M}[region]
+        unit = max(1, int(round(frontage / metres_per_tile)))
+        # split_at drops any piece under MIN_ROOM_SIDE, so a 3.5 m cut at a
+        # metre a tile (4 tiles) would drop them all; RU holds the cut to a
+        # room's width instead. GB keeps its 5 m cut exactly as it was.
+        return _cut_big(split_row(fp, unit,
+                                  min_unit=MIN_ROOM_SIDE if region == "ru" else 1),
+                        metres_per_tile, max_side)
     if special not in ROW_KINDS and btag not in TERRACE_TAGS:
         return _cut_big([fp], metres_per_tile, max_side)
     long_side = max(fp.width, fp.height) * metres_per_tile
@@ -921,7 +929,9 @@ def pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
     use_erika = _erika_ready() and MELOS_STYLE_PCT <= mod_roll < MELOS_STYLE_PCT + ERIKA_STYLE_PCT
 
     kind = BORROWED_STYLE.get(kind or "", kind)
-    if kind and (kind in C.SPECIAL_STYLES or kind in STATION_KINDS):
+    # A Russian block is built from the ru pool, not the apartment's own walls.
+    if (kind and (kind in C.SPECIAL_STYLES or kind in STATION_KINDS)
+            and not (region == "ru" and kind == "apartment")):
         all_variants = wall_variants(kind)
         if use_melos:
             pool = [v for v in all_variants if "melos_tiles_walls_" in v.get("name", "")]
@@ -949,6 +959,15 @@ def pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
         # Dated ones too: a Victorian terrace is brick as well.
         from . import regional
         styles = regional.gb_house_styles()
+    elif region == "ru":
+        from . import regional
+        styles = regional.ru_house_styles(kind)
+        if kind == "apartment":
+            # The walls, roof and trim are Russian; the shop fronts and floors
+            # the apartment style carries stay.
+            styles = [{**C.SPECIAL_STYLES["apartment"], **s} for s in styles]
+            for s in styles:
+                s.pop("shutters", None)
     elif use_melos:
         styles = _melos_house_styles() or C.HOUSE_STYLES
     elif use_erika:
