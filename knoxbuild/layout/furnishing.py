@@ -1703,9 +1703,11 @@ def _furnish(plan: Plan, storey_rng: random.Random,
     # Tiles of the flight. A switch hung there would be deleted along with the
     # furniture cleared off the staircase, leaving the stair hall dark.
     stair_tiles: set[tuple[int, int]] = set()
+    flight_tiles: set[tuple[int, int]] = set()      # the steps alone, not the tiles round them
     for sx, sy, sd in ([stairs] if stairs is not None else []) + list(additional_stairs):
         dx, dy = (0, 1) if sd == "N" else (1, 0)
         stair_tiles.update((sx + dx * i, sy + dy * i) for i in range(STAIR_RUN))
+        flight_tiles.update((sx + dx * i, sy + dy * i) for i in range(STAIR_RUN))
         if plan.kind in HOUSE_LIKE_KINDS:
             # Nobody walks straight onto a flight: a wardrobe diagonal from its
             # foot leaves one tile to squeeze past. Both ends keep their tile
@@ -1808,6 +1810,18 @@ def _furnish(plan: Plan, storey_rng: random.Random,
             for x, y, facing in by_reach:
                 if hang(SWITCH, x, y, facing):
                     break
+            else:
+                # A small hall can be all stair ends. A switch hangs on the
+                # wall and takes no floor, so any tile but the steps will do.
+                for x, y, facing in sorted(
+                        (x, y, f) for y in range(r.y0, r.y1 + 1) for x in range(r.x0, r.x1 + 1)
+                        if plan.grid[y][x] == idx and (x, y) not in flight_tiles
+                        and (x, y) in stair_tiles
+                        for f, nx, ny in (("N", x, y - 1), ("S", x, y + 1),
+                                          ("W", x - 1, y), ("E", x + 1, y))
+                        if _room_at(plan, nx, ny) != idx):
+                    if hang(SWITCH, x, y, facing):
+                        break
 
         # The walkway: a path joining this room's ways in, or a spine from its
         # one door, that nothing standing may cover. Placed round it rather
