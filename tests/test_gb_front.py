@@ -36,6 +36,13 @@ class BritishFronts(unittest.TestCase):
         big = [building(102, 102, 56, 30), building(102, 136, 56, 22)]
         self.assertGreater(paved_fraction(run(big, "GB"), (101, 101, 159, 159)), 0.2)
 
+    def test_a_terraced_row_drawn_as_one_outline_gets_none_either(self):
+        # Ten houses in a row is 56 x 12 m, over GB_HOUSE_MAX_M2, but it is
+        # a terrace, not a works: Anfield's rows stood on a paved apron.
+        rows = [building(102, y, 56, 12) for y in (102, 116, 130, 144)]
+        self.assertEqual(paved_fraction(run(rows, "GB"), (101, 101, 159, 159)), 0.0)
+        self.assertGreater(paved_fraction(run(rows, None), (101, 101, 159, 159)), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
