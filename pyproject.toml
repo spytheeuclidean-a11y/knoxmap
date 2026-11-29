@@ -42,6 +42,9 @@ select = ["E9", "F63", "F7", "F82", "F401", "F405", "F811", "F841",
 # test starts, which hides the tests that would have run.
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# -n auto: pytest-xdist, ~3.5x faster on 16 cores. Fast loop: -m "not slow".
+addopts = "-n auto"
+markers = ["slow: over ~35s; listed in tests/conftest.py, skipped by -m 'not slow'"]
 norecursedirs = ["update", ".pre87_backup", "vendor", "cache", "output",
                  "graphify-out", "graft", "rust", ".venv", "node_modules"]
 
