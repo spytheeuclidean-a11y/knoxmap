@@ -390,6 +390,12 @@ def _load_tables() -> dict:
             tables["MELOS"] = json.load(f)
     else:
         tables["MELOS"] = {}
+    russia_path = data_dir / "project_russia_catalog.json.gz"
+    if russia_path.is_file():
+        with gzip.open(russia_path, "rt", encoding="utf-8") as f:
+            tables["RUSSIA"] = json.load(f)
+    else:
+        tables["RUSSIA"] = {}
     return tables
 
 
@@ -397,6 +403,8 @@ _TABLES = _load_tables()
 _MELOS = _TABLES.get("MELOS", {})
 FURNITURE = _TABLES["FURNITURE"]
 FURNITURE.update(_MELOS.get("FURNITURE", {}))
+_RUSSIA = _TABLES.get("RUSSIA", {})
+FURNITURE.update(_RUSSIA.get("FURNITURE", {}))
 
 # Furniture layer per role; anything but Furniture sits on a wall.
 FURNITURE_LAYERS = {'armchair': 'Furniture',
@@ -801,6 +809,18 @@ MELOS_STOREFRONTS = _MELOS.get("MELOS_STOREFRONTS", [])
 MELOS_SIGNS = _MELOS.get("MELOS_SIGNS", {"N": [], "W": []})
 MELOS_EXTERIOR_WALLS = _MELOS.get("MELOS_EXTERIOR_WALLS", {})
 MELOS_INTERIOR_WALLS = _MELOS.get("MELOS_INTERIOR_WALLS", [])
+
+# Tables from Project Russia Tiles (workshop 3832384016), used only when that mod is
+# installed; see knoxpaths.project_russia_ready. PROJECT_RUSSIA_SHEETS is every sheet the
+# tables draw on, which is how a compiled lot is recognised as having used the mod.
+# RUS_ROOFS entries hold "slopes" and "tops" only: caps and the rest come from the style.
+PROJECT_RUSSIA_SHEETS = _RUSSIA.get("PROJECT_RUSSIA_SHEETS", [])
+RUS_EXTERIOR_WALLS = _RUSSIA.get("RUS_EXTERIOR_WALLS", {})
+RUS_INTERIOR_WALLS = _RUSSIA.get("RUS_INTERIOR_WALLS", [])
+RUS_DOORS = _RUSSIA.get("RUS_DOORS", [])
+RUS_ROOFS = _RUSSIA.get("RUS_ROOFS", [])
+RUS_FURNITURE = _RUSSIA.get("FURNITURE", {})
+
 
 def _erika_wall_entry(sheet: str, base: int, category: str) -> dict:
     tiles = {
@@ -1362,6 +1382,7 @@ FURNITURE_LAYERS.update({'altar': 'Furniture',
  'weight_machine': 'Furniture',
  'weight_machine_alt': 'Furniture'})
 FURNITURE_LAYERS.update(_MELOS.get("FURNITURE_LAYERS", {}))
+FURNITURE_LAYERS.update(_RUSSIA.get("FURNITURE_LAYERS", {}))
 POSTERS = ['poster_0', 'poster_1', 'poster_2', 'poster_3', 'poster_4', 'poster_5', 'poster_6', 'poster_7']
 
 
