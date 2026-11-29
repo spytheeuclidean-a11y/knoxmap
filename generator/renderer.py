@@ -910,7 +910,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
         hierarchy = pool.submit(_road_hierarchy_image, buckets, proj)
         _clear_road_vegetation(vegetation, landscape)
         _paint_road_details(vegetation, landscape, buckets, proj,
-                            smooth_edges=(road_layout != 5))
+                            smooth_edges=(road_layout != 5), country=country)
         # The threshold bars go on last of all: they are pale concrete inside
         # the strip, and the kerb pass draws a kerb where concrete meets asphalt.
         try:
