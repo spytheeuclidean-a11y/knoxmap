@@ -137,6 +137,41 @@ def _mark_two_tile_notches(fg, bg):
     return out
 
 
+# Soviet avenues are drawn as bundles of parallel carriageways, and between two
+# of them OSM's own geometry leaves a strip of grass a tile or two wide that
+# wanders with the rasterising and reads as a wobbly green thread. Real
+# medians are wider; anything up to this many tiles between two roads is
+# closed (Russia, Belarus and Kazakhstan only).
+RU_MEDIAN_SLIVER_TILES = 2
+
+
+def _close_median_slivers(landscape: Image.Image, asphalt, is_colour) -> None:
+    """Fill grass up to RU_MEDIAN_SLIVER_TILES wide that has asphalt on both
+    sides of it, along either axis, with the asphalt beside it."""
+    import numpy as np
+
+    w, h = landscape.size
+    strip, pad = 1024, RU_MEDIAN_SLIVER_TILES + 1
+    grass = (C.DARK_GRASS, C.MEDIUM_GRASS, C.LIGHT_GRASS)
+    for y0 in range(0, h, strip):
+        y1 = min(h, y0 + strip)
+        top, bottom = max(0, y0 - pad), min(h, y1 + pad)
+        ground = np.asarray(landscape.crop((0, top, w, bottom))).copy()
+        for axis in (1, 0):
+            g = ground if axis == 1 else ground.transpose(1, 0, 2)
+            road = is_colour(g, asphalt)
+            verge = is_colour(g, grass)
+            for run in range(1, RU_MEDIAN_SLIVER_TILES + 1):
+                mask = road[:, :-run - 1] & road[:, run + 1:]
+                for k in range(1, run + 1):
+                    mask &= verge[:, k:g.shape[1] - run - 1 + k]
+                ys, xs = np.nonzero(mask)
+                for y, x in zip(ys.tolist(), xs.tolist()):
+                    g[y, x + 1:x + 1 + run] = g[y, x]
+        rows = slice(y0 - top, y0 - top + (y1 - y0))
+        landscape.paste(Image.fromarray(ground[rows]), (0, y0))
+
+
 def _smooth_road_edges(landscape: Image.Image, asphalt, is_colour) -> None:
     """Fill one-tile notches along the edge of the road, and shave one-tile bumps.
 
@@ -363,7 +398,7 @@ def _paint_kerbs(veg: Image.Image, landscape: Image.Image, asphalt, is_colour) -
 
 def _paint_road_details(veg: Image.Image, landscape: Image.Image,
                         buckets: dict[str, list[OSMFeature]], proj: Projector,
-                        smooth_edges: bool = True) -> None:
+                        smooth_edges: bool = True, country: str | None = None) -> None:
     """Kerbs where pavement meets the road, and lines down two-lane roads.
 
     Asphalt ran straight into the pavement with nothing between them, and a
@@ -386,6 +421,8 @@ def _paint_road_details(veg: Image.Image, landscape: Image.Image,
             mask |= same
         return mask
 
+    if country in RU_COUNTRIES:
+        _close_median_slivers(landscape, asphalt, is_colour)
     if smooth_edges:
         _smooth_road_edges(landscape, asphalt, is_colour)
     _paint_kerbs(veg, landscape, asphalt, is_colour)
