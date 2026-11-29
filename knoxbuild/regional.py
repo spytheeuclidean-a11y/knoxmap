@@ -455,6 +455,9 @@ def row_storeys(pairs, storeys: list[int], measured: list[bool]) -> dict[int, in
 # car. A real lock-up is about 3 m wide, but a footprint is never cut narrower
 # than footprint.MIN_ROOM_SIDE (5) and the layout needs as much.
 GB_LOCKUP_FRONTAGE_M = 5.0
+# A Russian garage cooperative's boxes are about 3.5 m across; the cut is held
+# to a room's width all the same (see row_units).
+RU_GARAGE_FRONTAGE_M = 3.5
 # Terraced streets have no drives, so their cars stand at the kerb, along
 # both sides of nearly every residential street. By road_hierarchy code
 # (3 residential, 4 tertiary); the rest keep the default rates.

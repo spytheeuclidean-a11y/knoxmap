@@ -384,11 +384,19 @@ def row_units(fp, special: str | None, btag: str, n_uses: int,
     if special == "mall" and max_side is None and \
             fp.tiles * metres_per_tile * metres_per_tile <= MALL_MAX_M2:
         return [fp]
-    if region == "gb" and special == "garage" and btag == "garages":
-        # A British block of lock-up garages: one door each, side by side.
-        from .regional import GB_LOCKUP_FRONTAGE_M
-        unit = max(1, int(round(GB_LOCKUP_FRONTAGE_M / metres_per_tile)))
-        return _cut_big(split_row(fp, unit), metres_per_tile, max_side)
+    if region in ("gb", "ru") and special == "garage" and btag == "garages":
+        # A block of lock-up garages (GB) or a garage cooperative (RU): one
+        # door each, side by side.
+        from .footprint import MIN_ROOM_SIDE
+        from .regional import GB_LOCKUP_FRONTAGE_M, RU_GARAGE_FRONTAGE_M
+        frontage = {"gb": GB_LOCKUP_FRONTAGE_M, "ru": RU_GARAGE_FRONTAGE_M}[region]
+        unit = max(1, int(round(frontage / metres_per_tile)))
+        # split_at drops any piece under MIN_ROOM_SIDE, so a 3.5 m cut at a
+        # metre a tile (4 tiles) would drop them all; RU holds the cut to a
+        # room's width instead. GB keeps its 5 m cut exactly as it was.
+        return _cut_big(split_row(fp, unit,
+                                  min_unit=MIN_ROOM_SIDE if region == "ru" else 1),
+                        metres_per_tile, max_side)
     if special not in ROW_KINDS and btag not in TERRACE_TAGS:
         return _cut_big([fp], metres_per_tile, max_side)
     long_side = max(fp.width, fp.height) * metres_per_tile
