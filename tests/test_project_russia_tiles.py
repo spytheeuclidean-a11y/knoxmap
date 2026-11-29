@@ -44,6 +44,8 @@ class ProjectRussiaPathTests(unittest.TestCase):
                 sheet = tools / "Tiles" / "2x" / "edit_ddd_RUS_Walls_house.png"
                 sheet.parent.mkdir(parents=True)
                 sheet.write_bytes(b"x")
+                self.assertFalse(knoxpaths.project_russia_ready())    # interior sheet alone
+                (sheet.parent / "podjezd_walls_outside_1.png").write_bytes(b"x")
                 self.assertTrue(knoxpaths.project_russia_ready())
 
 
@@ -69,6 +71,7 @@ class ProjectRussiaCatalogTests(unittest.TestCase):
 
     def test_sheet_list_covers_every_sprite_and_the_ready_sentinel(self):
         self.assertIn("edit_ddd_RUS_Walls_house", C.PROJECT_RUSSIA_SHEETS)
+        self.assertIn("podjezd_walls_outside_1", C.PROJECT_RUSSIA_SHEETS)
         sheets = set(C.PROJECT_RUSSIA_SHEETS)
         used: list[str] = []
         for group in C.RUS_EXTERIOR_WALLS.values():

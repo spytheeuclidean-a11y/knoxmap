@@ -998,12 +998,16 @@ def project_russia_media() -> Path | None:
 
 
 def project_russia_ready() -> bool:
-    """Project Russia Tiles is installed and its sheets are in the map tools."""
+    """Project Russia Tiles is installed and its sheets are in the map tools.
+
+    One interior and one exterior sheet stand for the set: a partial Setup
+    extract can hold the first without the walls a building is drawn from."""
     tools = mapping_tools_dir()
     return bool(
         project_russia_media()
         and tools
         and _exists(tools / "Tiles" / "2x" / "edit_ddd_RUS_Walls_house.png")
+        and _exists(tools / "Tiles" / "2x" / "podjezd_walls_outside_1.png")
     )
 
 
