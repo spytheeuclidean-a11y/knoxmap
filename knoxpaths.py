@@ -997,6 +997,26 @@ def project_russia_media() -> Path | None:
     return None
 
 
+def project_russia_mod_dir() -> Path | None:
+    """The Workshop folder of Project Russia Tiles (the one holding mod.info)."""
+    media = project_russia_media()
+    return media.parent if media else None
+
+
+def project_russia_layout_bare() -> bool:
+    """The Workshop copy has neither 42/ nor common/, which Build 42 needs
+    before it lists a mod."""
+    mod = project_russia_mod_dir()
+    return bool(mod) and not _exists(mod / "42") and not _exists(mod / "common")
+
+
+def project_russia_shim_needed() -> bool:
+    """The mod is installed in that bare layout and there is no local copy of
+    it in the Zomboid mods folder yet (Setup makes a link-only one)."""
+    return (project_russia_layout_bare()
+            and not os.path.lexists(zomboid_user_dir() / "mods" / PROJECT_RUSSIA_MOD_ID))
+
+
 def project_russia_ready() -> bool:
     """Project Russia Tiles is installed and its sheets are in the map tools.
 

@@ -503,6 +503,7 @@ def configure_tools(tools: Path, game: Path | None) -> None:
         add_erikas_tiles(tools, tilesets, two_x)
         add_melos_tiles(tools, tilesets, two_x)
         add_project_russia_tiles(tools, tilesets, two_x)
+        ensure_project_russia_shim()
 
     # The rules last, and whether or not there is a game: the kerbs and street
     # furniture need no artwork, and the tree rules say what they are missing
@@ -708,6 +709,58 @@ def add_project_russia_tiles(tools: Path, tilesets: Path, two_x: Path) -> None:
     if placed < len(wanted):
         say(f"      skipped {len(wanted) - placed} catalog sheets not found in the mod")
     say(f"      Project Russia Tiles set up ({placed} sheets)")
+
+
+def _make_dir_link(link: Path, target: Path) -> None:
+    """A folder link: a junction on Windows (no admin rights needed), a symlink elsewhere."""
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+def ensure_project_russia_shim() -> None:
+    """Build 42 does not list a mod whose folder has no 42/ or common/, and the
+    Workshop copy of Project Russia Tiles has neither - so a map that requires it
+    cannot be enabled. Make a local copy of the small files with links to the
+    Workshop media (604 MB, another team's work: never copied). Never aborts Setup."""
+    media = knoxpaths.project_russia_media()
+    if media is None:
+        return
+    mod = media.parent
+    local = knoxpaths.zomboid_user_dir() / "mods" / knoxpaths.PROJECT_RUSSIA_MOD_ID
+    if not knoxpaths.project_russia_shim_needed():
+        if knoxpaths.project_russia_layout_bare():
+            say(f"      Project Russia Tiles: {local} already exists - left alone")
+        return
+    made: list[Path] = []      # undone, newest first, if anything fails
+
+    def make(path: Path, how) -> None:
+        how(path)
+        made.append(path)
+
+    try:
+        local.parent.mkdir(parents=True, exist_ok=True)
+        make(local, Path.mkdir)
+        make(local / "42", Path.mkdir)
+        make(local / "common", Path.mkdir)
+        make(local / "common" / "media", lambda p: _make_dir_link(p, media))
+        make(local / "media", lambda p: _make_dir_link(p, media))
+        for name in ("mod.info", "icon.png", "poster.png"):
+            if (mod / name).is_file():
+                for where in (local, local / "42"):
+                    make(where / name, lambda p, n=name: shutil.copyfile(mod / n, p))
+    except OSError as e:
+        for path in reversed(made):    # never recursive: a link is removed, not followed
+            try:
+                os.unlink(path) if path.is_file() or path.is_symlink() else os.rmdir(path)
+            except OSError:
+                pass
+        say(f"      could not link {local / 'media'} to {media}: {e}; "
+            "create it by hand, see README")
+        return
+    say(f"      Project Russia Tiles: made a link-only copy in {local} so Build 42 lists it")
 
 
 # ---- 5. where the game keeps mods ---------------------------------------------------
