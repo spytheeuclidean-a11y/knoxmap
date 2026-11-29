@@ -682,6 +682,7 @@ def write_server_setup(mod_root: str, mod_id: str, name: str,
                        standalone: bool = False,
                        needs_airport: bool = False,
                        needs_melos: bool = False,
+                       needs_russia: bool = False,
                        fence_mods: tuple[str, ...] = ()) -> str:
     """The files and lines a dedicated server needs, ready to copy.
 
@@ -693,7 +694,11 @@ def write_server_setup(mod_root: str, mod_id: str, name: str,
     evening on a wiki.
     """
     tile_mods = (([knoxpaths_module().ERIKAS_TILES_MOD_ID] if needs_erika else [])
-                 + ([knoxpaths_module().MELOS_TILES_MOD_ID] if needs_melos else []))
+                 + ([knoxpaths_module().MELOS_TILES_MOD_ID] if needs_melos else [])
+                 + ([knoxpaths_module().PROJECT_RUSSIA_MOD_ID] if needs_russia else []))
+    tile_workshop = (([knoxpaths_module().ERIKAS_TILES_WORKSHOP_ID] if needs_erika else [])
+                     + ([knoxpaths_module().MELOS_TILES_WORKSHOP_ID] if needs_melos else [])
+                     + ([knoxpaths_module().PROJECT_RUSSIA_WORKSHOP_ID] if needs_russia else []))
     airport_mods = [m for m, _w in knoxpaths_module().AIRPORT_REQUIRED_MODS] if needs_airport else []
     mods_line = ";".join(dict.fromkeys([*tile_mods, *airport_mods, *fence_mods, mod_id]))
     server = os.path.join(mod_root, "server")
@@ -757,20 +762,17 @@ def write_server_setup(mod_root: str, mod_id: str, name: str,
         "   need those mods as well:",
         "",
         f"      Mods={mods_line}",
-        "      WorkshopItems=" + ";".join(
-            ([knoxpaths_module().ERIKAS_TILES_WORKSHOP_ID] if needs_erika else [])
-            + ([knoxpaths_module().MELOS_TILES_WORKSHOP_ID] if needs_melos else [])),
+        "      WorkshopItems=" + ";".join(tile_workshop),
         "",
         "   Without them the map loads with its tiles missing - walls and shop",
         "   fronts you can see straight through.",
-        "",] if (needs_erika or needs_melos) else []) + ([
+        "",] if tile_workshop else []) + ([
         "   This map has an airport, so the server and every player need the",
         "   Wingsmith aircraft mods as well:",
         "",
         f"      Mods={mods_line}",
         "      WorkshopItems=" + ";".join(
-            ([knoxpaths_module().ERIKAS_TILES_WORKSHOP_ID] if needs_erika else [])
-            + ([knoxpaths_module().MELOS_TILES_WORKSHOP_ID] if needs_melos else [])
+            tile_workshop
             + [w for _m, w in knoxpaths_module().AIRPORT_REQUIRED_MODS]),
         "",] if needs_airport else []) + ([
         "   Install the fence tileset mods listed in Mods= on the server and",
@@ -1078,15 +1080,14 @@ def package(project_dir: str, name: str, mod_id: str,
     # The value is each required mod's id, exactly as its own mod.info spells
     # it and with nothing in front of it.
     kp = knoxpaths_module()
-    from knoxbuild.catalog import PROJECT_RUSSIA_SHEETS
-    russia_sheets = [n.encode() for n in PROJECT_RUSSIA_SHEETS]
+    from knoxbuild.catalog import uses_project_russia
     uses_erika = uses_melos = uses_russia = False
     for f in cells:                 # each header is read once, whatever is looked for
         if f.endswith(".lotheader"):
             data = _Path(f).read_bytes()
             uses_erika = uses_erika or b"_erika_" in data
             uses_melos = uses_melos or b"melos_tiles_" in data
-            uses_russia = uses_russia or any(n in data for n in russia_sheets)
+            uses_russia = uses_russia or uses_project_russia(data)
     needs_airport = n_stands > 0 or _has_airport(project_dir)
     requires = []
     if uses_erika:
@@ -1116,6 +1117,7 @@ def package(project_dir: str, name: str, mod_id: str,
                                  needs_erika=uses_erika, standalone=is_standalone,
                                  needs_airport=needs_airport,
                                  needs_melos=uses_melos,
+                                 needs_russia=uses_russia,
                                  fence_mods=tuple(fence_mods))
     n_pois = write_spawn_selector(project_dir, mod_root, mod_id, name)
     reset_loot = write_reset_loot(mod_root)
