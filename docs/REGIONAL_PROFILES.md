@@ -111,6 +111,10 @@ Each item is its own PR, checked on Cambourne in-game, like the fixes of
    60 m2 mostly 2 storeys, the odd 3 (terraces, semis, town houses); 60-120 m2
    mostly 2 with about one bungalow in six; larger 2-3. Default US reads a
    45 m2 footprint as a bungalow three times in four.
+   Houses that share a wall then take their row's commonest storey count
+   (`regional.row_storeys`; a tagged house's count wins, ties go lower).
+   Anfield is mapped house by house and each drew its own: 406 of 3,892
+   houses stood a storey above their two-storey row.
    **Found for step 5:** `building=residential` and `building=terrace` map to
    the `apartment` kind (`build.py` kind table), so British houses tagged that
    way (1,246 `residential` in Cambourne) get the 3-5 storey flats tables.
@@ -168,7 +172,18 @@ Each item is its own PR, checked on Cambourne in-game, like the fixes of
    length lies on a real alley; it finds 38% of the mapped length - OSM maps
    alleys as networks with cross-links, which this does not draw. Cambourne:
    12 lanes, 555 m, on its rows of joined houses.
-   Left: gates in back fences (step 7); cross-links; ends that turn a corner.
+   Left: gates in back fences (step 7).
+   Turned ends (`_turn`): a lane end that cannot run straight on to a street
+   runs on until a building stops it and turns square, either way, to a street
+   within 40 m, kept only down a passage at most 3.5 m wide (measured halfway
+   along the turn) and 6 m clear of streets until its last 6 m. Anfield: 6
+   turns, 161 m, all on mapped alleys; without the width limit 30 turns at
+   54%, into open gardens and car parks.
+   Cross-links (`_cross_links`): a passage square off the lane through a gap
+   in the row (1-4 m clear of buildings) to the street in front, one per gap,
+   40 m apart per side. Anfield: 26 links, 574 m, 54% on a mapped alley;
+   without the gap-width limit 45 links at 38% (every wider gap was a missing
+   house or open ground).
 7. **Boundaries.** *First part done* (`knoxbuild/yards.py`).
    - Back: `yard_plan(..., region="gb")` picks `tall_wooden` (75%) or
      `short_wooden` (25%), fenced 95% (default: picket and chain-link too,
@@ -180,7 +195,10 @@ Each item is its own PR, checked on Cambourne in-game, like the fixes of
      `short_wooden` (25%) or a hedge (40%, bushes on the lawn row at the
      pavement); 30% of front gardens are left open-plan.
    The game has no low brick wall fence, so railings stand in for wall and
-   railings. Left: gates in back fences onto back alleys.
+   railings.
+   - Alley gates: a back garden whose far fence has at least
+     `GB_ALLEY_SHARE` (half) paving or road beyond it - a mapped or added
+     back alley - gets a gate in the middle of that fence.
 8. **Garages and parking.** *First part done.*
    - Lock-ups: `row_units(..., region="gb")` cuts `building=garages` into
      one garage per `GB_LOCKUP_FRONTAGE_M` (5 m; a real lock-up is about 3 m,
