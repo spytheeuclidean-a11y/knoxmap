@@ -378,12 +378,21 @@ GB_AREA_OVERRIDES = {
     None: ((60, (2, 2, 2, 2, 2, 2, 2, 3)), (120, (1, 2, 2, 2, 2, 2)),
            (300, (2, 2, 2, 3)), (None, (2, 2, 3))),
 }
-# Russian housing: the Soviet series are five storeys (khrushchevka), nine
-# (the panel block) and 12-16 (the later towers); a house is one or two storeys
-# (a dacha, a village izba). Unmeasured against OSM level counts: tune once
-# the test maps' histograms are in.
+# Russian housing, read off OSM `building:levels` on apartments in Magnitogorsk
+# (n=443), Dolgoprudny (173) and Tomsk's centre (262), by footprint in m2:
+#   about 210-290 m2: two storeys (Tomsk 71%, Dolgoprudny 2 at 290);
+#   about 430-520: three;
+#   about 700-930: four or five (Magnitogorsk 71% five, 17% four: the long
+#     khrushchevka slab; Dolgoprudny 4 at 909, 5 at 917);
+#   about 1250: nine (Dolgoprudny), with the odd twelve;
+#   over 1500: the later towers, 9 to 25 (Dolgoprudny 17 at 1271, 19 at 2663).
+# Tagged buildings lean tall, since towers are mapped more carefully, so the
+# tall end is thinned. A house is one or two storeys (a dacha, an izba).
 RU_AREA_OVERRIDES = {
-    "apartment": ((300, (5, 5, 5, 9)), (600, (5, 9, 9)), (None, (9, 9, 12, 16))),
+    "apartment": ((450, (2, 2, 2, 3, 3, 5)),
+                  (1000, (4, 5, 5, 5, 5, 5, 5, 9)),
+                  (1600, (5, 5, 9, 9, 9, 12)),
+                  (None, (9, 9, 12, 16, 17))),
     None: ((120, (1, 1, 2)), (None, (2, 2, 3))),
 }
 _AREA_OVERRIDES = {"cn": CN_AREA_OVERRIDES, "gb": GB_AREA_OVERRIDES,

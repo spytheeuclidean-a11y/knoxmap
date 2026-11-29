@@ -10,11 +10,17 @@ from knoxbuild.settings import Settings
 
 
 class RuLevels(unittest.TestCase):
-    def test_apartment_pools(self):
-        pool = area_level_pool("apartment", 300, "ru")
-        self.assertTrue(pool and set(pool) <= {5, 9})
-        self.assertEqual(max(set(pool), key=pool.count), 5)
-        self.assertTrue(set(area_level_pool("apartment", 900, "ru")) & {9, 12, 16})
+    def test_apartment_pools_follow_the_measured_towns(self):
+        # Footprint to storeys, read off Magnitogorsk, Dolgoprudny and Tomsk.
+        def mode(area):
+            pool = area_level_pool("apartment", area, "ru")
+            return max(set(pool), key=pool.count)
+        self.assertEqual(mode(211), 2)           # Tomsk: small blocks are two storeys
+        self.assertEqual(mode(880), 5)           # Magnitogorsk: the long slab is five
+        self.assertEqual(mode(1250), 9)          # Dolgoprudny: nine
+        self.assertTrue(set(area_level_pool("apartment", 2000, "ru")) & {12, 16, 17})
+        # The slab that was once a tower: nothing under 1000 m2 is over nine.
+        self.assertLessEqual(max(area_level_pool("apartment", 900, "ru")), 9)
 
     def test_houses_are_one_or_two(self):
         self.assertLessEqual(set(area_level_pool(None, 80, "ru")), {1, 2})
