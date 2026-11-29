@@ -769,6 +769,60 @@ def _place_windows(building: "Building", kind: str | None,
                     taken[idx] = 1
                     break
 
+        # A British terraced house four or five tiles wide
+        # (profile.narrow_stairs) is built like Liverpool's: on the street, the
+        # door and a window downstairs and two windows above, one over each.
+        # The shutter gap kept either side of the door left the street a door
+        # and bare brick, and British styles have no shutters.
+        if house_like and getattr(building.profile, "narrow_stairs", False):
+            street_side = {building.street} if building.street else front
+            runs = [[(x, y, d) for x, y, d, _ix, _iy in wall]
+                    for side, wall in _facade_runs(storey.grid) if side in street_side]
+            front_edges = [e for run in runs for e in run]
+            ends = {e for run in runs for e in (run[0], run[-1])}
+            ground = building.storeys[0]
+            # Upstairs, the columns of the ground floor's door and window.
+            below = (set(ground.doors) | set(ground.windows)) if level else set()
+            want = NARROW_FRONT_WINDOWS[min(level, 1)]
+            doors = set(storey.doors)
+            have = [e for e in front_edges if e in set(storey.windows)]
+            spots = [e for e in front_edges
+                     if e not in doors and e not in storey.party and e not in have
+                     and (e[0], e[1]) not in on_corner]
+            hung_over = set()
+            while len(have) < want and spots:
+                # Over a ground-floor opening, clear of anything hung there,
+                # off the wall's ends (next door's party wall), not beside
+                # another window, and then as far from the door as that allows.
+                spot = max(spots, key=lambda e: (
+                    e in below, e not in wall_edges, e not in ends,
+                    all(abs(e[0] - w[0]) + abs(e[1] - w[1]) > 1 for w in have),
+                    min((abs(e[0] - x) + abs(e[1] - y) for x, y, _d in doors), default=0)))
+                add(spot)
+                have.append(spot)
+                spots.remove(spot)
+                if spot in wall_edges:
+                    hung_over.add(spot)
+            if hung_over:
+                # A front three tiles wide has two places for its windows, and
+                # a light switch or a picture on one left the street a blank
+                # wall (Anfield's north-facing terraces). The window wins and
+                # the switch goes back on another wall.
+                from .assemble import _relight
+                kept, unlit = [], set()
+                for piece in storey.furniture:
+                    role, fx, fy, fd = piece
+                    if _is_wall_piece(role) and any(
+                            _wall_edge(cx, cy, fd) in hung_over
+                            for cx, cy in _cells_for(role, fx, fy, fd)):
+                        if role == SWITCH:
+                            unlit.add(storey.grid[fy][fx])
+                        continue
+                    kept.append(piece)
+                storey.furniture = kept
+                storey.wall_pieces -= hung_over
+                _relight(storey, unlit, set(storey.windows) | set(storey.doors))
+
 
 # A piece against a wall should have its back to that wall. Most pieces define
 # all four facings; the few that only define N and W fall back to the nearest.
@@ -2310,8 +2364,10 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                              pieces=STORE_PIECES, most=STORE_MAX_PIECES)
         plan.sleeve |= sleeve
         if not r.is_core:
+            # A narrow house's flight stands in its room (assemble._stairs_in_room).
             interiors.dress_room(plan, idx, r, random.Random(f"{room_seed}:dress"),
-                                 door_edges, no_go, keeps_open, walk)
+                                 door_edges, no_go | stair_tiles, keeps_open, walk,
+                                 stairs=stair_tiles)
 
 
 # Pieces drawn at worktop height: a sink, a television, a table lamp, a pot
@@ -2678,6 +2734,7 @@ class Building:
     whole_ground: bool = False
     unplaced_businesses: tuple[str, ...] = ()
     unplaced_lift_cores: int = 0
+    street: str | None = None       # the side the street is on, when known
     entrance_report: tuple[dict, ...] = ()
 
     def stairs_at(self, level: int) -> list[tuple[int, int, str]]:
@@ -2697,6 +2754,14 @@ MANY = 1 << 30     # further than any search goes
 # How many places a door stuck on a corner may be offered before it stays put.
 DOOR_SPOTS_TRIED = 40
 CORE_WIDE = 3      # the shaft is the flight plus a landing beside it
+# A British terraced house four or five tiles wide has its stairs against the
+# party wall with a hall one tile wide beside them: a shaft of CORE_WIDE left
+# no room a side, and the house lost its upper floor (Anfield: 2,396 of 3,892
+# houses). Only where the profile asks (narrow_stairs) and the usual shaft does
+# not fit; the rooms go in front of and behind it (houses._assign_house_kinds).
+NARROW_CORE_WIDE = 2
+# Street windows on such a house: the ground floor's, then each one above.
+NARROW_FRONT_WINDOWS = (1, 2)
 
 
 CORRIDOR_WIDE = 3   # a landing wide enough to be circulation, not a cupboard
@@ -2772,7 +2837,7 @@ def _pick_corridor(width: int, height: int, mask: list[list[bool]] | None,
 
 def _pick_core(width: int, height: int, mask: list[list[bool]] | None,
                rng: random.Random, street: str | None = None, min_gap: int = 1,
-               hug_wall: bool = False
+               hug_wall: bool = False, core_wide: int = CORE_WIDE
                ) -> tuple[int, int, int, int] | None:
     """Reserve a stair shaft: the same rectangle on every storey.
 
@@ -2788,7 +2853,7 @@ def _pick_core(width: int, height: int, mask: list[list[bool]] | None,
     tiles: a house five tiles wide had its stairs down the middle and every
     room a one-tile strip round them, with nowhere to put a single piece.
     """
-    shapes = [(CORE_WIDE, STAIR_RUN + 1), (STAIR_RUN + 1, CORE_WIDE)]
+    shapes = [(core_wide, STAIR_RUN + 1), (STAIR_RUN + 1, core_wide)]
     best: list[tuple[int, int, int, int]] = []
     best_score = None
     for cw, ch in shapes:

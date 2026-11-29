@@ -182,7 +182,7 @@ MIN_ROOM_SIDE = 5
 
 
 def split_row(fp: "Footprint", unit_tiles: int,
-              min_tiles: int = MIN_TILES) -> list["Footprint"]:
+              min_tiles: int = MIN_TILES, min_unit: int = 1) -> list["Footprint"]:
     """Cut a long footprint into one footprint per unit along its length.
 
     A row of shops or a terrace of houses is usually one polygon in
@@ -195,10 +195,12 @@ def split_row(fp: "Footprint", unit_tiles: int,
 
     The cuts are made on tile boundaries with no gap between units, so the row
     still covers exactly the tiles the real building covers.
+
+    No unit is cut narrower than `min_unit`: fewer, wider units instead.
     """
     along_x = fp.width >= fp.height
     length = fp.width if along_x else fp.height
-    units = max(1, int(round(length / max(1, unit_tiles))))
+    units = max(1, min(int(round(length / max(1, unit_tiles))), length // max(1, min_unit)))
     if units < 2:
         return [fp]
     edges = [round(length * k / units) for k in range(units + 1)]
@@ -558,11 +560,17 @@ def _solidity(mask: np.ndarray) -> float:
 
 
 def _settle(mask: np.ndarray, x0: int, y0: int,
-            intended: int) -> tuple[np.ndarray | None, int, int, str]:
+            intended: int, min_side: float = 0) -> tuple[np.ndarray | None, int, int, str]:
     """A footprint as it will be built, or why not: its spurs trimmed, only its
     biggest piece kept, and refused ("cut") if what is left is a scrap of what
-    it was drawn as or a shape no building has. `intended` is its tiles before
-    anything cut into it."""
+    it was drawn as, a shape no building has, or narrower than `min_side`
+    (at least 3: a room). `intended` is its tiles before anything cut into it.
+
+    The outline's own width is checked before it is placed; the map's edge or
+    the next building can leave a strip of it narrower still, and Anfield had
+    a house one tile wide and sixteen long standing in a terrace."""
+    if min(mask.shape) < max(3, min_side):
+        return None, x0, y0, "cut"
     if mask.all():
         return mask, x0, y0, "ok"
     floor = max(MIN_TILES, intended * KEEP_SHARE_MIN)
@@ -581,6 +589,8 @@ def _settle(mask: np.ndarray, x0: int, y0: int,
     if m.sum() < floor or _solidity(m) < SOLIDITY_MIN:
         return None, x0, y0, "cut"
     m, x0, y0 = _hug(m, x0, y0)
+    if min(m.shape) < max(3, min_side):
+        return None, x0, y0, "cut"
     return m, x0, y0, "ok"
 
 
@@ -666,7 +676,7 @@ def place(px: list[tuple[float, float]], occupied: np.ndarray,
     if lots is not None:
         lots[fy0:fy0 + mask.shape[0], fx0:fx0 + mask.shape[1]] = True
     if settle:
-        mask, fx0, fy0, why = _settle(mask, fx0, fy0, intended)
+        mask, fx0, fy0, why = _settle(mask, fx0, fy0, intended, min_side)
     if mask is None:
         return None, why
     return Footprint(fx0, fy0, mask, angle, short_side, long_side,
@@ -951,7 +961,8 @@ class FootprintSession:
         if self._lots is not None:
             self._lots[fy0:fy0 + fh, fx0:fx0 + fw] = True
         if settle:
-            out_mask, fx0, fy0, why = _settle(out_mask, fx0, fy0, w * h if full_rect else int(mask.sum()))
+            out_mask, fx0, fy0, why = _settle(out_mask, fx0, fy0, w * h if full_rect else int(mask.sum()),
+                                              min_side)
         if out_mask is None:
             return None, why
         return Footprint(fx0, fy0, out_mask, angle, short_side, long_side,

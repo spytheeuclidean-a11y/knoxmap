@@ -2579,7 +2579,7 @@ def extras(base: list[str], room, rng: random.Random) -> list[str]:
 
 
 def dress_room(plan, idx: int, room, rng: random.Random, door_edges: set,
-               no_go: set, keeps_open, walk: set) -> None:
+               no_go: set, keeps_open, walk: set, stairs=()) -> None:
     """Small things on what the room already has: a coffee maker and a
     toaster on the worktop and a clock on the wall above it, a mirror over
     the basin, a radio or a telephone in place of a spare lamp, a lamp on
@@ -2627,7 +2627,7 @@ def dress_room(plan, idx: int, room, rng: random.Random, door_edges: set,
             if item in L.NORTH_WEST_ONLY and o in ("S", "E"):
                 continue
             cells = L._cells_for(item, x, y, o)
-            if any(L._room_at(plan, cx, cy) != idx for cx, cy in cells):
+            if any(L._room_at(plan, cx, cy) != idx or (cx, cy) in stairs for cx, cy in cells):
                 continue
             edges = {L._wall_edge(cx, cy, o) for cx, cy in cells}
             if not (edges & walls):

@@ -410,7 +410,14 @@ def row_units(fp, special: str | None, btag: str, n_uses: int,
         # keep the frontage sane so two shops in a long parade do not become
         # two units of fifty metres.
         frontage = min(max(frontage, long_side / n_uses), frontage * 2)
-    return _cut_big(split_row(fp, max(5, int(round(frontage / metres_per_tile)))),
+    # A British terrace too shallow for a flight front to back has its stairs
+    # across the house, so no house is cut narrower than the flight: Anfield's
+    # 5-deep rows had a 5-wide house left over at one storey.
+    from .layout.core import STAIR_RUN
+    flight = STAIR_RUN + 1                  # the flight and its top landing
+    shallow = gb_house and min(fp.width, fp.height) < flight
+    return _cut_big(split_row(fp, max(5, int(round(frontage / metres_per_tile))),
+                              min_unit=flight if shallow else 1),
                     metres_per_tile, max_side)
 
 
@@ -1899,7 +1906,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           profile = BuildingProfile.infer(tags, special, local_density, real_m2,
                                           levels, seed + i * 31)
           if region == "gb" and (special or "house") == "house":
-              profile = replace(profile, garage_share=regional.GB_GARAGE_SHARE)
+              profile = replace(profile, garage_share=regional.GB_GARAGE_SHARE,
+                                narrow_stairs=True)
           # Hotels are dressed as the city's big buildings, army bases as works,
           # and the public buildings that have no walls of their own as civic.
           style = pick_style(STYLE_AS.get("civic" if hotel else special, special),
@@ -2051,6 +2059,16 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         dx0, dy0, dw, dh, dfp = d[2], d[3], d[4], d[5], d[6]
         view = owner[dy0:dy0 + dh, dx0:dx0 + dw]
         view[dfp.mask[:view.shape[0], :view.shape[1]]] = j
+    if region == "gb":
+        # A terrace mapped house by house is one row of one height.
+        houses = np.array([d[8] in (None, "house") for d in decided] + [False])
+        pairs = set()
+        for a, b in ((owner[:, :-1], owner[:, 1:]), (owner[:-1, :], owner[1:, :])):
+            joined = (a != b) & houses[a] & houses[b]
+            pairs.update(zip(a[joined].tolist(), b[joined].tolist()))
+        for j, height in regional.row_storeys(
+                pairs, [job[2] for job in jobs], [d[9] for d in decided]).items():
+            jobs[j] = jobs[j][:2] + (height,) + jobs[j][3:]
     # Read once: building this list inside the loop, once per building, took
     # 45 minutes on a 232,000-building map.
     storeys = [job[2] for job in jobs]
