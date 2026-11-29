@@ -930,7 +930,8 @@ def pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
 
     kind = BORROWED_STYLE.get(kind or "", kind)
     # A Russian block is built from the ru pool, not the apartment's own walls.
-    if kind and (kind in C.SPECIAL_STYLES or kind in STATION_KINDS)             and not (region == "ru" and kind == "apartment"):
+    if (kind and (kind in C.SPECIAL_STYLES or kind in STATION_KINDS)
+            and not (region == "ru" and kind == "apartment")):
         all_variants = wall_variants(kind)
         if use_melos:
             pool = [v for v in all_variants if "melos_tiles_walls_" in v.get("name", "")]
