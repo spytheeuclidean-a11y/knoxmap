@@ -1,4 +1,5 @@
 """Tests for finding the Project Russia Tiles mod (workshop 3832384016)."""
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,6 +7,7 @@ from unittest import mock
 
 import gzip
 import json
+import re
 
 import knoxpaths
 from knoxbuild import catalog as C
@@ -104,6 +106,104 @@ class ProjectRussiaCatalogTests(unittest.TestCase):
             self.assertEqual(tool.build_catalog(media), json.load(f))
 
 
+SURVEY = Path(__file__).resolve().parent.parent / "docs" / "RUSSIA_TILE_SURVEY.md"
+SPRITE = re.compile(r"^(?P<sheet>\w+)_(?P<idx>\d{3})$")
+
+
+class ProjectRussiaOverhaulTablesTests(unittest.TestCase):
+    """The tables added for docs/RUSSIA_OVERHAUL_PLAN.md steps 9 to 13 (the tile survey)."""
+
+    def test_objects_cover_what_the_overhaul_needs(self):
+        for role in ("rus_playground_swing", "rus_playground_slide", "rus_playground_sandpit",
+                     "rus_bus_stop", "rus_power_line", "rus_chimney", "rus_sign_shop",
+                     "rus_sign_street_name", "rus_monument", "rus_grave", "rus_church",
+                     "rus_greenhouse_wall", "rus_greenhouse_roof", "rus_polytunnel",
+                     "rus_tank", "rus_heating_pipe",
+                     "rus_firewood_pile", "rus_crossing_barrier"):
+            self.assertTrue(C.RUS_OBJECTS.get(role), role)
+        self.assertEqual(len(C.RUS_OBJECTS["rus_monument"]), 3)
+
+    def test_every_object_sprite_is_well_formed_unique_and_on_a_listed_sheet(self):
+        sheets = set(C.PROJECT_RUSSIA_SHEETS)
+        for role, sprites in C.RUS_OBJECTS.items():
+            self.assertEqual(len(sprites), len(set(sprites)), role)
+            for sprite in sprites:
+                m = SPRITE.match(sprite)
+                self.assertTrue(m, (role, sprite))
+                self.assertIn(m["sheet"], sheets, (role, sprite))
+
+    def test_fences_have_the_roles_knoxbuild_fences_reads(self):
+        from knoxbuild import fences
+        self.assertGreaterEqual(len(C.RUS_FENCES), 16)
+        sheets = set(C.PROJECT_RUSSIA_SHEETS)
+        for name, row in C.RUS_FENCES.items():
+            sheet = name.rsplit("_", 1)[0]
+            self.assertTrue(fences.TILE_ROLES <= row.keys(), name)
+            self.assertFalse(row.keys() - (fences.TILE_ROLES | {"post"}), name)
+            self.assertEqual({SPRITE.match(t)["sheet"] for t in row.values()}, {sheet})
+            self.assertIn(sheet, sheets)
+            base = int(row["west1"][-3:])       # the row layout: W W N N NW, then a post
+            self.assertEqual([int(row[k][-3:]) - base for k in ("west2", "north1", "north2", "nw")],
+                             [1, 2, 3, 4], name)
+
+    def test_special_walls_are_complete_wall_sets(self):
+        self.assertEqual(set(C.RUS_SPECIAL_WALLS), {"kiosk", "hut", "sheet", "church", "white"})
+        for group, items in C.RUS_SPECIAL_WALLS.items():
+            self.assertTrue(items, group)
+            for item in items:
+                self.assertEqual(item["entry"]["category"], "exterior_walls")
+                for key in ("West", "North", "NorthWest", "SouthEast", "WestWindow",
+                            "NorthWindow", "WestDoor", "NorthDoor", "WestWindow19", "NorthWindow19"):
+                    self.assertIn(key, item["entry"]["tiles"], item["name"])
+
+    def test_mosaics_split_by_edge(self):
+        self.assertTrue(C.RUS_MOSAICS["N"] and C.RUS_MOSAICS["W"])
+        self.assertFalse(set(C.RUS_MOSAICS["N"]) & set(C.RUS_MOSAICS["W"]))
+        self.assertIn("RUS_Walls_mosaic_01", C.PROJECT_RUSSIA_SHEETS)
+        for sprite in C.RUS_MOSAICS["N"] + C.RUS_MOSAICS["W"]:
+            self.assertEqual(SPRITE.match(sprite)["sheet"], "RUS_Walls_mosaic_01")
+
+    def test_woodpiles_and_tabletop_have_all_four_sides(self):
+        for role in ("rus_woodpile_0", "rus_woodpile_1"):
+            self.assertEqual(set(C.FURNITURE[role]), {"N", "S", "E", "W"}, role)
+            self.assertEqual(C.FURNITURE_LAYERS[role], "Furniture")
+        self.assertEqual(set(C.RUS_TABLETOP), {"rus_tv_rassvet"})
+        sheets = set(C.PROJECT_RUSSIA_SHEETS)
+        for role, faces in C.RUS_TABLETOP.items():
+            self.assertEqual(set(faces), {"N", "S", "E", "W"}, role)
+            self.assertNotIn(role, C.FURNITURE)     # a surface piece is not placed on the floor
+            for tiles in faces.values():
+                self.assertIn(SPRITE.match(tiles["0,0"])["sheet"], sheets)
+
+    def test_survey_names_every_role_and_sheet(self):
+        text = SURVEY.read_text(encoding="utf-8")
+        roles = (set(C.RUS_OBJECTS) | set(C.RUS_TABLETOP) | set(C.RUS_SPECIAL_WALLS)
+                 | {r for r in C.RUS_FURNITURE if r.startswith("rus_woodpile")})
+        for role in roles:
+            self.assertIn(role, text, role)
+        sprites = [s for v in C.RUS_OBJECTS.values() for s in v] + C.RUS_MOSAICS["N"]             + C.RUS_MOSAICS["W"] + [t for row in C.RUS_FENCES.values() for t in row.values()]
+        sprites += [t for faces in C.RUS_TABLETOP.values() for f in faces.values() for t in f.values()]
+        for items in C.RUS_SPECIAL_WALLS.values():
+            for item in items:
+                sprites += list(item["entry"]["tiles"].values())
+        for sheet in sorted({SPRITE.match(s)["sheet"] for s in sprites}):
+            self.assertIn(sheet, text, sheet)
+
+    def test_no_sheet_shares_a_name_with_a_sheet_the_other_catalogs_use(self):
+        # uses_project_russia() finds the mod by sheet name in a compiled lot, so a sheet the
+        # game also has (appliances_radio_01 is one) would make a vanilla map ask for the mod.
+        data = Path(C.__file__).resolve().parent / "data"
+        others = "".join(gzip.open(f, "rt", encoding="utf-8").read()
+                         for f in sorted(data.glob("*.json.gz")) if "russia" not in f.name)
+        for sheet in C.PROJECT_RUSSIA_SHEETS:
+            self.assertNotIn(sheet, others, sheet)
+
+    def test_the_new_roles_are_namespaced(self):
+        # A GB or default build never asks for a rus_ role, so these cannot reach it.
+        for role in list(C.RUS_FURNITURE) + list(C.RUS_TABLETOP) + list(C.RUS_OBJECTS):
+            self.assertTrue(role.startswith("rus_"), role)
+
+
 class ProjectRussiaSetupTests(unittest.TestCase):
     """Setup's extraction, with the mod and the extractor faked out."""
 
@@ -177,6 +277,23 @@ class ProjectRussiaSetupTests(unittest.TestCase):
                 self.assertEqual(text.count(line), 0 if n == self.DECOY else 1, n)
         self.assertTrue((self.two_x / "edit_ddd_RUS_Walls_house.png").exists())
         self.assertFalse((self.two_x / f"{self.DECOY}.png").exists())
+
+    def test_a_2x_pack_is_used_over_a_1x_one_in_either_order(self):
+        sheet = self.SHEETS[0]       # one.pack holds it too
+        for name in ("aa2x.pack", "zz2x.pack"):
+            with self.subTest(name):
+                self.extracted.clear()
+                (self.media / "texturepacks" / name).write_bytes(b"x")
+                self.holds[name] = [sheet]
+                shutil.rmtree(self.two_x, ignore_errors=True)
+                self.tilesets.write_text("tileset\n{\n    file = other.pack/old\n    size = 8,8\n}\n")
+                self._run(self.media)
+                self.assertEqual({p for p, wanted in self.extracted if sheet in wanted}, {name})
+                text = self.tilesets.read_text()
+                self.assertIn(f"file = {name}/{sheet}\n", text)
+                self.assertNotIn(f"file = one.pack/{sheet}\n", text)
+                (self.media / "texturepacks" / name).unlink()
+                del self.holds[name]
 
     def test_second_run_extracts_and_adds_nothing(self):
         self._run(self.media)

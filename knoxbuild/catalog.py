@@ -827,6 +827,17 @@ RUS_INTERIOR_WALLS = _RUSSIA.get("RUS_INTERIOR_WALLS", [])
 RUS_DOORS = _RUSSIA.get("RUS_DOORS", [])
 RUS_ROOFS = _RUSSIA.get("RUS_ROOFS", [])
 RUS_FURNITURE = _RUSSIA.get("FURNITURE", {})
+# Added for the overhaul (docs/RUSSIA_TILE_SURVEY.md, tools/make_project_russia_catalog.py).
+# RUS_TABLETOP: radios and a television, FURNITURE-shaped but for a surface. RUS_SPECIAL_WALLS:
+# wall sets in RUS_EXTERIOR_WALLS' shape for a kiosk, hut, sheet, church and white wall.
+# RUS_FENCES: knoxbuild.fences role names (west1 .. nw, post) -> sprite. RUS_MOSAICS: wall
+# overlays by edge, {"N": [...], "W": [...]}. RUS_OBJECTS: role -> sprites (playground, bus stop,
+# signs, monument, greenhouse and so on); how each faces is not decoded.
+RUS_TABLETOP = _RUSSIA.get("RUS_TABLETOP", {})
+RUS_SPECIAL_WALLS = _RUSSIA.get("RUS_SPECIAL_WALLS", {})
+RUS_FENCES = _RUSSIA.get("RUS_FENCES", {})
+RUS_MOSAICS = _RUSSIA.get("RUS_MOSAICS", {"N": [], "W": []})
+RUS_OBJECTS = _RUSSIA.get("RUS_OBJECTS", {})
 
 
 def _erika_wall_entry(sheet: str, base: int, category: str) -> dict:

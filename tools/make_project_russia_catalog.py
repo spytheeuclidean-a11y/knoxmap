@@ -9,6 +9,10 @@ definitions give the tile the property the table says it has and a pack holds it
     python tools/make_project_russia_catalog.py
 
 Sprite names are ``<sheet>_<index:03d>``, as in the Melos catalog.
+
+The survey of everything else the mod holds (and what was left out) is
+docs/RUSSIA_TILE_SURVEY.md; the tables from TABLETOP_SETS down are the part of it that the
+Russian profile can draw on in the overhaul (docs/RUSSIA_OVERHAUL_PLAN.md, steps 9 to 13).
 """
 from __future__ import annotations
 
@@ -123,6 +127,11 @@ FURNITURE_SETS: dict[str, tuple[str, str, dict[str, int]]] = {
     # Lobby mailbox cabinets, blue and green; the tile definitions call them bedroom drawers.
     "rus_mailboxes_blue": ("Furniture", "edit_ddd_RUS_decor_house_01", {"S": 0, "E": 1, "N": 2, "W": 3}),
     "rus_mailboxes_green": ("Furniture", "edit_ddd_RUS_decor_house_01", {"S": 8, "E": 9, "N": 10, "W": 11}),
+    # CLH.Mov_Woodpile and Mov_Woodpile1 (CLH_WoodpileItem.txt). The four facings of each are
+    # the pack's low stacks of split logs; the tall piles in the same sheet have no tile
+    # definitions and are listed under rus_firewood_pile below.
+    "rus_woodpile_0": ("Furniture", "CLH_firewood", {"W": 16, "N": 17, "E": 18, "S": 19}),
+    "rus_woodpile_1": ("Furniture", "CLH_firewood", {"W": 20, "N": 21, "E": 22, "S": 23}),
     # RusDispenser .. RusDispenser4 of RusMovables.txt (grey, blue, yellow, green).
     "rus_water_dispenser_0": ("WallFurniture", "RUS_fixtures_kitchenware_02", {"S": 0, "E": 1}),
     "rus_water_dispenser_1": ("WallFurniture", "RUS_fixtures_kitchenware_02", {"S": 16, "E": 17}),
@@ -145,6 +154,104 @@ MOVABLES: dict[str, str | None] = {
     "Mov_GreenOven": "stove", "Mov_RedOven": "stove",
 }
 
+# Things that stand on a surface (IsTableTop in the tile definitions): kept apart from
+# FURNITURE_SETS because a role there is placed on the floor. Same shape as FURNITURE_SETS
+# (the layer is unused), and the output has the same {orientation: {"0,0": sprite}} form.
+TABLETOP_SETS: dict[str, tuple[str, str, dict[str, int]]] = {
+    "rus_tv_rassvet": ("Furniture", "appliances_rassvet_01", {"E": 8, "S": 9, "W": 10, "N": 11}),
+}
+
+# Wall sets that are not one of the four building groups above: a kiosk, a plywood hut,
+# corrugated sheet (grey and blue), a church wall and a white plaster wall. Same layout as
+# EXTERIOR_SETS.
+SPECIAL_WALL_SETS: dict[str, list[tuple[str, list[int]]]] = {
+    "kiosk": [("RUS_Kiosk01", [36])],
+    "hut": [("RUS_Pobednoe_1", [0, 24])],
+    "sheet": [("RUS_Walls_street_decor_01", [0, 16])],
+    "church": [("walls_church_loz", [32])],
+    "white": [("Dwalls_01", [0])],
+}
+
+# Fence sets in the layout of the game's own fencing_01 rows (and of knoxbuild.fences.STYLES):
+# +0/+1 west edge, +2/+3 north edge, +4 corner, a post at +5 to +7. One row of eight is one
+# colour. A row is kept when each piece is a fence piece of the right edge in the tile
+# definitions and a pack holds its pixels; the post is optional.
+FENCE_SHEETS = ["MV_RUS_village_fence_high_01", "MV_RUS_village_fence_high_02",
+                "MV_RUS_village_fence_small_01"]
+FENCE_WEST = ("WallW", "HoppableW", "TallHoppableW")
+FENCE_NORTH = ("WallN", "HoppableN", "TallHoppableN")
+
+# Wall overlays that hang on a wall: the Soviet mosaic panels, split by the edge they are for
+# (attachedN / attachedW in the tile definitions).
+MOSAIC_SHEET = "RUS_Walls_mosaic_01"
+
+# Single-sprite objects, role -> [(sheet, indices)]; None is every sprite the packs hold for
+# that sheet. A sprite is kept when a pack holds its pixels; the survey says which sheets also
+# have tile definitions (a sprite without one draws, but blocks and lights nothing). Which way
+# each piece faces is not decoded here: a step that places one looks at it first.
+OBJECT_SETS: dict[str, list[tuple[str, list[int] | None]]] = {
+    # Playground from a Russian kids' park: climbing frames, swings, see-saws, slides with
+    # their ladders, and a sandpit in two colours.
+    "rus_playground_climber": [("MV_RUS_kids_park_playgrounds_01", None)],
+    "rus_playground_seesaw": [("MV_RUS_kids_park_playgrounds_02", None)],
+    "rus_playground_swing": [("MV_RUS_kids_park_playgrounds_03", None)],
+    "rus_playground_slide": [("MV_RUS_kids_park_playgrounds_05", None)],
+    "rus_playground_sandpit": [("MV_RUS_kids_park_playgrounds_06", None)],
+    "rus_playground_frame": [("MV_RUS_kids_park_playgrounds_04", None),
+                             ("RUS_kids_park_playground_1", None)],
+    # Bus stop: green shelter panels, roof, wooden bench slats, blue bus signs, a bin.
+    "rus_bus_stop": [("RUS_Road_Stop_01", None)],
+    # Concrete blocks and rings, kerbs, tyres, a green skip, rubble, a well head.
+    "rus_street_clutter": [("RUS_Street_01", None)],
+    # Round brick and concrete chimneys (eight colours).
+    "rus_chimney": [("RUS_Street_03", None)],
+    # Wooden power poles, cross arms and wires; a pole-mounted transformer.
+    "rus_power_line": [("RUS_Street_LEP_01", None), ("RUS_Street_LEP_02", None)],
+    # Transformer-substation doors and walls (a substation is a small windowless building).
+    "rus_substation": [("RUS_TP", None)],
+    "rus_traffic_light": [("RUS_russian_SVETOFOR", None)],
+    "rus_road_warning_sign": [("RUS_PDD_Predup", None)],
+    # Dbarrier: stop and no-entry signs, bollards, hydrant, manhole, street lamps, mail boxes,
+    # barriers, level-crossing booms. 56, 63, 64 and 71 are the pieces with barrier definitions.
+    "rus_street_objects": [("Dbarrier", None)],
+    "rus_crossing_barrier": [("Dbarrier", [56, 63, 64, 71])],
+    # Blue and green direction signs in Cyrillic, "KARANTIN" boards, large dark letters.
+    "rus_sign_direction": [("RUS_SignCity", None)],
+    # Street-name plates on a post: blue (street) and white (house number). The first two
+    # sheets are lettered with real towns' street names, the other two say "Russia".
+    "rus_sign_street_name": [("RUS_namesigns_01", None), ("RUS_namesigns_02", None),
+                             ("RUS_namesigns_03", None), ("RUS_namesigns_04", None)],
+    # Shop fascias in Cyrillic: PRODUKTY, APTEKA, UNIVERMAG, POCHTA, POLIKLINIKA, OBUV, MEBEL,
+    # TKANI, PIVO RYBA, OVOSHCHI, ATELE, PIROZHKI, MILITSIYA and others. Each reads on two
+    # faces (north and west wall) in adjacent sprites. A few are brand logos (a sandwich chain
+    # at D_signs 0, a car maker at 84 to 87): the step that picks signs picks by index.
+    "rus_sign_shop": [("D_signs", None), ("D_signs_2", None)],
+    # Park bench, two tiles wide: S 0-1, E 2-3, N 4-5, W 6-7, and a second kind at 32-35
+    # (S, E only). All carry the "Park Bench" name in the tile definitions.
+    "rus_park_bench": [("furniture_seating_loz", [0, 1, 2, 3, 4, 5, 6, 7, 32, 33, 34, 35])],
+    # Bust on a plinth, a stele, a round mosaic panel on a post.
+    "rus_monument": [("statues_loz", [0, 1, 2])],
+    # Graves: headstones, wooden crosses, wreaths, grave mounds.
+    "rus_grave": [("graveyard_loz", None)],
+    # Orthodox church: cream walls with arched windows and doors, a gilt cross, domes.
+    "rus_church": [("RUS_Church_01", None), ("RUS_Church_02", None), ("walls_church_loz", None)],
+    # Greenhouse: glazed wall pieces with doors, gable ends, and the glass roof in white,
+    # brown and green frames; and a polytunnel (arched cover with end doors).
+    "rus_greenhouse_wall": [("walls_greenhouse_01", None)],
+    "rus_greenhouse_gable": [("roof_walls_greenhouse_01", None)],
+    "rus_greenhouse_roof": [("roofs_greenhouse_01", None)],
+    "rus_polytunnel": [("MV_RUS_village_hydroponic_ogorod_01", None)],
+    # Industry: large grey tank walls and lids; brick pipe segments, concrete columns and
+    # guard rails. None of these sheets has tile definitions.
+    "rus_tank": [("RUS_reservoirs", None)],
+    "rus_industry_tube": [("RUS_industry_tube_01", None), ("RUS_Industry01", None)],
+    # Blue-grey pipes in pairs on low supports, straight and cornering. Named for radiator
+    # pipes, so the only candidate for a heating run; no tile definitions.
+    "rus_heating_pipe": [("MV_RUS_temperature_heating_radiator_pipes_01", None)],
+    # Tall stacks of firewood, in four sizes. No tile definitions; see rus_woodpile_*.
+    "rus_firewood_pile": [("CLH_firewood", [0, 1, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25])],
+}
+
 # Sheets looked at and left out, and why.
 REJECTED: dict[str, str] = {
     "walls_exterior_roofs_ddd_01": "gable-end pieces of rusty and grey sheet, not walls",
@@ -154,8 +261,7 @@ REJECTED: dict[str, str] = {
     "RUS_Roofs_01": "own layout, no flat top",
     "RUS_Roofs_Garage_01": "garage roofs, own layout",
     "MV_RUS_roof_02_Lite": "own layout",
-    "Dolgopa_01": "posters, 4 tiles of ads; no Facing or MoveType in the definitions",
-    "Dwalls_01": "empty in the pack",
+    "Dolgopa_01": "dark billboard posters and ads; no Facing or MoveType in the definitions",
     "RUS_Walls_house_bort_01": "parapet and bort strips, no wall set",
     "RUS_Walls_house_05": "curtain and flag pieces",
     "RUS_Walls_house_06": "curtain and gable pieces",
@@ -166,6 +272,24 @@ REJECTED: dict[str, str] = {
     "RUS_Doors_house_01": "same doors as edit_ddd_RUS_Doors_house_01",
     "RUS_Doors_garage_01": "garage leaf pieces, not W/N/open sets",
     "RUS_fixtures_kitchenware_01": "tabletop appliances",
+    # Looked at for the overhaul (docs/RUSSIA_TILE_SURVEY.md) and left out:
+    "Dsigns": "posters and brand adverts (a burger chain, a sandwich chain, a sports club)",
+    "Dmemes": "framed pictures and jokes, not street furniture",
+    "Gerb": "framed pictures and flags in the Dmemes layout",
+    "Djapan": "Japanese-style ads",
+    "ng": "one New Year tree; the other four tiles are empty",
+    "Dfloor": "defined but not in any pack",
+    "Dolgopa_roadsigns_01": "defined but not in any pack",
+    "industry_tk_01": "plain white walls with doors and windows, meant to be tinted",
+    "industry_tk_02": "defined but not in any pack",
+    "RUS_ChesOil_01": "a petrol-station shop front in the game's Fossoil style, not Russian",
+    "appliances_radio_01": "the mod redefines the game's own sheet of this name, so a lot that uses "
+                           "it cannot be told from a vanilla one (see PROJECT_RUSSIA_SHEETS)",
+    "vegetation_indoor_01": "same: the game has a sheet of this name (pot plants, a raised bed)",
+    "appliances_com_01": "ham radios, walkie-talkies and a rifle prop; nothing domestic",
+    "MV_RUS_fence_high_01": "see-through wire and board fences in a four-tile layout (W 0-3, N 4-7)",
+    "RUS_fencing_01": "brick posts and iron rails in a different layout from the fence rows",
+    "rus_fence_krest": "metal rails with a post, a different layout from the fence rows",
 }
 
 
@@ -196,6 +320,10 @@ def _all_sheets() -> set[str]:
     sheets = {s for sets in EXTERIOR_SETS.values() for s, _ in sets}
     sheets |= {s for s, _ in INTERIOR_SETS}
     sheets |= {DOOR_SHEET} | {s for s, _ in ROOF_SETS} | {s for _, s, _ in FURNITURE_SETS.values()}
+    sheets |= {s for _, s, _ in TABLETOP_SETS.values()}
+    sheets |= {s for sets in SPECIAL_WALL_SETS.values() for s, _ in sets}
+    sheets |= set(FENCE_SHEETS) | {MOSAIC_SHEET}
+    sheets |= {s for parts in OBJECT_SETS.values() for s, _ in parts}
     return sheets
 
 
@@ -226,6 +354,8 @@ def build_catalog(media: Path) -> dict:
 
     exterior = {group: walls(sets, "exterior_walls") for group, sets in EXTERIOR_SETS.items()}
     interior = walls(INTERIOR_SETS, "interior_walls")
+    special_walls = {group: walls(sets, "exterior_walls")
+                     for group, sets in SPECIAL_WALL_SETS.items()}
 
     doors = []
     for base in DOOR_BASES:
@@ -250,15 +380,67 @@ def build_catalog(media: Path) -> dict:
         }})
         used.add(sheet)
 
+    def facing_set(sheet: str, facings: dict[str, int]) -> dict | None:
+        if all(has(sheet, idx, "Facing") and props[sheet][idx]["Facing"] == facing
+               for facing, idx in facings.items()):
+            used.add(sheet)
+            return {FACING_TO_ORIENT[f]: {"0,0": f"{sheet}_{idx:03d}"} for f, idx in facings.items()}
+        return None
+
     furniture: dict[str, dict] = {}
     layers: dict[str, str] = {}
     for role, (layer, sheet, facings) in FURNITURE_SETS.items():
-        if all(has(sheet, idx, "Facing") and props[sheet][idx]["Facing"] == facing
-               for facing, idx in facings.items()):
-            furniture[role] = {FACING_TO_ORIENT[f]: {"0,0": f"{sheet}_{idx:03d}"}
-                               for f, idx in facings.items()}
+        found = facing_set(sheet, facings)
+        if found:
+            furniture[role] = found
             layers[role] = layer
+    tabletop = {role: found for role, (_layer, sheet, facings) in TABLETOP_SETS.items()
+                if (found := facing_set(sheet, facings))}
+
+    def fence_piece(sheet: str, idx: int, keys: tuple[str, ...]) -> bool:
+        return f"{sheet}_{idx:03d}" in present and any(k in props.get(sheet, {}).get(idx, {})
+                                                      for k in keys)
+
+    fences: dict[str, dict] = {}
+    for sheet in FENCE_SHEETS:
+        for base in range(0, 1024, 8):
+            if not (fence_piece(sheet, base, FENCE_WEST) and fence_piece(sheet, base + 1, FENCE_WEST)
+                    and fence_piece(sheet, base + 2, FENCE_NORTH)
+                    and fence_piece(sheet, base + 3, FENCE_NORTH)
+                    and fence_piece(sheet, base + 4, FENCE_WEST) and fence_piece(sheet, base + 4, FENCE_NORTH)):
+                continue
+            row = {"west1": base, "west2": base + 1, "north1": base + 2, "north2": base + 3,
+                   "nw": base + 4}
+            post = next((base + o for o in (5, 6, 7) if has(sheet, base + o, "WallSE")), None)
+            if post is not None:
+                row["post"] = post
+            fences[f"{sheet}_{base:03d}"] = {k: f"{sheet}_{v:03d}" for k, v in row.items()}
             used.add(sheet)
+
+    mosaic: dict[str, list[str]] = {"N": [], "W": []}
+    for sprite in sorted(present):
+        sheet, idx = sprite.rsplit("_", 1)
+        if sheet == MOSAIC_SHEET:
+            for edge, key in (("N", "attachedN"), ("W", "attachedW")):
+                if key in props.get(sheet, {}).get(int(idx), {}):
+                    mosaic[edge].append(sprite)
+    if mosaic["N"] or mosaic["W"]:
+        used.add(MOSAIC_SHEET)
+
+    objects: dict[str, list[str]] = {}
+    for role, parts in OBJECT_SETS.items():
+        sprites: list[str] = []
+        for sheet, indices in parts:
+            if indices is None:
+                held = sorted((s for s in present if s.rsplit("_", 1)[0] == sheet),
+                              key=lambda s: int(s.rsplit("_", 1)[1]))
+            else:
+                held = [f"{sheet}_{i:03d}" for i in indices if f"{sheet}_{i:03d}" in present]
+            if held:
+                used.add(sheet)
+            sprites += held
+        if sprites:
+            objects[role] = sprites
 
     return {
         "PROJECT_RUSSIA_SHEETS": sorted(used),
@@ -268,6 +450,11 @@ def build_catalog(media: Path) -> dict:
         "RUS_ROOFS": roofs,
         "FURNITURE": furniture,
         "FURNITURE_LAYERS": layers,
+        "RUS_TABLETOP": tabletop,
+        "RUS_SPECIAL_WALLS": special_walls,
+        "RUS_FENCES": fences,
+        "RUS_MOSAICS": mosaic,
+        "RUS_OBJECTS": objects,
     }
 
 
@@ -286,6 +473,9 @@ def main() -> int:
         + ", ".join(f"{g}={len(v)}" for g, v in data["RUS_EXTERIOR_WALLS"].items())
         + f", interior={len(data['RUS_INTERIOR_WALLS'])}, doors={len(data['RUS_DOORS'])}"
         f", roofs={len(data['RUS_ROOFS'])}, furniture={len(data['FURNITURE'])}"
+        f", tabletop={len(data['RUS_TABLETOP'])}, special walls="
+        + "/".join(f"{g}={len(v)}" for g, v in data["RUS_SPECIAL_WALLS"].items())
+        + f", fences={len(data['RUS_FENCES'])}, objects={len(data['RUS_OBJECTS'])}"
         f", sheets={len(data['PROJECT_RUSSIA_SHEETS'])}"
     )
     return 0
