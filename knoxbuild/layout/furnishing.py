@@ -2342,8 +2342,10 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                              pieces=STORE_PIECES, most=STORE_MAX_PIECES)
         plan.sleeve |= sleeve
         if not r.is_core:
+            # A narrow house's flight stands in its room (assemble._stairs_in_room).
             interiors.dress_room(plan, idx, r, random.Random(f"{room_seed}:dress"),
-                                 door_edges, no_go, keeps_open, walk)
+                                 door_edges, no_go | stair_tiles, keeps_open, walk,
+                                 stairs=stair_tiles)
 
 
 # Pieces drawn at worktop height: a sink, a television, a table lamp, a pot
