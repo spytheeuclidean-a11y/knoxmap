@@ -57,7 +57,7 @@ HOUSE_WINDOW_EVERY = 3
 WINDOW_CLEARANCE_SHUTTERED = 2
 # Most windows one room may take, whatever the facade offers it.
 ROOM_WINDOW_CAP = {
-    "bathroom": 1, "storage": 1, "hall": 1, "garage": 0, "shed": 1, "elevator": 0,
+    "bathroom": 1, "storage": 1, "hall": 2, "garage": 0, "shed": 1, "elevator": 0,
     "kitchen": 2, "bedroom": 3, "dining": 3, "office": 2, "livingroom": 5,
     "kidsbedroom": 2, "closet": 0, "laundry": 1,
     "generalstore": 6, "conveniencestore": 6, "clothingstore": 6, "cafe": 6,
@@ -362,6 +362,9 @@ def _doors_off_corners(storey, edges: set, corners: set) -> int:
             role = homes(want)
             spots = [s for pair, places in boundary.items()
                      if joinable(pair) and mine & set(pair) and homes(pair) == role
+                     # not through the garage: it is no way through
+                     and not any(r and storey.rooms[r - 1].kind == "garage"
+                                 for r in set(pair) - mine)
                      for s in places if s not in taken]
         # The nearest first, so a front door stays on the front of the house.
         spots.sort(key=lambda s: (abs(s[0] - x) + abs(s[1] - y), s))
@@ -703,7 +706,11 @@ def _place_windows(building: "Building", kind: str | None,
                 cap = ROOM_WINDOW_CAP.get(room.kind, DEFAULT_ROOM_WINDOW_CAP)
                 if room.is_core:
                     cap = 0
-                runs = sorted(_outside_runs(storey, idx), key=lambda r: -len(r[1]))
+                # The street front first, then the longest wall: taking the
+                # longest first spent a front room's few windows on its side
+                # wall and left the house blank to the street.
+                runs = sorted(_outside_runs(storey, idx),
+                              key=lambda r: (r[0] not in front, -len(r[1])))
                 for _side, wall in runs:
                     if taken.get(idx, 0) >= cap or len(wall) < MIN_WALL_FOR_WINDOW:
                         continue
@@ -761,6 +768,60 @@ def _place_windows(building: "Building", kind: str | None,
                     add(spot)
                     taken[idx] = 1
                     break
+
+        # A British terraced house four or five tiles wide
+        # (profile.narrow_stairs) is built like Liverpool's: on the street, the
+        # door and a window downstairs and two windows above, one over each.
+        # The shutter gap kept either side of the door left the street a door
+        # and bare brick, and British styles have no shutters.
+        if house_like and getattr(building.profile, "narrow_stairs", False):
+            street_side = {building.street} if building.street else front
+            runs = [[(x, y, d) for x, y, d, _ix, _iy in wall]
+                    for side, wall in _facade_runs(storey.grid) if side in street_side]
+            front_edges = [e for run in runs for e in run]
+            ends = {e for run in runs for e in (run[0], run[-1])}
+            ground = building.storeys[0]
+            # Upstairs, the columns of the ground floor's door and window.
+            below = (set(ground.doors) | set(ground.windows)) if level else set()
+            want = NARROW_FRONT_WINDOWS[min(level, 1)]
+            doors = set(storey.doors)
+            have = [e for e in front_edges if e in set(storey.windows)]
+            spots = [e for e in front_edges
+                     if e not in doors and e not in storey.party and e not in have
+                     and (e[0], e[1]) not in on_corner]
+            hung_over = set()
+            while len(have) < want and spots:
+                # Over a ground-floor opening, clear of anything hung there,
+                # off the wall's ends (next door's party wall), not beside
+                # another window, and then as far from the door as that allows.
+                spot = max(spots, key=lambda e: (
+                    e in below, e not in wall_edges, e not in ends,
+                    all(abs(e[0] - w[0]) + abs(e[1] - w[1]) > 1 for w in have),
+                    min((abs(e[0] - x) + abs(e[1] - y) for x, y, _d in doors), default=0)))
+                add(spot)
+                have.append(spot)
+                spots.remove(spot)
+                if spot in wall_edges:
+                    hung_over.add(spot)
+            if hung_over:
+                # A front three tiles wide has two places for its windows, and
+                # a light switch or a picture on one left the street a blank
+                # wall (Anfield's north-facing terraces). The window wins and
+                # the switch goes back on another wall.
+                from .assemble import _relight
+                kept, unlit = [], set()
+                for piece in storey.furniture:
+                    role, fx, fy, fd = piece
+                    if _is_wall_piece(role) and any(
+                            _wall_edge(cx, cy, fd) in hung_over
+                            for cx, cy in _cells_for(role, fx, fy, fd)):
+                        if role == SWITCH:
+                            unlit.add(storey.grid[fy][fx])
+                        continue
+                    kept.append(piece)
+                storey.furniture = kept
+                storey.wall_pieces -= hung_over
+                _relight(storey, unlit, set(storey.windows) | set(storey.doors))
 
 
 # A piece against a wall should have its back to that wall. Most pieces define
@@ -855,6 +916,8 @@ _MELOS: list[bool] = []
 # has said, and the answer is whatever is installed.
 _ERIKA_ALLOWED: list[bool] = []
 _MELOS_ALLOWED: list[bool] = []
+_PROJECT_RUSSIA: list[bool] = []
+_PROJECT_RUSSIA_ALLOWED: list[bool] = []
 
 
 def use_mod_tiles(allowed: bool) -> None:
@@ -871,6 +934,16 @@ def use_mod_tiles(allowed: bool) -> None:
     _ERIKA.clear()
     _MELOS_ALLOWED[:] = [bool(allowed)]
     _MELOS.clear()
+
+
+def use_project_russia_tiles(allowed: bool) -> None:
+    """Say whether this map may use Project Russia Tiles, whatever is installed.
+
+    Separate from use_mod_tiles: the decision needs the map's region, which the
+    build only knows after that call. Asked once and remembered, like the others.
+    """
+    _PROJECT_RUSSIA_ALLOWED[:] = [bool(allowed)]
+    _PROJECT_RUSSIA.clear()
 
 
 def _erika_ready() -> bool:
@@ -901,6 +974,21 @@ def _melos_ready() -> bool:
         except Exception:      # noqa: BLE001 - no tools, no mod tiles
             _MELOS.append(False)
     return _MELOS[0]
+
+
+def _project_russia_ready() -> bool:
+    """Whether buildings may use Project Russia Tiles; asked once per process."""
+    if _PROJECT_RUSSIA_ALLOWED and not _PROJECT_RUSSIA_ALLOWED[0]:
+        return False
+    if not _PROJECT_RUSSIA:
+        import os
+        try:
+            import knoxpaths
+            _PROJECT_RUSSIA.append(os.environ.get("KNOXMAP_NO_MOD_TILES") != "1"
+                                   and knoxpaths.project_russia_ready())
+        except Exception:      # noqa: BLE001 - no tools, no mod tiles
+            _PROJECT_RUSSIA.append(False)
+    return _PROJECT_RUSSIA[0]
 
 
 def _is_wall_piece(role: str) -> bool:
@@ -1578,6 +1666,9 @@ def _room_walkway(plan: Plan, idx: int, door_tiles: set,
         sx, sy, sd = stairs
         dx, dy = (0, 1) if sd == "N" else (1, 0)
         entries += [(sx - dx, sy - dy), (sx + dx * STAIR_RUN, sy + dy * STAIR_RUN)]
+        # A flight standing in the room is not floor to walk: the path from its
+        # top to its foot goes round it, not down it, or it keeps nothing clear.
+        cells = cells - {(sx + dx * i, sy + dy * i) for i in range(STAIR_RUN)}
     walk = FR.walkway(cells, entries)
     clear = door_tiles & cells
     todo = sorted(walk)
@@ -1615,6 +1706,12 @@ def _furnish(plan: Plan, storey_rng: random.Random,
     for sx, sy, sd in ([stairs] if stairs is not None else []) + list(additional_stairs):
         dx, dy = (0, 1) if sd == "N" else (1, 0)
         stair_tiles.update((sx + dx * i, sy + dy * i) for i in range(STAIR_RUN))
+        if plan.kind in HOUSE_LIKE_KINDS:
+            # Nobody walks straight onto a flight: a wardrobe diagonal from its
+            # foot leaves one tile to squeeze past. Both ends keep their tile
+            # and the one either side, as they do in other buildings.
+            for ex, ey in ((sx - dx, sy - dy), (sx + dx * STAIR_RUN, sy + dy * STAIR_RUN)):
+                stair_tiles.update({(ex, ey), (ex + dy, ey + dx), (ex - dy, ey - dx)})
 
     for _rect, (lx, ly, ld) in plan.shafts:
         plan.furniture.append(("elevator_door", lx, ly, ld))
@@ -2303,8 +2400,11 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                              pieces=STORE_PIECES, most=STORE_MAX_PIECES)
         plan.sleeve |= sleeve
         if not r.is_core:
+            # A narrow house's flight stands in its room (assemble._stairs_in_room):
+            # a bin on the walkway, which reaches its foot, cut the foot off.
             interiors.dress_room(plan, idx, r, random.Random(f"{room_seed}:dress"),
-                                 door_edges, no_go, keeps_open, walk)
+                                 door_edges, no_go | stair_tiles | walk, keeps_open, walk,
+                                 stairs=stair_tiles)
 
 
 # Pieces drawn at worktop height: a sink, a television, a table lamp, a pot
@@ -2671,6 +2771,7 @@ class Building:
     whole_ground: bool = False
     unplaced_businesses: tuple[str, ...] = ()
     unplaced_lift_cores: int = 0
+    street: str | None = None       # the side the street is on, when known
     entrance_report: tuple[dict, ...] = ()
 
     def stairs_at(self, level: int) -> list[tuple[int, int, str]]:
@@ -2690,6 +2791,14 @@ MANY = 1 << 30     # further than any search goes
 # How many places a door stuck on a corner may be offered before it stays put.
 DOOR_SPOTS_TRIED = 40
 CORE_WIDE = 3      # the shaft is the flight plus a landing beside it
+# A British terraced house four or five tiles wide has its stairs against the
+# party wall with a hall one tile wide beside them: a shaft of CORE_WIDE left
+# no room a side, and the house lost its upper floor (Anfield: 2,396 of 3,892
+# houses). Only where the profile asks (narrow_stairs) and the usual shaft does
+# not fit; the rooms go in front of and behind it (houses._assign_house_kinds).
+NARROW_CORE_WIDE = 2
+# Street windows on such a house: the ground floor's, then each one above.
+NARROW_FRONT_WINDOWS = (1, 2)
 
 
 CORRIDOR_WIDE = 3   # a landing wide enough to be circulation, not a cupboard
@@ -2765,7 +2874,7 @@ def _pick_corridor(width: int, height: int, mask: list[list[bool]] | None,
 
 def _pick_core(width: int, height: int, mask: list[list[bool]] | None,
                rng: random.Random, street: str | None = None, min_gap: int = 1,
-               hug_wall: bool = False
+               hug_wall: bool = False, core_wide: int = CORE_WIDE
                ) -> tuple[int, int, int, int] | None:
     """Reserve a stair shaft: the same rectangle on every storey.
 
@@ -2781,7 +2890,7 @@ def _pick_core(width: int, height: int, mask: list[list[bool]] | None,
     tiles: a house five tiles wide had its stairs down the middle and every
     room a one-tile strip round them, with nowhere to put a single piece.
     """
-    shapes = [(CORE_WIDE, STAIR_RUN + 1), (STAIR_RUN + 1, CORE_WIDE)]
+    shapes = [(core_wide, STAIR_RUN + 1), (STAIR_RUN + 1, core_wide)]
     best: list[tuple[int, int, int, int]] = []
     best_score = None
     for cw, ch in shapes:
@@ -2969,6 +3078,12 @@ def _clear_for_stairs(plan: Plan, x: int, y: int, d: str) -> None:
     """Drop furniture standing where the staircase goes."""
     dx, dy = (0, 1) if d == "N" else (1, 0)
     blocked = {(x + dx * i, y + dy * i) for i in range(STAIR_RUN)}
+    if plan.kind in HOUSE_LIKE_KINDS:
+        # And what is left of the pieces standing diagonal from either end, in
+        # a room too small to put them anywhere else: out, rather than a flight
+        # nobody can reach.
+        for ex, ey in ((x - dx, y - dy), (x + dx * STAIR_RUN, y + dy * STAIR_RUN)):
+            blocked |= {(ex, ey), (ex + dy, ey + dx), (ex - dy, ey - dx)}
     plan.furniture = [
         f for f in plan.furniture
         if _is_wall_piece(f[0])
@@ -3455,7 +3570,10 @@ def _doors_off_stairs(building: "Building") -> int:
                         if (e in taken or e in keep_off or (e[0], e[1]) in corners
                                 or on_steps(e) or 0 in pair or pair[0] == pair[1]
                                 or not set(pair) & set(want) or set(pair) == set(want)
-                                or any(storey.rooms[r - 1].is_shaft for r in pair)):
+                                or any(storey.rooms[r - 1].is_shaft for r in pair)
+                                # nor through the garage: it is no way through
+                                or any(storey.rooms[r - 1].kind == "garage"
+                                       for r in set(pair) - set(want))):
                             continue
                         ua, ub = (storey.rooms[r - 1].unit for r in pair)
                         if ua and ub and ua != ub:

@@ -360,8 +360,11 @@ def _cut_big(units: list, metres_per_tile: float,
 
 def row_units(fp, special: str | None, btag: str, n_uses: int,
               metres_per_tile: float, max_side: int | None = None,
-              split: bool = True):
+              split: bool = True, region: str | None = None):
     """One footprint per unit of a row, or the footprint as it stands.
+
+    On a British map (`region` "gb") houses are cut at a terraced house's
+    width, and a terrace- or semi-tagged outline only needs room for two.
 
     `max_side` (see _cut_big) is passed only for a footprint that was too
     wide for settings.max_size and placed anyway, to be cut into units that
@@ -381,24 +384,71 @@ def row_units(fp, special: str | None, btag: str, n_uses: int,
     if special == "mall" and max_side is None and \
             fp.tiles * metres_per_tile * metres_per_tile <= MALL_MAX_M2:
         return [fp]
+    if region in ("gb", "ru") and special == "garage" and btag == "garages":
+        # A block of lock-up garages (GB) or a garage cooperative (RU): one
+        # door each, side by side.
+        from .footprint import MIN_ROOM_SIDE
+        from .regional import GB_LOCKUP_FRONTAGE_M, RU_GARAGE_FRONTAGE_M
+        frontage = {"gb": GB_LOCKUP_FRONTAGE_M, "ru": RU_GARAGE_FRONTAGE_M}[region]
+        unit = max(1, int(round(frontage / metres_per_tile)))
+        # split_at drops any piece under MIN_ROOM_SIDE, so a 3.5 m cut at a
+        # metre a tile (4 tiles) would drop them all; RU holds the cut to a
+        # room's width instead. GB keeps its 5 m cut exactly as it was.
+        return _cut_big(split_row(fp, unit,
+                                  min_unit=MIN_ROOM_SIDE if region == "ru" else 1),
+                        metres_per_tile, max_side)
     if special not in ROW_KINDS and btag not in TERRACE_TAGS:
         return _cut_big([fp], metres_per_tile, max_side)
     long_side = max(fp.width, fp.height) * metres_per_tile
     short_side = min(fp.width, fp.height) * metres_per_tile
-    if short_side < ROW_MIN_DEPTH_M or long_side < ROW_MIN_LENGTH_M:
-        return _cut_big([fp], metres_per_tile, max_side)
     terrace = btag in TERRACE_TAGS
+    gb_house = region == "gb" and (special or "house") == "house"
+    from .regional import GB_TERRACE_FRONTAGE_M
+    min_length = (2 * GB_TERRACE_FRONTAGE_M if gb_house and terrace
+                  else ROW_MIN_LENGTH_M)
+    if short_side < ROW_MIN_DEPTH_M or long_side < min_length:
+        return _cut_big([fp], metres_per_tile, max_side)
     if not terrace:
         if short_side > ROW_MAX_DEPTH_M or long_side < short_side * ROW_RATIO:
             return _cut_big([fp], metres_per_tile, max_side)
-    frontage = UNIT_FRONTAGE_M.get(special or "house", SHOP_FRONTAGE_M)
+    frontage = (GB_TERRACE_FRONTAGE_M if gb_house
+                else UNIT_FRONTAGE_M.get(special or "house", SHOP_FRONTAGE_M))
     if n_uses > 1:
         # The shops mapped inside it say how many units there really are;
         # keep the frontage sane so two shops in a long parade do not become
         # two units of fifty metres.
         frontage = min(max(frontage, long_side / n_uses), frontage * 2)
-    return _cut_big(split_row(fp, max(5, int(round(frontage / metres_per_tile)))),
+    # A British terrace too shallow for a flight front to back has its stairs
+    # across the house, so no house is cut narrower than the flight: Anfield's
+    # 5-deep rows had a 5-wide house left over at one storey.
+    from .layout.core import STAIR_RUN
+    flight = STAIR_RUN + 1                  # the flight and its top landing
+    shallow = gb_house and min(fp.width, fp.height) < flight
+    return _cut_big(split_row(fp, max(5, int(round(frontage / metres_per_tile))),
+                              min_unit=flight if shallow else 1),
                     metres_per_tile, max_side)
+
+
+# A British terrace drawn as one outline, and cut into houses, with nothing
+# to say how tall: a row of two-storey terraced houses.
+GB_TERRACE_ROW_STOREYS = 2
+
+
+def terrace_row(fp, special: str | None, btag: str, n_uses: int,
+                metres_per_tile: float, split: bool, region: str | None) -> bool:
+    """Whether this outline is a British terrace that row_units cuts into houses.
+
+    Its height is drawn once for the whole row, and the storey tables read a
+    footprint as one house. Drawn for the whole outline, a 385 m2 row of
+    Victorian two-up two-downs fell in the 300+ m2 band and came out three
+    storeys one time in three; drawn for one house, 72 m2 rows came out
+    bungalows one time in six and 30 m2 ones three storeys one time in eight
+    (Anfield: whole rows of 4 to 13 houses each way).
+    """
+    if region != "gb" or special not in (None, "house"):
+        return False
+    units = row_units(fp, special, btag, n_uses, metres_per_tile, split=split, region=region)
+    return len(units) > 1
 
 
 # Kinds with no walls and windows of their own (knoxbuild/catalog.py
@@ -879,7 +929,9 @@ def pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
     use_erika = _erika_ready() and MELOS_STYLE_PCT <= mod_roll < MELOS_STYLE_PCT + ERIKA_STYLE_PCT
 
     kind = BORROWED_STYLE.get(kind or "", kind)
-    if kind and (kind in C.SPECIAL_STYLES or kind in STATION_KINDS):
+    # A Russian block is built from the ru pool, not the apartment's own walls.
+    if (kind and (kind in C.SPECIAL_STYLES or kind in STATION_KINDS)
+            and not (region == "ru" and kind == "apartment")):
         all_variants = wall_variants(kind)
         if use_melos:
             pool = [v for v in all_variants if "melos_tiles_walls_" in v.get("name", "")]
@@ -903,6 +955,19 @@ def pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
         from . import regional
         pool = regional.cn_house_styles()
         styles = [s for s in pool if style_fits(s["name"], density)] or pool
+    elif region == "gb":
+        # Dated ones too: a Victorian terrace is brick as well.
+        from . import regional
+        styles = regional.gb_house_styles()
+    elif region == "ru":
+        from . import regional
+        styles = regional.ru_house_styles(kind)
+        if kind == "apartment":
+            # The walls, roof and trim are Russian; the shop fronts and floors
+            # the apartment style carries stay.
+            styles = [{**C.SPECIAL_STYLES["apartment"], **s} for s in styles]
+            for s in styles:
+                s.pop("shutters", None)
     elif use_melos:
         styles = _melos_house_styles() or C.HOUSE_STYLES
     elif use_erika:
@@ -964,6 +1029,7 @@ from .street_context import (  # noqa: F401
 
 # A job's fields up to its party walls; a BasementSpec (or None) follows.
 JOB_FIELDS = 21
+PROFILE_FIELD = 16               # a job's BuildingProfile
 
 
 def _layout_problems(plan, kind, below) -> dict | None:
@@ -1117,13 +1183,23 @@ CACHE_FILE = "build_cache.json"   # in the map folder, not buildings/: that is a
 CACHE_EVERY_S = 120
 
 
+def project_russia_wanted(setting: str, region: str | None, vanilla_tiles: int) -> bool:
+    """Whether this map is built with Project Russia Tiles (when it is installed).
+
+    "auto" follows the region, "on"/"off" force it; vanilla tiles beat all.
+    """
+    if vanilla_tiles or setting == "off":
+        return False
+    return setting == "on" or region == "ru"
+
+
 def _code_fingerprint() -> str:
     """Changes whenever the code that lays a building out does, or the tiles it
     may use. A cache from other code is not trusted: the same job would come
     out differently."""
     import hashlib
 
-    from .layout import _erika_ready, _melos_ready
+    from .layout import _erika_ready, _melos_ready, _project_russia_ready
 
     h = hashlib.sha1()
     here = os.path.dirname(os.path.abspath(__file__))
@@ -1141,6 +1217,7 @@ def _code_fingerprint() -> str:
                 h.update(f.read())
     h.update(b"erika" if _erika_ready() else b"vanilla")
     h.update(b"melos" if _melos_ready() else b"no_melos")
+    h.update(b"russia" if _project_russia_ready() else b"no_russia")
     from . import room_solver
     h.update(os.environ.get(room_solver.ENV, "").encode())     # it overrides the setting
     return h.hexdigest()
@@ -1367,15 +1444,21 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     road_hierarchy = _load_road_hierarchy(out_dir, map_name, proj)
 
     # What part of the world the survey is of, read from the names on its own
-    # buildings (knoxbuild/regional.py). Only Chinese housing is built its own
-    # way for now; anywhere else keeps the game's shapes, and `arch_style`
-    # forces the question either way.
+    # buildings and the country recorded when it was generated
+    # (knoxbuild/regional.py). Only Chinese housing is built its own way for
+    # now; Great Britain is detected but has no rules yet
+    # (docs/REGIONAL_PROFILES.md). `arch_style` forces the question either way.
     from . import regional
     region = None
     if settings.arch_style == "cn":
         region = "cn"
     elif settings.arch_style != "off":
-        region = regional.detect_region(geo, bbox)
+        region = regional.detect_region(geo, bbox,
+                                        regional.map_country(out_dir, map_name))
+    # Same rule as use_mod_tiles above: before the first building is styled.
+    from .layout import use_project_russia_tiles
+    use_project_russia_tiles(project_russia_wanted(
+        settings.project_russia_tiles, region, settings.vanilla_tiles))
 
     # Where this map stands in the world, beside any other KnoxMap map on
     # this PC rather than on top of it (knoxbuild/world.py). Everything
@@ -1756,6 +1839,9 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           here = zoning.settings_at(cx, cy)
           real_m2 = fp.tiles * metres_per_tile * metres_per_tile
           special = classify_building(tags)
+          if region == "gb" and regional.british_house(
+                  special, btag, real_m2, levels_from_tags(tags, here)):
+              special = None            # a British house tagged residential or terrace
           # What is really in it: its own tags and the shops, restaurants and
           # offices mapped as points inside it.
           points_in_building = _points_inside(points, px, points_taken, with_positions=True)
@@ -1829,6 +1915,9 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               levels = max(1, min(top, int(round(nearby)) +
                                   style_rng.choice((-1, 0, 0, 1))))
               from_near += 1
+          elif terrace_row(fp, special, btag, len(uses), metres_per_tile,
+                           not settings.max_buildings, region):
+              levels = min(here.max_levels, GB_TERRACE_ROW_STOREYS)
           if flats_by_height(special, levels, btag, fp.tiles, here):
               special = "apartment"
               commercial = True
@@ -1850,6 +1939,9 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           local_density = context.density(cx, cy)
           profile = BuildingProfile.infer(tags, special, local_density, real_m2,
                                           levels, seed + i * 31)
+          if region == "gb" and (special or "house") == "house":
+              profile = replace(profile, garage_share=regional.GB_GARAGE_SHARE,
+                                narrow_stairs=True)
           # Hotels are dressed as the city's big buildings, army bases as works,
           # and the public buildings that have no walls of their own as civic.
           style = pick_style(STYLE_AS.get("civic" if hotel else special, special),
@@ -1907,7 +1999,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               # units stand wall to wall, with their own ways in from the street.
               units = row_units(fp, special, btag, len(uses), metres_per_tile,
                                 max_side=max_size if oversize else None,
-                                split=not settings.max_buildings)
+                                split=not settings.max_buildings, region=region)
           if oversize:
               split_large += 1
           if special == "apartment" or any(level > 0 for level in indoor_by_floor):
@@ -2001,11 +2093,28 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         dx0, dy0, dw, dh, dfp = d[2], d[3], d[4], d[5], d[6]
         view = owner[dy0:dy0 + dh, dx0:dx0 + dw]
         view[dfp.mask[:view.shape[0], :view.shape[1]]] = j
+    if region == "gb":
+        # A terrace mapped house by house is one row of one height.
+        houses = np.array([d[8] in (None, "house") for d in decided] + [False])
+        pairs = set()
+        for a, b in ((owner[:, :-1], owner[:, 1:]), (owner[:-1, :], owner[1:, :])):
+            joined = (a != b) & houses[a] & houses[b]
+            pairs.update(zip(a[joined].tolist(), b[joined].tolist()))
+        for j, height in regional.row_storeys(
+                pairs, [job[2] for job in jobs], [d[9] for d in decided]).items():
+            jobs[j] = jobs[j][:2] + (height,) + jobs[j][3:]
     # Read once: building this list inside the loop, once per building, took
     # 45 minutes on a 232,000-building map.
     storeys = [job[2] for job in jobs]
     for j, d in enumerate(decided):
-        jobs[j] = jobs[j] + (_party_walls(owner, j, d[2], d[3], d[6].mask, storeys),)
+        party = _party_walls(owner, j, d[2], d[3], d[6].mask, storeys)
+        job_profile = jobs[j][PROFILE_FIELD]
+        if party and region == "gb" and getattr(job_profile, "garage_share", None):
+            # A British house joined to the next is a terrace or a semi: no
+            # integral garage (docs/REGIONAL_PROFILES.md, GB step 8).
+            jobs[j] = (jobs[j][:PROFILE_FIELD] + (replace(job_profile, garage_share=0.0),)
+                       + jobs[j][PROFILE_FIELD + 1:])
+        jobs[j] = jobs[j] + (party,)
 
     mapped_fences = None
     if apartment_sites:
@@ -2113,7 +2222,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     # and the buildings get what is left.
     cellars = [r_[5] for r_ in results if r_ and not r_[3] and r_[5]]
     allowed = _rooms_that_fit(len(decided) + len(cellars), info, out_dir)
-    allowed -= sum(b["rooms"] for b in cellars)
+    cellar_rooms = sum(b["rooms"] for b in cellars)
+    allowed -= cellar_rooms
     before = sum(results[j][1] for j in laid)
     if before > max(0, allowed):
         from .layout.dwellings import THIN_MIN_ROOMS
@@ -2173,7 +2283,10 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             _make_all([(jobs[j], thin[j]) for j in order], laid_out, should_stop,
                       remade, make_batch=_make_thin_batch, prepare_solver=False)
             after = before - lost
-            overflow = after - max(0, allowed)
+            # A thinned house's cellar is planned again under it, its stairs
+            # in a room that may have moved, and can come out a room larger.
+            grown = sum(results[j][5]["rooms"] for j in laid if results[j][5]) - cellar_rooms
+            overflow = after - max(0, allowed - grown)
             if overflow > 0:
                 extra = {}
                 for j in sorted(
@@ -2308,7 +2421,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         fence_clear = fronts | set(zip(rail_x.tolist(), rail_y.tolist()))
     paths, yard_fences = paint_paths(out_dir, map_name, rows, occupied, drives,
                                      porch_lights, fronts=fronts,
-                                     structures=yard_structures)
+                                     structures=yard_structures, region=region)
     # The lights stand outside the houses, past the edge of their own .tbx.
     from .structures import pack_loose, pack_roofed_structures
     light_placements = pack_loose(bdir, map_name, "lights", porch_lights,
@@ -2427,7 +2540,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             _detect_zones, os.path.join(out_dir, f"{map_name}.bmp"), placements,
             settings=settings, areas=areas, drives=drives, keep_clear=forecourts,
             road_hierarchy=road_hierarchy,
-            veg_path=os.path.join(out_dir, f"{map_name}_veg.bmp"))
+            veg_path=os.path.join(out_dir, f"{map_name}_veg.bmp"), region=region)
         # Fences go into the project alongside the buildings, but not into the
         # town zones: a fence lot spans its whole cell and would mark it all town.
         job_structures = pool.submit(build_structures, out_dir, map_name, bdir)

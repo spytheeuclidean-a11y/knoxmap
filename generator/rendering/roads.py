@@ -472,10 +472,42 @@ def _paint_road_details(veg: Image.Image, landscape: Image.Image,
 
 
 DENSE_APRON_TILES = 6
+# Homes and what stands in their yards get no apron, dense block or not: a
+# house's yard is dressed on its lawn (knoxbuild/yards.py), and paved to the
+# fence line it was a back yard of bare concrete. Their footprints still count
+# towards how built-up the block is.
+UNPAVED_BUILDINGS = {"house", "detached", "semidetached_house", "terrace", "bungalow",
+                     "cabin", "residential", "farm", "static_caravan",
+                     "shed", "garage", "garages", "carport"}
+# In Great Britain most houses are mapped as plain building=yes (5,376 of
+# Cambourne's outlines): up to this size one is a house there, and gets no
+# apron either (docs/REGIONAL_PROFILES.md, GB step 3).
+GB_HOUSE_MAX_M2 = 250.0
+# ...and so is a terraced row mapped as one outline: long, and no deeper than
+# a house (Anfield: rows of 4 to 13 houses, 300 to 1,000 m2, were paved round).
+GB_ROW_MAX_DEPTH_M = 14.0
+GB_ROW_MAX_M2 = 2500.0
+GB_ROW_RATIO = 2.2
+# Russian micro-districts: slabs stand in open lawn courtyards, so flats of any
+# size get no apron. Kept equal to regional.COUNTRY_REGIONS' "ru" countries by a
+# test; the generator does not import knoxbuild.
+RU_COUNTRIES = frozenset({"RU", "BY", "KZ"})
+
+
+def _is_british_row(poly, m2: float) -> bool:
+    """A long, shallow outline: a row of houses, not a works or a block of flats."""
+    if poly.area * m2 > GB_ROW_MAX_M2:
+        return False
+    corners = list(poly.minimum_rotated_rectangle.exterior.coords)[:4]
+    sides = sorted(((corners[i][0] - corners[i - 1][0]) ** 2
+                    + (corners[i][1] - corners[i - 1][1]) ** 2) ** 0.5 for i in range(1, 4))
+    short, long = sides[0] * m2 ** 0.5, sides[-1] * m2 ** 0.5
+    return 0 < short <= GB_ROW_MAX_DEPTH_M and long >= short * GB_ROW_RATIO
 
 
 def _pave_dense_ground(landscape: Image.Image, building_feats: list[OSMFeature],
-                       buckets: dict[str, list[OSMFeature]], proj: Projector) -> None:
+                       buckets: dict[str, list[OSMFeature]], proj: Projector,
+                       country: str | None = None) -> None:
     """Pave tight courtyards and aprons around built-up urban blocks.
 
     Land OSM says nothing about is painted as wild grass, which is right in the
@@ -506,12 +538,21 @@ def _pave_dense_ground(landscape: Image.Image, building_feats: list[OSMFeature],
               polygonize(unary_union(streets + [frame.exterior]))]
     blocks = [b for b in blocks if not b.is_empty and b.area > 50]
 
-    footprints = []
+    m2 = proj.meters_per_tile ** 2
+    footprints, paved_round = [], []
     for feat in building_feats:
+        tag = (feat.tags.get("building") or "").lower()
+        home = tag in UNPAVED_BUILDINGS
         for ring in _feature_coords_px(feat, proj):
             if len(ring) >= 3:
                 poly = Polygon(ring)
-                footprints.append(poly if poly.is_valid else poly.buffer(0))
+                poly = poly if poly.is_valid else poly.buffer(0)
+                footprints.append(poly)
+                british_house = (country == "GB" and tag in ("yes", "")
+                                 and (poly.area * m2 <= GB_HOUSE_MAX_M2
+                                      or _is_british_row(poly, m2)))
+                russian_flats = country in RU_COUNTRIES and tag in ("apartments", "yes", "")
+                paved_round.append(not (home or british_house or russian_flats))
     if not footprints:
         return
     tree = STRtree(footprints)
@@ -520,11 +561,12 @@ def _pave_dense_ground(landscape: Image.Image, building_feats: list[OSMFeature],
     pd = ImageDraw.Draw(paved)
     any_paved = False
     for block in blocks:
-        hits = [footprints[i].intersection(block) for i in tree.query(block)]
+        found = list(tree.query(block))
+        hits = [footprints[i].intersection(block) for i in found]
         covered = sum(g.area for g in hits)
         if block.area > MAX_PAVED_BLOCK or covered / block.area < DENSE_COVERAGE:
             continue
-        apron = unary_union([g for g in hits if not g.is_empty])
+        apron = unary_union([g for i, g in zip(found, hits) if paved_round[i] and not g.is_empty])
         if apron.is_empty:
             continue
         apron = apron.buffer(DENSE_APRON_TILES).intersection(block)

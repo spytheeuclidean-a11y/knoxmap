@@ -480,7 +480,7 @@ def api_settings():
         # happens to be whole from an int - and a woodland slider built as an
         # integer can only reach 0, 1, 2 or 3. Say which is which.
         "types": {f.name: ("enum" if f.name in (
-                              "building_alignment", "arch_style", "height_mix",
+                              "building_alignment", "arch_style", "project_russia_tiles", "height_mix",
                               "landcover", "elevation", "hospitals", "winter_look",
                               "apartment_layout", "apartment_ground_floor")
                            else "text" if f.name in ("region_override", "building_mix")
@@ -491,6 +491,7 @@ def api_settings():
                 [value, value.capitalize()]
                 for value in BUILDING_ALIGNMENT_OPTIONS],
             "arch_style": [["auto", "Auto"], ["cn", "Chinese"], ["off", "Default"]],
+            "project_russia_tiles": [["auto", "Auto"], ["on", "On"], ["off", "Off"]],
             "apartment_layout": [["classic", "Classic"], ["auto", "Auto"],
                                  ["landing", "Landing"], ["corridor", "Corridor"]],
             "apartment_stair_balcony": [[2, "Auto"], [0, "Off"], [1, "On"]],
@@ -578,6 +579,9 @@ def api_server_setup():
     if rec.get("needsMelos") or _mod_uses_melos(rec.get("modRoot")):
         extra.append(knoxpaths.MELOS_TILES_MOD_ID)
         workshop.append(knoxpaths.MELOS_TILES_WORKSHOP_ID)
+    if _mod_uses_russia(rec.get("modRoot")):
+        extra.append(knoxpaths.PROJECT_RUSSIA_MOD_ID)
+        workshop.append(knoxpaths.PROJECT_RUSSIA_WORKSHOP_ID)
     if _mod_requires_airport(rec.get("modRoot")):
         for req_mod, req_wid in knoxpaths.AIRPORT_REQUIRED_MODS:
             extra.append(req_mod)
@@ -628,14 +632,22 @@ def _mod_uses_melos(mod_root) -> bool:
     return _mod_uses_tile_prefix(mod_root, b"melos_tiles_")
 
 
-def _mod_uses_tile_prefix(mod_root, prefix: bytes) -> bool:
+def _mod_uses_russia(mod_root) -> bool:
+    """Whether the installed mod's cells carry Project Russia tiles."""
+    from knoxbuild.catalog import uses_project_russia
+    return _mod_uses_tile_prefix(mod_root, uses_project_russia)
+
+
+def _mod_uses_tile_prefix(mod_root, prefix) -> bool:
+    """`prefix` is bytes to find in a lot header, or a predicate on its bytes."""
     from pathlib import Path
 
     if not mod_root:
         return False
+    found = prefix if callable(prefix) else (lambda data: prefix in data)
     try:
         for header in Path(str(mod_root)).rglob("*.lotheader"):
-            if prefix in header.read_bytes():
+            if found(header.read_bytes()):
                 return True
     except OSError:
         return False

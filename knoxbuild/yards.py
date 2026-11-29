@@ -53,6 +53,7 @@ MERGE_DOOR_SHARE = 0.65
 DRIVE_WIDTH = 3
 DRIVE_EXTRA = 5          # how far the drive runs past the front of the house
 YARD_DEPTH = 9           # back yard, from the back wall to the back fence
+GB_YARD_DEPTH = 14       # a British back garden is a long strip
 YARD_MIN_DEPTH = 4
 YARD_SIDE = 2            # how far the fence stands out past the house's sides
 PAVED = (C.PALE_CONCRETE, C.MEDIUM_ASPHALT, C.DARK_ASPHALT, C.DARKEST_ASPHALT)
@@ -65,6 +66,30 @@ YARD_ARCHETYPES = ("family", "grill", "laundry", "garden", "bare")
 YARD_ARCHETYPE_WEIGHTS = (30, 22, 18, 18, 12)
 YARD_FENCE_WEIGHTS = (40, 30, 18, 12)
 FENCED_SHARE = 0.85
+# A British back garden is walled in by close-board wooden fence, nearly
+# always: no picket, no chain-link (docs/REGIONAL_PROFILES.md, GB step 7).
+GB_YARD_FENCE_STYLES = ("tall_wooden", "short_wooden")
+GB_YARD_FENCE_WEIGHTS = (75, 25)
+GB_FENCED_SHARE = 0.95
+# ...and its front garden has a low boundary at the pavement: railings on a
+# low wall (the game has the railing, not the wall) or a short fence, with
+# the path and the drive left open. Some are open-plan, and many are a privet
+# or box hedge, which is bushes along the pavement rather than a fence.
+GB_FRONT_STYLES = ("black_metal", "short_wooden", "hedge")
+GB_FRONT_WEIGHTS = (35, 25, 40)
+GB_FRONT_OPEN = 0.3
+GB_FRONT_MIN_TILES = 2
+# A British back garden that ends on a back alley has a gate onto it, in the
+# middle of its back fence, when at least this share of the ground beyond the
+# fence is the lane (paved or road), rather than the next garden.
+GB_ALLEY_SHARE = 0.5
+# A Russian private plot is a long strip behind a solid fence, front and back.
+# The game has no metal-sheet fence, so `tall_wooden` stands in for the
+# profiled-sheet and timber fences (docs/REGIONAL_PROFILES.md, RU step 4).
+RU_YARD_DEPTH = 24
+RU_FENCE_SHARE = 0.98
+RU_TALL_SHARE = 0.7          # tall solid fence; the rest is `short_wooden`
+RU_FRONT_STYLE = "tall_wooden"
 # The dog's house and the kids' swing: not every yard, but enough of them that
 # a street reads as lived in rather than laid out.
 DOG_HOUSE_SHARE = 0.45
@@ -84,15 +109,23 @@ def _rule_ready(label: str) -> bool:
         return False
 
 
-def yard_plan(bx0: int, by0: int) -> tuple[str, bool, str]:
+def yard_plan(bx0: int, by0: int, region: str | None = None) -> tuple[str, bool, str]:
     """(fence style, fenced, archetype) for the house at bx0,by0.
 
     Stable per house so a rebuild is the same map, and independent of the
-    order houses are visited in.
+    order houses are visited in. A British house (`region` "gb") gets a
+    British back fence.
     """
     rng = random.Random((bx0 * 73856093) ^ (by0 * 19349663) ^ 0x9E3779B9)
-    style = rng.choices(YARD_FENCE_STYLES, weights=YARD_FENCE_WEIGHTS)[0]
-    fenced = rng.random() < FENCED_SHARE
+    if region == "ru":
+        style = "tall_wooden" if rng.random() < RU_TALL_SHARE else "short_wooden"
+        fenced = rng.random() < RU_FENCE_SHARE
+    elif region == "gb":
+        style = rng.choices(GB_YARD_FENCE_STYLES, weights=GB_YARD_FENCE_WEIGHTS)[0]
+        fenced = rng.random() < GB_FENCED_SHARE
+    else:
+        style = rng.choices(YARD_FENCE_STYLES, weights=YARD_FENCE_WEIGHTS)[0]
+        fenced = rng.random() < FENCED_SHARE
     archetype = rng.choices(YARD_ARCHETYPES, weights=YARD_ARCHETYPE_WEIGHTS)[0]
     return style, fenced, archetype
 
@@ -1314,11 +1347,68 @@ def _add_exterior_house_props(bx0: int, by0: int, bw: int, bh: int,
     lights.extend(added)
 
 
+def _front_boundary(sx, sy, dx, dy, bx0, by0, bw, bh, free, ground, kerb,
+                    region: str | None = None) -> list:
+    """A British (or, for `region` "ru", Russian) front garden's boundary: fence runs along the pavement edge
+    across the house's front, as (corner points, style, [], lawn tiles) - the
+    first three for the fence builder, the tiles for a hedge - broken wherever
+    the path, the drive or anything else crosses.
+
+    The pavement edge is found straight out of the front door at (sx, sy),
+    towards the street (dx, dy), on `kerb`: the ground that was paved before
+    any path or drive was painted, so a path into the drive is not the street.
+    """
+    h, w = kerb.shape
+    for t in range(WALK_MAX_TILES):
+        x, y = sx + dx * t, sy + dy * t
+        if not (0 <= x + dx < w and 0 <= y + dy < h):
+            return []
+        if kerb[y + dy, x + dx]:
+            gx, gy = x, y
+            break
+    else:
+        return []
+    rng = random.Random((bx0 * 2654435761) ^ (by0 * 40503) ^ 0xF07E)
+    if region == "ru":                   # always solid, never open-plan
+        style = RU_FRONT_STYLE
+    elif rng.random() < GB_FRONT_OPEN:
+        return []
+    else:
+        style = rng.choices(GB_FRONT_STYLES, weights=GB_FRONT_WEIGHTS)[0]
+    if dy:
+        cells = [(x, gy) for x in range(bx0 - YARD_SIDE, bx0 + bw + YARD_SIDE)]
+    else:
+        cells = [(gx, y) for y in range(by0 - YARD_SIDE, by0 + bh + YARD_SIDE)]
+
+    def lawn_at_kerb(x, y):
+        ax, ay = x + dx, y + dy                      # the tile beyond it
+        return (0 <= x < w and 0 <= y < h and free(x, y)
+                and tuple(ground[y, x]) not in LAWNLESS
+                and 0 <= ax < w and 0 <= ay < h and kerb[ay, ax])
+
+    runs, run = [], []
+    for cell in cells + [None]:
+        if cell is not None and lawn_at_kerb(*cell):
+            run.append(cell)
+            continue
+        if len(run) >= GB_FRONT_MIN_TILES:
+            (ax, ay), (bx, by) = run[0], run[-1]
+            if dy:
+                edge = ay + (1 if dy > 0 else 0)
+                runs.append(([(ax, edge), (bx + 1, edge)], style, [], run))
+            else:
+                edge = ax + (1 if dx > 0 else 0)
+                runs.append(([(edge, ay), (edge, by + 1)], style, [], run))
+        run = []
+    return runs
+
+
 def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                 drives: list | None = None,
                 lights: list | None = None,
                 fronts: set | None = None,
-                structures: list | None = None) -> tuple[int, list]:
+                structures: list | None = None,
+                region: str | None = None) -> tuple[int, list]:
     """Dress houses and connect mapped garages. Return houses dressed and fences.
 
     Each drive's parking space, (x, y, width, height) at its house end, is
@@ -1384,6 +1474,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
     occupied_at = bytearray(np.asarray(occ, dtype=np.uint8).tobytes())
     road_at = bytearray(road.astype(np.uint8, copy=False).tobytes())
     walkable_at = bytearray(((crossable | paved | road) & ~occ).astype(np.uint8, copy=False).tobytes())
+    kerb = paved if region in ("gb", "ru") else None     # the pavement, for front boundaries
     del paved, road
     crossable = np.frombuffer(crossable_at, dtype=bool).reshape(h, w)
     # Drives the terrain laid already, read before any are painted here.
@@ -1597,6 +1688,14 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
 
         if not any_connected:
             continue
+        if region in ("gb", "ru") and home:
+            for pts, style, gates, cells in _front_boundary(
+                    sx, sy, dx, dy, bx0, by0, bw, bh, free, ground, kerb, region):
+                if style == "hedge":
+                    for cx, cy in cells:
+                        put(cx, cy, C.BUSHES)
+                else:
+                    fences.append((pts, style, gates))
         # Front-yard flower/shrub beds flanking the stoop and an occasional kerbside
         # bin opposite the mailbox so street fronts read as lived-in homes.
         if home and veg is not None and frng.random() < 0.80:
@@ -1643,12 +1742,18 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         # As wide as the house and a little over, narrower where the
         # neighbours are close; as deep as there is room for, up to a depth
         # this house's own yard takes. Every yard used to be nine deep.
+        # A British garden is a strip as wide as the house and long: next door's
+        # strip starts at the party wall, so it never reaches past the house.
+        british = region == "gb"
         want_depth = max(YARD_MIN_DEPTH,
-                         YARD_DEPTH - random.Random((bx0 * 31 + by0) ^ 0xA5A5)
+                         (RU_YARD_DEPTH if region == "ru"
+                          else GB_YARD_DEPTH if british else YARD_DEPTH)
+                         - random.Random((bx0 * 31 + by0) ^ 0xA5A5)
                          .choice((0, 0, 1, 1, 2, 3)))
         base_u0 = bx0 if dy else by0
         base_w = bw if dy else bh
-        candidates = [(base_u0 - side, base_w + 2 * side) for side in (YARD_SIDE, 1, 0)]
+        candidates = [(base_u0 - side, base_w + 2 * side)
+                      for side in ((0,) if british else (YARD_SIDE, 1, 0))]
         if base_w >= 5:
             candidates += [(base_u0 + 1, base_w - 1), (base_u0, base_w - 1),
                            (base_u0 + 1, base_w - 2)]
@@ -1672,9 +1777,15 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
             # house, so a rebuild is the same map, but a street is not all the
             # same back yard. The fence style used to be a function of the
             # coordinates alone, which is why whole rows matched.
-            style, fenced, archetype = yard_plan(bx0, by0)
+            style, fenced, archetype = yard_plan(bx0, by0, region)
             yrng = random.Random((bx0 * 73856093) ^ (by0 * 19349663) ^ 0x5DEECE66D)
 
+            # The ground beyond the far fence: a back alley's paving when the
+            # garden ends on one, and the gate onto it goes in the middle.
+            beyond = [at(u, depth) for u in range(width)]
+            onto_alley = british and sum(
+                0 <= x < w and 0 <= y < h and (paved_at[y * w + x] or road_at[y * w + x])
+                for x, y in beyond) >= GB_ALLEY_SHARE * width
             # Fence corners as tile-corner coordinates, far side of row depth-1.
             if dy:
                 # Edges between rows: the house's back wall, and past the last
@@ -1685,7 +1796,8 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                 house_a, house_b = bx0, bx0 + bw
                 fence = ([(house_a, wall_y), (a, wall_y), (a, far_y), (b, far_y),
                           (b, wall_y), (house_b, wall_y)], style,
-                         [(house_b, wall_y)])
+                         [(house_b, wall_y)]
+                         + ([(a + width // 2, far_y)] if onto_alley else []))
                 if fenced:
                     fences.append(fence)
             else:
@@ -1695,7 +1807,8 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                 house_a, house_b = by0, by0 + bh
                 fence = ([(wall_x, house_a), (wall_x, a), (far_x, a), (far_x, b),
                           (wall_x, b), (wall_x, house_b)], style,
-                         [(wall_x, house_b)])
+                         [(wall_x, house_b)]
+                         + ([(far_x, a + width // 2)] if onto_alley else []))
                 if fenced:
                     fences.append(fence)
             # The gate is beside the house, at the end of the last stretch.

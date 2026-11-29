@@ -58,7 +58,8 @@ from .rendering.gridangle import (ALIGN_MIN_STRENGTH, DISTRICT_CELL_M,
 from .rendering.landcover import (AREA_CATEGORIES, DENSE_COVERAGE,
                                   DISUSED_RAIL_FILL, GREEN_CATEGORIES,
                                   LANDSCAPE_FILL, LANDSCAPE_ORDER,
-                                  VEG_CATEGORIES, WATERWAY_WIDTH_M, paint_markers,
+                                  VEG_CATEGORIES, WATERWAY_WIDTH_M, built_sites,
+                                  paint_markers,
                                   grid_for_map, refine_owned, resized_grid,
                                   settle_markers)  # noqa: F401
 from .rendering.fields import paint_fields, paint_pools, paint_rocks
@@ -444,6 +445,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
            terrain_only: int = 0,
            landcover_for=None,
            climate=None,
+           country: str | None = None,
            winter_look: str = "auto",
            elevation=None,
            elevation_span=None,
@@ -461,6 +463,12 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
     road_progress is omitted.
     """
     proj = _proj_override or Projector.build(south, west, north, east, meters_per_tile, rotation)
+    if country == "GB" and _proj_override is None:
+        # Once for the whole map, before it is cut into chunks: added as
+        # ordinary service=alley ways, everything below draws them as mapped.
+        from .rendering.alleys import back_alleys
+        features = list(features)
+        features += back_alleys(features, proj)
     from .chunked import CHUNK_MIN_CELLS, render_chunked
     cx_cells, cy_cells = proj.cell_grid()
     if _proj_override is None and cx_cells * cy_cells > CHUNK_MIN_CELLS:
@@ -474,7 +482,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
             shape=shape, straight_roads=straight_roads,
             include_proposed_roads=include_proposed_roads,
             fill_frontage=fill_frontage, terrain_only=terrain_only,
-            landcover_for=landcover_for, climate=climate,
+            landcover_for=landcover_for, climate=climate, country=country,
             winter_look=winter_look, elevation=elevation,
             elevation_span=elevation_span, should_stop=should_stop,
             progress=progress, render_progress=render_progress,
@@ -587,6 +595,15 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
         buckets["building"] = [f for f in buckets.get("building", [])
                                if id(f) not in lifted.not_buildings]
 
+    # A building site whose houses are already up and mapped is a
+    # neighbourhood, not bare dirt. From the mapped buildings only: a gap the
+    # infill below fills is no sign anything was built there.
+    built = {id(f) for f in built_sites(buckets.get("dirt", []), building_feats, proj)}
+    if built:
+        buckets["residential"] = buckets.get("residential", []) + [
+            f for f in buckets["dirt"] if id(f) in built]
+        buckets["dirt"] = [f for f in buckets["dirt"] if id(f) not in built]
+
     # Streets where every home is an address point and not a drawn building.
     addressed: list[OSMFeature] = []
     infilled: list[OSMFeature] = []
@@ -623,7 +640,8 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
                 buckets["building"] = buckets.get("building", []) + infilled
         # A shed or garage behind some of the houses, whether or not the gaps are
         # filled: a yard has one either way.
-        sheds = _back_sheds(buckets, vegetation_feats, building_feats, proj, clip)
+        sheds = _back_sheds(buckets, vegetation_feats, building_feats, proj, clip,
+                            country=country)
         if sheds:
             building_feats = building_feats + sheds
             buckets["building"] = buckets.get("building", []) + sheds
@@ -769,7 +787,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
                                  proj.meters_per_tile)
     except Exception as exc:            # noqa: BLE001 - never lose a map to it
         _log.warning("building yards skipped: %s: %s", type(exc).__name__, exc)
-    _pave_dense_ground(landscape, building_feats, buckets, proj)
+    _pave_dense_ground(landscape, building_feats, buckets, proj, country=country)
     for paved in lifted.paving:
         l_draw.polygon(list(paved.exterior.coords), fill=C.PAVING)
     if clip is not None:

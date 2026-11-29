@@ -370,6 +370,7 @@ for a small, repeatable 1-cell route covering all of the open checks below.
 | Setup says the game looks like Build 41 | In Steam: right-click Project Zomboid → **Properties → Betas** → pick the Build 42 branch, then run `Setup.bat` again. |
 | *OSM query failed* | The free OpenStreetMap servers are busy. Wait a minute and try again, or choose a smaller area. |
 | The map is not in the game | Enable it under **Mods**, then start a **new** game. |
+| Project Russia Tiles is subscribed but the game does not list it | Its Workshop copy has no `42/` or `common/` folder, so Build 42 skips it. Run `Setup.bat` again: it makes a small link-only copy in `Zomboid/mods/projectrussia_tiles_b42`. If Setup says it could not link, make that folder by hand: copy `mod.info`, `icon.png` and `poster.png` from the Workshop copy into it and into a `42` subfolder, add an empty `common` folder, and link the Workshop `media` folder as `media` and as `common/media` (Windows: `mklink /J`). Never copy `media`. A dedicated server needs the same. |
 | The window is blank | Install the [Microsoft Edge WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (built into Windows 11). |
 | It opened in my browser instead of a window (Linux) | That is the whole app — nothing is missing. For a window of its own, install a desktop toolkit; see [LINUX.md](LINUX.md). |
 | KnoxMap closes straight away | It shows a message and writes the error to `logs/knoxmap.log`. Running `Setup.bat` again fixes most causes. |

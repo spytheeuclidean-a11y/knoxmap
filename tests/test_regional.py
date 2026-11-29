@@ -12,7 +12,9 @@ from knoxbuild.build import (DEFAULT_LEVELS, building_levels, is_notable,
                              pick_style)
 from knoxbuild.profile import BuildingProfile
 from knoxbuild.regional import (AREA_LEVEL_TABLE, CN_BASES, area_level_pool,
-                                cn_house_styles, detect_region)
+                                GB_CURTAINS, cn_house_styles, detect_region, gb_house_styles,
+                                map_country,
+                                profile)
 from knoxbuild.settings import Settings
 
 
@@ -65,14 +67,55 @@ class DetectRegion(unittest.TestCase):
         self.assertEqual(detect_region(geo(["", "", ""]),
                                        {"south": 35.6, "west": 139.7,
                                         "north": 35.7, "east": 139.8}), "jp")
-        self.assertIsNone(detect_region(geo(["", "", ""]),
-                                         {"south": 51.0, "west": -0.2,
-                                          "north": 51.1, "east": 0.2}))
+        self.assertEqual(detect_region(geo(["", "", ""]), LONDON), "gb")
 
     def test_seoul_is_not_read_as_china(self):
         self.assertEqual(detect_region(geo(["", "", ""]),
                                        {"south": 37.4, "west": 126.9,
                                         "north": 37.6, "east": 127.1}), "kr")
+
+
+LONDON = {"south": 51.0, "west": -0.2, "north": 51.1, "east": 0.2}
+DUBLIN = {"south": 53.3, "west": -6.35, "north": 53.4, "east": -6.2}
+ENGLISH = ["Town Hall", "The Red Lion", "St Mary's Church", "Co-op",
+           "Village Hall", "The Crown", "Primary School"]
+
+
+class DetectBritain(unittest.TestCase):
+    def test_the_country_on_record_makes_a_british_map_gb(self):
+        self.assertEqual(detect_region(geo(ENGLISH), BBOX, country="GB"), "gb")
+
+    def test_a_country_without_a_profile_builds_the_default_way(self):
+        self.assertIsNone(detect_region(geo(ENGLISH), LONDON, country="FR"))
+        self.assertIsNone(detect_region(geo(ENGLISH), DUBLIN, country="IE"))
+
+    def test_names_still_come_first(self):
+        names = ["新华书店", "王记小吃", "人民公园", "第一中学", "红旗照相馆", "东风商场"]
+        self.assertEqual(detect_region(geo(names), LONDON, country="GB"), "cn")
+
+    def test_without_a_country_the_box_decides(self):
+        # A map made before the country was recorded, or with no Natural Earth.
+        self.assertEqual(detect_region(geo(ENGLISH), LONDON), "gb")
+        self.assertIsNone(detect_region(geo(ENGLISH), DUBLIN))
+        self.assertIsNone(detect_region(geo(ENGLISH), BBOX))
+
+    def test_the_country_is_read_from_the_maps_data_layers(self):
+        import json
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(map_country(d, "Town"))
+            with open(os.path.join(d, "Town_knoxdata.json"), "w") as f:
+                json.dump({"region": "GB"}, f)
+            self.assertEqual(map_country(d, "Town"), "GB")
+
+
+class Profiles(unittest.TestCase):
+    def test_every_map_has_a_profile_and_the_us_is_the_default(self):
+        self.assertEqual(profile(None).code, "us")
+        self.assertEqual(profile("jp").code, "us")
+        self.assertEqual(profile("gb").code, "gb")
+        self.assertEqual(profile("cn").code, "cn")
 
 
 class ChineseStyles(unittest.TestCase):
@@ -152,10 +195,85 @@ class ChineseStyles(unittest.TestCase):
             self.assertFalse(style["name"].startswith("cn_"))
 
 
+class BritishStyles(unittest.TestCase):
+    def test_pool_is_the_catalogs_own_masonry_with_pitched_roofs(self):
+        by_name = {s["name"]: s for s in catalog.HOUSE_STYLES}
+        pool = gb_house_styles()
+        self.assertTrue(pool)
+        for style in pool:
+            with self.subTest(style=style["name"]):
+                donor = by_name[style["name"][len("gb_"):]]
+                for key in ("exterior", "interior", "window", "trim", "grime", "roof"):
+                    self.assertEqual(style.get(key), donor.get(key),
+                                     f"{key} must be the catalog's own")
+                self.assertTrue(style["roof"]["peaked"])
+                self.assertNotIn("shutters", style)
+                # White net curtains, not the brick style's brown ones drawn
+                # shut, which read as shutters from the street.
+                self.assertEqual(style["curtains"], GB_CURTAINS)
+                self.assertFalse(any(base in style["name"] for base in
+                                     ("clapboard", "logs", "trailer", "siding",
+                                      "timber", "panel")))
+
+    def test_most_british_houses_are_brick(self):
+        names = [s["name"] for s in gb_house_styles()]
+        self.assertGreater(names.count("gb_brick") / len(names), 0.4)
+
+    def test_pick_style_uses_the_gb_pool_for_ordinary_houses(self):
+        rng = random.Random(7)
+        seen = {pick_style(None, 10 + (i % 12) * 9, 10 + (i // 12) * 9,
+                           rng, Settings(), density=0.3, region="gb")["name"]
+                for i in range(40)}
+        self.assertTrue(seen)
+        self.assertTrue(all(name.startswith("gb_") for name in seen), seen)
+
+    def test_dated_buildings_stay_british(self):
+        # A Victorian terrace is brick too: no prewar exemption as for cn's flat roofs.
+        profile = BuildingProfile.infer({"start_date": "1890"}, None,
+                                        0.3, 120, 2, 11)
+        style = pick_style(None, 40, 40, random.Random(1), Settings(),
+                           density=0.3, profile=profile, region="gb")
+        self.assertTrue(style["name"].startswith("gb_"))
+
+
 class RegionalStoreys(unittest.TestCase):
     def setUp(self):
         self.settings = Settings()
         self.rng = random.Random(42)
+
+    def gb_house(self, m2, n=400):
+        return [building_levels({}, None, m2, random.Random(i), self.settings,
+                                region="gb")[0] for i in range(n)]
+
+    def test_british_houses_are_mostly_two_storeys(self):
+        # A terrace or semi's footprint is 40-60 m2 and it is two storeys,
+        # where the default reads a footprint that small as a bungalow.
+        for m2 in (45, 90):
+            got = self.gb_house(m2)
+            self.assertGreater(got.count(2) / len(got), 0.6, m2)
+        default = [building_levels({}, None, 45, random.Random(i),
+                                   self.settings)[0] for i in range(400)]
+        self.assertGreater(default.count(1) / len(default), 0.6)
+
+    def test_a_small_british_house_is_never_a_bungalow_but_some_are(self):
+        self.assertNotIn(1, self.gb_house(45))
+        self.assertIn(1, self.gb_house(90))     # the bungalow's footprint
+        self.assertIn(3, self.gb_house(45))     # the odd town house
+
+    def test_british_houses_keep_the_games_house_shape(self):
+        self.assertLessEqual(max(self.gb_house(250)), 3)
+
+    def test_a_terrace_mapped_house_by_house_is_one_height(self):
+        from knoxbuild.regional import row_storeys
+        # houses 0-4 one row, 5-6 a semi, 7 detached
+        pairs = {(0, 1), (1, 2), (3, 2), (3, 4), (5, 6)}
+        storeys = [2, 3, 2, 2, 1, 3, 2, 3]
+        self.assertEqual(row_storeys(pairs, storeys, [False] * 8),
+                         {1: 2, 4: 2, 5: 2})   # the semi's tie goes lower
+        # a counted house speaks for its row, and is never changed itself
+        measured = [False, True, False, False, False, False, False, False]
+        self.assertEqual(row_storeys(pairs, storeys, measured),
+                         {0: 3, 2: 3, 3: 3, 4: 3, 5: 2})
 
     def test_cn_houses_run_taller_than_default_ones(self):
         default = [building_levels({}, None, 30, random.Random(i),

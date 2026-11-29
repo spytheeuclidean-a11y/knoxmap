@@ -42,6 +42,22 @@ class Settle(unittest.TestCase):
         m[3:, 3:13] = False                    # a comb: a thin frame round a hole
         self.assertEqual(footprint._settle(m, 0, 0, 200)[3], "cut")
 
+    def test_a_strip_too_narrow_for_a_room_is_refused(self):
+        # Anfield: a house one tile wide and sixteen long, whole as it stood.
+        self.assertEqual(footprint._settle(rect(1, 16), 0, 0, 16)[3], "cut")
+        self.assertEqual(footprint._settle(rect(16, 2), 0, 0, 32)[3], "cut")
+        self.assertEqual(footprint._settle(rect(3, 8), 0, 0, 24)[3], "ok")
+        # and the map's own smallest building, when it asks for more
+        self.assertEqual(footprint._settle(rect(4, 8), 0, 0, 32, min_side=5)[3], "cut")
+
+    def test_a_building_trimmed_to_a_strip_by_its_neighbour_is_refused(self):
+        occupied = np.zeros((40, 40), dtype=bool)
+        occupied[10:20, 12:30] = True          # the next house took all but two columns
+        px = [(10, 10), (30, 10), (30, 20), (10, 20)]
+        fp, why = footprint.place(px, occupied, min_side=3, alignment="rectangle")
+        self.assertIsNone(fp)
+        self.assertEqual(why, "cut")
+
     def test_every_reason_is_explained(self):
         for table in (WHY, FIX, SHORT):
             self.assertIn("cut", table)

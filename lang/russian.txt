@@ -1504,6 +1504,8 @@ Corrugated metal fence = Забор из профнастила
 Concrete fence = Бетонный забор
 Barbed-wire fence = Забор с колючей проволокой
 Fence gate = Калитка
+Russian tiles = Русские тайлы
+Auto and On use the Project Russia Tiles walls on maps built with the Russian profile, when the mod is installed. Other regions have no style that uses them yet, so On changes nothing there. Off never uses them. = Авто и Вкл. используют стены Project Russia Tiles на картах с российским профилем, если мод установлен. Для других регионов стиля с ними пока нет, поэтому Вкл. там ничего не меняет. Выкл. никогда их не использует.
 
 # Context-specific labels and complete interface messages.
 Maximum building section size = Максимальный размер секции здания

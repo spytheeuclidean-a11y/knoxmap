@@ -677,11 +677,22 @@ def _has_airport(project_dir: str) -> bool:
     return False
 
 
+# Build 42 does not list a mod whose folder has neither 42/ nor common/, and the
+# Workshop copy of Project Russia Tiles has neither; Setup makes a link-only copy.
+RUSSIA_SHIM_NOTE = (
+    "Project Russia Tiles: if the game does not list it although you are",
+    "subscribed, run KnoxMap Setup again - it makes a small link-only copy so",
+    "Build 42 lists the mod. The mod's Workshop copy has no 42/ or common/",
+    "folder; please tell the mod's author.",
+)
+
+
 def write_server_setup(mod_root: str, mod_id: str, name: str,
                        map_folder: str, needs_erika: bool = False,
                        standalone: bool = False,
                        needs_airport: bool = False,
                        needs_melos: bool = False,
+                       needs_russia: bool = False,
                        fence_mods: tuple[str, ...] = ()) -> str:
     """The files and lines a dedicated server needs, ready to copy.
 
@@ -693,7 +704,11 @@ def write_server_setup(mod_root: str, mod_id: str, name: str,
     evening on a wiki.
     """
     tile_mods = (([knoxpaths_module().ERIKAS_TILES_MOD_ID] if needs_erika else [])
-                 + ([knoxpaths_module().MELOS_TILES_MOD_ID] if needs_melos else []))
+                 + ([knoxpaths_module().MELOS_TILES_MOD_ID] if needs_melos else [])
+                 + ([knoxpaths_module().PROJECT_RUSSIA_MOD_ID] if needs_russia else []))
+    tile_workshop = (([knoxpaths_module().ERIKAS_TILES_WORKSHOP_ID] if needs_erika else [])
+                     + ([knoxpaths_module().MELOS_TILES_WORKSHOP_ID] if needs_melos else [])
+                     + ([knoxpaths_module().PROJECT_RUSSIA_WORKSHOP_ID] if needs_russia else []))
     airport_mods = [m for m, _w in knoxpaths_module().AIRPORT_REQUIRED_MODS] if needs_airport else []
     mods_line = ";".join(dict.fromkeys([*tile_mods, *airport_mods, *fence_mods, mod_id]))
     server = os.path.join(mod_root, "server")
@@ -757,20 +772,21 @@ def write_server_setup(mod_root: str, mod_id: str, name: str,
         "   need those mods as well:",
         "",
         f"      Mods={mods_line}",
-        "      WorkshopItems=" + ";".join(
-            ([knoxpaths_module().ERIKAS_TILES_WORKSHOP_ID] if needs_erika else [])
-            + ([knoxpaths_module().MELOS_TILES_WORKSHOP_ID] if needs_melos else [])),
+        "      WorkshopItems=" + ";".join(tile_workshop),
         "",
         "   Without them the map loads with its tiles missing - walls and shop",
         "   fronts you can see straight through.",
-        "",] if (needs_erika or needs_melos) else []) + ([
+        "",] if tile_workshop else []) + ([
+        *(f"   {ln}" for ln in RUSSIA_SHIM_NOTE),
+        "   A dedicated server needs the same layout (42/ and common/) in its",
+        "   own mods folder.",
+        "",] if needs_russia else []) + ([
         "   This map has an airport, so the server and every player need the",
         "   Wingsmith aircraft mods as well:",
         "",
         f"      Mods={mods_line}",
         "      WorkshopItems=" + ";".join(
-            ([knoxpaths_module().ERIKAS_TILES_WORKSHOP_ID] if needs_erika else [])
-            + ([knoxpaths_module().MELOS_TILES_WORKSHOP_ID] if needs_melos else [])
+            tile_workshop
             + [w for _m, w in knoxpaths_module().AIRPORT_REQUIRED_MODS]),
         "",] if needs_airport else []) + ([
         "   Install the fence tileset mods listed in Mods= on the server and",
@@ -818,7 +834,8 @@ def write_server_setup(mod_root: str, mod_id: str, name: str,
     return regions
 
 
-def write_how_to_play(mod_root: str, name: str, cells: int, big: bool) -> None:
+def write_how_to_play(mod_root: str, name: str, cells: int, big: bool,
+                      needs_russia: bool = False) -> None:
     """A short note beside the mod: how to turn it on, and what a big map
     needs from the game."""
     lines = [
@@ -851,6 +868,8 @@ def write_how_to_play(mod_root: str, name: str, cells: int, big: bool) -> None:
         "",
         "On a server, see SERVER SETUP.txt beside this file.",
     ]
+    if needs_russia:
+        lines += ["", *RUSSIA_SHIM_NOTE]
     if big:
         lines += [
             "",
@@ -1077,17 +1096,23 @@ def package(project_dir: str, name: str, mod_id: str,
     #
     # The value is each required mod's id, exactly as its own mod.info spells
     # it and with nothing in front of it.
-    uses_erika = any(f.endswith(".lotheader") and b"_erika_" in _Path(f).read_bytes()
-                     for f in cells)
-    uses_melos = any(f.endswith(".lotheader") and b"melos_tiles_" in _Path(f).read_bytes()
-                     for f in cells)
-    needs_airport = n_stands > 0 or _has_airport(project_dir)
     kp = knoxpaths_module()
+    from knoxbuild.catalog import uses_project_russia
+    uses_erika = uses_melos = uses_russia = False
+    for f in cells:                 # each header is read once, whatever is looked for
+        if f.endswith(".lotheader"):
+            data = _Path(f).read_bytes()
+            uses_erika = uses_erika or b"_erika_" in data
+            uses_melos = uses_melos or b"melos_tiles_" in data
+            uses_russia = uses_russia or uses_project_russia(data)
+    needs_airport = n_stands > 0 or _has_airport(project_dir)
     requires = []
     if uses_erika:
         requires.append(kp.ERIKAS_TILES_MOD_ID)
     if uses_melos:
         requires.append(kp.MELOS_TILES_MOD_ID)
+    if uses_russia:
+        requires.append(kp.PROJECT_RUSSIA_MOD_ID)
     if needs_airport:
         requires.extend(req_id for req_id, _wid in kp.AIRPORT_REQUIRED_MODS)
     requires.extend(fence_mods)
@@ -1103,12 +1128,13 @@ def package(project_dir: str, name: str, mod_id: str,
     has_preview = write_preview(project_dir, mod_root)
     n_cells = sum(1 for c in cells if c.endswith(".lotheader"))
     big_map = n_cells >= BIG_MAP_CELLS
-    write_how_to_play(mod_root, name, n_cells, big_map)
+    write_how_to_play(mod_root, name, n_cells, big_map, needs_russia=uses_russia)
     regions = write_server_setup(mod_root, mod_id, name,
                                  folder_name(name, mod_id),
                                  needs_erika=uses_erika, standalone=is_standalone,
                                  needs_airport=needs_airport,
                                  needs_melos=uses_melos,
+                                 needs_russia=uses_russia,
                                  fence_mods=tuple(fence_mods))
     n_pois = write_spawn_selector(project_dir, mod_root, mod_id, name)
     reset_loot = write_reset_loot(mod_root)
