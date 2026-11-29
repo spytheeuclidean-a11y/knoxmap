@@ -488,6 +488,10 @@ GB_HOUSE_MAX_M2 = 250.0
 GB_ROW_MAX_DEPTH_M = 14.0
 GB_ROW_MAX_M2 = 2500.0
 GB_ROW_RATIO = 2.2
+# Russian micro-districts: slabs stand in open lawn courtyards, so flats of any
+# size get no apron. Kept equal to regional.COUNTRY_REGIONS' "ru" countries by a
+# test; the generator does not import knoxbuild.
+RU_COUNTRIES = frozenset({"RU", "BY", "KZ"})
 
 
 def _is_british_row(poly, m2: float) -> bool:
@@ -547,7 +551,8 @@ def _pave_dense_ground(landscape: Image.Image, building_feats: list[OSMFeature],
                 british_house = (country == "GB" and tag in ("yes", "")
                                  and (poly.area * m2 <= GB_HOUSE_MAX_M2
                                       or _is_british_row(poly, m2)))
-                paved_round.append(not (home or british_house))
+                russian_flats = country in RU_COUNTRIES and tag in ("apartments", "yes", "")
+                paved_round.append(not (home or british_house or russian_flats))
     if not footprints:
         return
     tree = STRtree(footprints)
