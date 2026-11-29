@@ -14,7 +14,7 @@ def way(tags, pts=RING):
 
 class ClosedRoads(unittest.TestCase):
     def test_a_loop_of_road_is_not_an_area(self):
-        for h in ("residential", "primary", "service", "track", "tertiary_link"):
+        for h in ("residential", "primary", "service", "track", "tertiary_link", "footway"):
             with self.subTest(h):
                 self.assertFalse(_is_polygon(way({"highway": h})))
 
