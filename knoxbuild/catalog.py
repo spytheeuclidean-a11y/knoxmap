@@ -815,6 +815,13 @@ MELOS_INTERIOR_WALLS = _MELOS.get("MELOS_INTERIOR_WALLS", [])
 # tables draw on, which is how a compiled lot is recognised as having used the mod.
 # RUS_ROOFS entries hold "slopes" and "tops" only: caps and the rest come from the style.
 PROJECT_RUSSIA_SHEETS = _RUSSIA.get("PROJECT_RUSSIA_SHEETS", [])
+
+
+def uses_project_russia(lot_header: bytes) -> bool:
+    """Whether a compiled lot header names a Project Russia Tiles sheet."""
+    return any(n.encode() in lot_header for n in PROJECT_RUSSIA_SHEETS)
+
+
 RUS_EXTERIOR_WALLS = _RUSSIA.get("RUS_EXTERIOR_WALLS", {})
 RUS_INTERIOR_WALLS = _RUSSIA.get("RUS_INTERIOR_WALLS", [])
 RUS_DOORS = _RUSSIA.get("RUS_DOORS", [])

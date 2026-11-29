@@ -139,6 +139,48 @@ class MelosPackagingAndCacheTests(unittest.TestCase):
             self.assertIn(knoxpaths.ERIKAS_TILES_WORKSHOP_ID, txt)
             self.assertIn(knoxpaths.MELOS_TILES_WORKSHOP_ID, txt)
 
+    def test_server_setup_names_project_russia_only_when_used(self):
+        def setup(**kw):
+            with tempfile.TemporaryDirectory() as tmp:
+                make_map_mod.write_server_setup(tmp, "mymap", "My Map", "My Map", **kw)
+                return (Path(tmp) / "SERVER SETUP.txt").read_text(encoding="utf-8")
+
+        on = setup(needs_russia=True)
+        self.assertIn(f"Mods={knoxpaths.PROJECT_RUSSIA_MOD_ID};mymap", on)
+        self.assertIn(f"WorkshopItems={knoxpaths.PROJECT_RUSSIA_WORKSHOP_ID}", on)
+        off = setup()
+        self.assertNotIn(knoxpaths.PROJECT_RUSSIA_MOD_ID, off)
+        self.assertNotIn(knoxpaths.PROJECT_RUSSIA_WORKSHOP_ID, off)
+        both = setup(needs_melos=True, needs_russia=True)
+        self.assertEqual(both.count(knoxpaths.MELOS_TILES_WORKSHOP_ID), 1)
+        self.assertEqual(both.count(knoxpaths.PROJECT_RUSSIA_WORKSHOP_ID), 1)
+        mods_lines = {ln.strip() for ln in both.splitlines() if ln.strip().startswith("Mods=") and ";" in ln}
+        self.assertEqual(mods_lines, {f"Mods={knoxpaths.MELOS_TILES_MOD_ID};"
+                                      f"{knoxpaths.PROJECT_RUSSIA_MOD_ID};mymap"})
+
+    def test_installed_mod_with_russia_sheets_is_detected_for_server_setup(self):
+        from web import system
+        with tempfile.TemporaryDirectory() as tmp:
+            cell = Path(tmp, "media", "maps", "m")
+            cell.mkdir(parents=True)
+            header = cell / "1_1.lotheader"
+            header.write_bytes(b"x" + C.PROJECT_RUSSIA_SHEETS[0].encode() + b"_0x")
+            self.assertTrue(system._mod_uses_russia(tmp))
+            header.write_bytes(b"xmelos_tiles_xx")
+            self.assertFalse(system._mod_uses_russia(tmp))
+
+    def test_workshop_description_mentions_project_russia(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mods_dir = Path(tmp) / "mods"
+            mod_root = mods_dir / "mymap"
+            mod_root.mkdir(parents=True)
+            (mod_root / "mod.info").write_text(
+                f"name=My Map\nid=mymap\nrequire={knoxpaths.PROJECT_RUSSIA_MOD_ID}\n",
+                encoding="utf-8")
+            target = make_map_workshop.build("mymap", mods_dir, Path(tmp) / "workshop")
+            self.assertIn("Project Russia Tiles",
+                          (target / "workshop.txt").read_text(encoding="utf-8"))
+
     def test_cache_fingerprint_changes_with_melos_ready(self):
         with mock.patch("knoxbuild.layout._erika_ready", return_value=False), \
                 mock.patch("knoxbuild.layout._melos_ready", return_value=False):
