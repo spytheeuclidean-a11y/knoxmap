@@ -106,6 +106,42 @@ class NarrowStairs(unittest.TestCase):
                                  for t in _tiles_under(role, fx, fy, o)}
                         self.assertFalse(stood & land, (width, height, street, seed))
 
+    def test_the_street_sees_a_door_and_a_window_under_two_windows(self):
+        # As Liverpool's terraces are (Hornsey Road): downstairs the door and
+        # one window, upstairs two, whichever side the street is on.
+        def on_street(edge, street, w, h):
+            x, y, d = edge
+            return {"S": d == "N" and y == h, "N": d == "N" and y == 0,
+                    "E": d == "W" and x == w, "W": d == "W" and x == 0}[street]
+
+        for street, (w, h) in (("S", (4, 11)), ("N", (5, 12)), ("E", (11, 4)), ("W", (12, 5))):
+            for seed in range(12):
+                b = build_building(w, h, levels=2, seed=seed, street=street, profile=GB)
+                ground, upstairs = b.storeys
+                self.assertEqual(sum(on_street(e, street, w, h) for e in ground.doors), 1)
+                self.assertEqual(sum(on_street(e, street, w, h) for e in ground.windows), 1)
+                self.assertEqual(sum(on_street(e, street, w, h) for e in upstairs.windows), 2)
+                self.assertFalse(set(ground.windows) & set(ground.doors))
+
+    def test_a_switch_or_a_picture_gives_way_to_a_front_window(self):
+        # Facing north, a narrow front has few places for its windows, and
+        # whatever had been hung on one of them took it.
+        from knoxbuild.layout.furnishing import _cells_for, _is_wall_piece, _wall_edge
+        for seed in range(30):
+            profile = replace(BuildingProfile.infer({}, None, 0.5, 24, 2, seed),
+                              narrow_stairs=True)
+            b = build_building(4, 11, levels=2, seed=seed, street="N", profile=profile)
+            ground, upstairs = b.storeys
+            self.assertEqual(sum(e[1] == 0 and e[2] == "N" for e in ground.windows), 1, seed)
+            self.assertEqual(sum(e[1] == 0 and e[2] == "N" for e in upstairs.windows), 2, seed)
+            for storey in b.storeys:
+                hung = {_wall_edge(cx, cy, d) for role, x, y, d in storey.furniture
+                        if _is_wall_piece(role) for cx, cy in _cells_for(role, x, y, d)}
+                self.assertFalse(hung & set(storey.windows), seed)
+                lit = {storey.grid[y][x] for role, x, y, _d in storey.furniture
+                       if role == "switch"}
+                self.assertTrue(lit, seed)
+
     def test_elsewhere_nothing_changes(self):
         for width in (4, 5):
             for b in houses(width, 10, BASE) + houses(width, 10, None):

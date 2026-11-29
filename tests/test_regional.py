@@ -12,7 +12,7 @@ from knoxbuild.build import (DEFAULT_LEVELS, building_levels, is_notable,
                              pick_style)
 from knoxbuild.profile import BuildingProfile
 from knoxbuild.regional import (AREA_LEVEL_TABLE, CN_BASES, area_level_pool,
-                                cn_house_styles, detect_region, gb_house_styles,
+                                GB_CURTAINS, cn_house_styles, detect_region, gb_house_styles,
                                 map_country,
                                 profile)
 from knoxbuild.settings import Settings
@@ -203,12 +203,14 @@ class BritishStyles(unittest.TestCase):
         for style in pool:
             with self.subTest(style=style["name"]):
                 donor = by_name[style["name"][len("gb_"):]]
-                for key in ("exterior", "interior", "window", "curtains",
-                            "trim", "grime", "roof"):
+                for key in ("exterior", "interior", "window", "trim", "grime", "roof"):
                     self.assertEqual(style.get(key), donor.get(key),
                                      f"{key} must be the catalog's own")
                 self.assertTrue(style["roof"]["peaked"])
                 self.assertNotIn("shutters", style)
+                # White net curtains, not the brick style's brown ones drawn
+                # shut, which read as shutters from the street.
+                self.assertEqual(style["curtains"], GB_CURTAINS)
                 self.assertFalse(any(base in style["name"] for base in
                                      ("clapboard", "logs", "trailer", "siding",
                                       "timber", "panel")))
@@ -260,6 +262,18 @@ class RegionalStoreys(unittest.TestCase):
 
     def test_british_houses_keep_the_games_house_shape(self):
         self.assertLessEqual(max(self.gb_house(250)), 3)
+
+    def test_a_terrace_mapped_house_by_house_is_one_height(self):
+        from knoxbuild.regional import row_storeys
+        # houses 0-4 one row, 5-6 a semi, 7 detached
+        pairs = {(0, 1), (1, 2), (3, 2), (3, 4), (5, 6)}
+        storeys = [2, 3, 2, 2, 1, 3, 2, 3]
+        self.assertEqual(row_storeys(pairs, storeys, [False] * 8),
+                         {1: 2, 4: 2, 5: 2})   # the semi's tie goes lower
+        # a counted house speaks for its row, and is never changed itself
+        measured = [False, True, False, False, False, False, False, False]
+        self.assertEqual(row_storeys(pairs, storeys, measured),
+                         {0: 3, 2: 3, 3: 3, 4: 3, 5: 2})
 
     def test_cn_houses_run_taller_than_default_ones(self):
         default = [building_levels({}, None, 30, random.Random(i),

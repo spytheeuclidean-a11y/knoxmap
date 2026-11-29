@@ -188,7 +188,71 @@ def back_alleys(features, proj) -> list[OSMFeature]:
                 tags={"highway": "service", "service": "alley", "width": WIDTH_M,
                       "knoxmap": "back_alley"},
                 geometry=[proj.to_latlon(x / k, y / k) for x, y in piece.coords]))
+            for link in _cross_links(piece, tx, ty, street_union, obstacles, ways,
+                                     way_tree, Point, LineString, unary_union):
+                out.append(OSMFeature(
+                    osm_id=FIRST_ID - len(out), kind="way",
+                    tags={"highway": "service", "service": "alley", "width": WIDTH_M,
+                          "knoxmap": "alley_link"},
+                    geometry=[proj.to_latlon(x / k, y / k) for x, y in link.coords]))
     return out
+
+
+# Cross-links: OpenStreetMap maps back alleys as networks, the lane behind the
+# houses joined to the street in front by short passages through the gaps
+# between terraces (Anfield). A passage is laid where a line square off the lane
+# gets through the row to a street within REACH_M, clear of every building by
+# CLEAR_M, at most one per gap and LINK_SPACING_M apart on each side. Not from
+# the lane's own run-on to a street at its ends (LINK_END_CLEAR_M).
+# Only through a gap LINK_GAP_M wide (clear of CLEAR_M each side), measured
+# along the lane: on Anfield every mapped passage had 1.25-3.5 m, and every gap
+# over 4 m was a missing house or open ground with no passage mapped.
+LINK_STEP_M = 0.5
+LINK_GAP_M = (1.0, 4.0)
+LINK_SPACING_M = 40.0
+LINK_END_CLEAR_M = 8.0
+
+
+def _cross_links(piece, tx, ty, streets, obstacles, ways, way_tree,
+                 Point, LineString, unary_union) -> list:
+    """Short lanes from `piece` (a back alley, direction tx, ty) out through
+    gaps in the rows either side of it to the street they front."""
+    links = []
+    steps = int(piece.length // LINK_STEP_M)
+    for nx, ny in ((-ty, tx), (ty, -tx)):
+        runs, run = [], []
+        for i in range(steps + 1):
+            p = piece.interpolate(i * LINK_STEP_M)
+            hit = None
+            if streets.distance(p) > LINK_END_CLEAR_M:
+                reached, end = _straight(p.x, p.y, nx, ny, streets, obstacles, Point)
+                if reached:
+                    hit = ((p.x, p.y), end)
+            if hit:
+                run.append((i, hit))
+            elif run:
+                runs.append(run)
+                run = []
+        if run:
+            runs.append(run)
+        last = None
+        for run in runs:
+            if not LINK_GAP_M[0] <= len(run) * LINK_STEP_M <= LINK_GAP_M[1]:
+                continue
+            i, (start, end) = run[len(run) // 2]         # the middle of the gap
+            if last is not None and (i - last) * LINK_STEP_M < LINK_SPACING_M:
+                continue
+            line = LineString([start, end])
+            if way_tree is not None:
+                close = [ways[j] for j in way_tree.query(line.buffer(MAPPED_NEAR_M),
+                                                          predicate="intersects")]
+                if close and line.intersection(
+                        unary_union(close).buffer(MAPPED_NEAR_M)).length \
+                        >= MAPPED_SHARE * line.length:
+                    continue                             # mapped there already
+            links.append(line)
+            last = i
+    return links
 
 
 def _straight(x, y, dx, dy, streets, obstacles, Point):
@@ -222,4 +286,65 @@ def _run_on(x, y, dx, dy, streets, obstacles, Point) -> list:
         reached, end = _straight(sx, sy, dx, dy, streets, obstacles, Point)
         if reached:
             return [(sx, sy), end] if shift else [end]
-    return []
+    return _turn(x, y, dx, dy, streets, obstacles, Point)
+
+
+# An end that cannot run straight on to a street often turns a corner: the lane
+# meets the back of the houses round the end of the block and runs behind them,
+# square to itself, out to the street. The turn is taken where the straight run
+# stops, either way, and kept only when it reaches a street within REACH_M and
+# stays TURN_BESIDE_M clear of every street until its last TURN_ARRIVE_M: a lane
+# laid beside a street (Cambourne's first try at this) is not a back alley.
+TURN_BESIDE_M = 6.0
+TURN_ARRIVE_M = 6.0
+TURN_MIN_M = 2.0               # the straight part before the turn, at least
+# ...and only down a passage: the turned leg's corridor, measured square to it
+# halfway down (clear of CLEAR_M each side), at most this wide. On Anfield every turn down
+# 3.5 m or less was a mapped alley and every one from 4 m was not: a turn into
+# open gardens or across a car park.
+TURN_GAP_MAX_M = 3.5
+TURN_GAP_STEP_M = 0.5
+
+
+def _beside_street(points, streets, Point) -> bool:
+    """Whether a run, short of its last TURN_ARRIVE_M, comes within
+    TURN_BESIDE_M of a street."""
+    from shapely.geometry import LineString
+    line = LineString(points)
+    keep = line.length - TURN_ARRIVE_M
+    for i in range(int(max(0.0, keep)) + 1):
+        if streets.distance(line.interpolate(min(i, keep))) < TURN_BESIDE_M:
+            return True
+    return False
+
+
+def _turn(x, y, dx, dy, streets, obstacles, Point) -> list:
+    """The points past (x, y) of a lane end that runs on as far as it is clear
+    and turns square to a street, or []."""
+    _reached, (cx, cy) = _straight(x, y, dx, dy, streets, obstacles, Point)
+    if math.hypot(cx - x, cy - y) < TURN_MIN_M:
+        cx, cy = x, y
+    best = None
+    for nx, ny in ((-dy, dx), (dy, -dx)):
+        reached, end = _straight(cx, cy, nx, ny, streets, obstacles, Point)
+        if not reached:
+            continue
+        points = [(x, y), (cx, cy), end] if (cx, cy) != (x, y) else [(x, y), end]
+        if _beside_street(points, streets, Point):
+            continue
+        # Across the leg halfway down it: at the turn itself the building
+        # that stopped the lane narrows any corridor, passage or not.
+        mx, my = (cx + end[0]) / 2, (cy + end[1]) / 2
+        reach = int(TURN_GAP_MAX_M / TURN_GAP_STEP_M) + 2
+        wide = sum(_straight(mx + dx * d * TURN_GAP_STEP_M, my + dy * d * TURN_GAP_STEP_M,
+                             nx, ny, streets, obstacles, Point)[0]
+                   for d in range(-reach, reach + 1)
+                   if obstacles is None or not obstacles.contains(
+                       Point(mx + dx * d * TURN_GAP_STEP_M, my + dy * d * TURN_GAP_STEP_M))
+                   ) * TURN_GAP_STEP_M
+        if wide > TURN_GAP_MAX_M:
+            continue                    # open ground, not a passage
+        length = math.hypot(cx - x, cy - y) + math.hypot(end[0] - cx, end[1] - cy)
+        if best is None or length < best[0]:
+            best = (length, points[1:])
+    return best[1] if best else []
