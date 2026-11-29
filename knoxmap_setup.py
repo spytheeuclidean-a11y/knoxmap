@@ -668,31 +668,46 @@ def add_project_russia_tiles(tools: Path, tilesets: Path, two_x: Path) -> None:
         # second run with everything in place skips this scan altogether.
         pack_of: dict[str, str] = {}
         for pack in sorted((media / "texturepacks").glob("*.pack")):
-            reader = extract_tiles.PackReader(str(pack))
+            held: set[str] = set()
             try:
-                for _page, entries, read_png in reader.pages():
-                    for ename, *_rest in entries:
-                        parsed = extract_tiles.split_name(ename)
-                        if parsed and parsed[0] in todo:
-                            pack_of.setdefault(parsed[0], pack.name)
-                    read_png()
-            finally:
-                reader.f.close()
+                reader = extract_tiles.PackReader(str(pack))
+                try:
+                    for _page, entries, read_png in reader.pages():
+                        for ename, *_rest in entries:
+                            parsed = extract_tiles.split_name(ename)
+                            if parsed and parsed[0] in todo:
+                                held.add(parsed[0])
+                        read_png()
+                finally:
+                    reader.f.close()
+            except (OSError, EOFError, ValueError) as e:
+                say(f"      skipping {pack.name}: {e}")
+                continue
+            for n in held:
+                pack_of.setdefault(n, pack.name)
         for pack in sorted(set(pack_of.values())):
             missing = {n for n, p in pack_of.items()
                        if p == pack and not (two_x / f"{n}.png").exists()}
             if missing:
-                with contextlib.redirect_stdout(io.StringIO()):
-                    extract_tiles.extract_pack(str(media / "texturepacks" / pack),
-                                               catalog, missing, str(two_x))
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        extract_tiles.extract_pack(str(media / "texturepacks" / pack),
+                                                   catalog, missing, str(two_x))
+                except Exception as e:  # noqa: BLE001 - a bad pack must not stop Setup
+                    say(f"      skipping {pack}: {e}")
         add = "".join(
             f"tileset\n{{\n    file = {pack_of[n]}/{n}\n    size = {c},{r}\n}}\n"
             for n, (c, r) in sorted(catalog.items())
-            if n in pack_of and f"/{n}\n" not in text
+            if n in pack_of and (two_x / f"{n}.png").exists() and f"/{n}\n" not in text
         )
         if add:
-            tilesets.write_text(text.rstrip("\n") + "\n" + add, encoding="utf-8")
-    say(f"      Project Russia Tiles set up ({len(catalog)} sheets)")
+            text = text.rstrip("\n") + "\n" + add
+            tilesets.write_text(text, encoding="utf-8")
+    placed = sum(1 for n in wanted if n in catalog and (two_x / f"{n}.png").exists()
+                 and f"/{n}\n" in text)
+    if placed < len(wanted):
+        say(f"      skipped {len(wanted) - placed} catalog sheets not found in the mod")
+    say(f"      Project Russia Tiles set up ({placed} sheets)")
 
 
 # ---- 5. where the game keeps mods ---------------------------------------------------

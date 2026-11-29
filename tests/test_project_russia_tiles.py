@@ -183,6 +183,28 @@ class ProjectRussiaSetupTests(unittest.TestCase):
         self.assertEqual(self.extracted, [])
         self.assertEqual(self.tilesets.read_text(), before)
 
+    def test_a_sheet_no_pack_holds_is_counted_and_not_reported_as_set_up(self):
+        lost = self.holds["one.pack"].pop()
+        self._run(self.media)
+        placed = len(self.SHEETS) - 1
+        self.assertTrue(any("skipped 1 " in m for m in self.said), self.said)
+        self.assertIn(f"set up ({placed} sheets)", self.said[-1])
+        self.assertFalse(any(l.endswith(f"/{lost}") for l in self.tilesets.read_text().splitlines()))
+
+    def test_a_corrupt_pack_is_skipped_not_fatal(self):
+        real = self._extract
+
+        def boom(pack_path, catalog, wanted, out_dir, merge=False):
+            if Path(pack_path).name == "one.pack":
+                raise EOFError("truncated pack")
+            return real(pack_path, catalog, wanted, out_dir, merge)
+        with mock.patch.object(self, "_extract", side_effect=boom):
+            self._run(self.media)
+        self.assertTrue(any("skipping one.pack" in m for m in self.said), self.said)
+        n_two = len(self.holds["two.pack"]) - 1
+        self.assertIn(f"set up ({n_two} sheets)", self.said[-1])
+        self.assertFalse(any("one.pack/" in l for l in self.tilesets.read_text().splitlines()))
+
 
 if __name__ == "__main__":
     unittest.main()
