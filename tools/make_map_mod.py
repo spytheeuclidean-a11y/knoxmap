@@ -677,6 +677,16 @@ def _has_airport(project_dir: str) -> bool:
     return False
 
 
+# Build 42 does not list a mod whose folder has neither 42/ nor common/, and the
+# Workshop copy of Project Russia Tiles has neither; Setup makes a link-only copy.
+RUSSIA_SHIM_NOTE = (
+    "Project Russia Tiles: if the game does not list it although you are",
+    "subscribed, run KnoxMap Setup again - it makes a small link-only copy so",
+    "Build 42 lists the mod. The mod's Workshop copy has no 42/ or common/",
+    "folder; please tell the mod's author.",
+)
+
+
 def write_server_setup(mod_root: str, mod_id: str, name: str,
                        map_folder: str, needs_erika: bool = False,
                        standalone: bool = False,
@@ -767,6 +777,10 @@ def write_server_setup(mod_root: str, mod_id: str, name: str,
         "   Without them the map loads with its tiles missing - walls and shop",
         "   fronts you can see straight through.",
         "",] if tile_workshop else []) + ([
+        *(f"   {ln}" for ln in RUSSIA_SHIM_NOTE),
+        "   A dedicated server needs the same layout (42/ and common/) in its",
+        "   own mods folder.",
+        "",] if needs_russia else []) + ([
         "   This map has an airport, so the server and every player need the",
         "   Wingsmith aircraft mods as well:",
         "",
@@ -820,7 +834,8 @@ def write_server_setup(mod_root: str, mod_id: str, name: str,
     return regions
 
 
-def write_how_to_play(mod_root: str, name: str, cells: int, big: bool) -> None:
+def write_how_to_play(mod_root: str, name: str, cells: int, big: bool,
+                      needs_russia: bool = False) -> None:
     """A short note beside the mod: how to turn it on, and what a big map
     needs from the game."""
     lines = [
@@ -853,6 +868,8 @@ def write_how_to_play(mod_root: str, name: str, cells: int, big: bool) -> None:
         "",
         "On a server, see SERVER SETUP.txt beside this file.",
     ]
+    if needs_russia:
+        lines += ["", *RUSSIA_SHIM_NOTE]
     if big:
         lines += [
             "",
@@ -1111,7 +1128,7 @@ def package(project_dir: str, name: str, mod_id: str,
     has_preview = write_preview(project_dir, mod_root)
     n_cells = sum(1 for c in cells if c.endswith(".lotheader"))
     big_map = n_cells >= BIG_MAP_CELLS
-    write_how_to_play(mod_root, name, n_cells, big_map)
+    write_how_to_play(mod_root, name, n_cells, big_map, needs_russia=uses_russia)
     regions = write_server_setup(mod_root, mod_id, name,
                                  folder_name(name, mod_id),
                                  needs_erika=uses_erika, standalone=is_standalone,
