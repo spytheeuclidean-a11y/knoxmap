@@ -1164,13 +1164,23 @@ CACHE_FILE = "build_cache.json"   # in the map folder, not buildings/: that is a
 CACHE_EVERY_S = 120
 
 
+def project_russia_wanted(setting: str, region: str | None, vanilla_tiles: int) -> bool:
+    """Whether this map is built with Project Russia Tiles (when it is installed).
+
+    "auto" follows the region, "on"/"off" force it; vanilla tiles beat all.
+    """
+    if vanilla_tiles or setting == "off":
+        return False
+    return setting == "on" or region == "ru"
+
+
 def _code_fingerprint() -> str:
     """Changes whenever the code that lays a building out does, or the tiles it
     may use. A cache from other code is not trusted: the same job would come
     out differently."""
     import hashlib
 
-    from .layout import _erika_ready, _melos_ready
+    from .layout import _erika_ready, _melos_ready, _project_russia_ready
 
     h = hashlib.sha1()
     here = os.path.dirname(os.path.abspath(__file__))
@@ -1188,6 +1198,7 @@ def _code_fingerprint() -> str:
                 h.update(f.read())
     h.update(b"erika" if _erika_ready() else b"vanilla")
     h.update(b"melos" if _melos_ready() else b"no_melos")
+    h.update(b"russia" if _project_russia_ready() else b"no_russia")
     from . import room_solver
     h.update(os.environ.get(room_solver.ENV, "").encode())     # it overrides the setting
     return h.hexdigest()
@@ -1425,6 +1436,10 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     elif settings.arch_style != "off":
         region = regional.detect_region(geo, bbox,
                                         regional.map_country(out_dir, map_name))
+    # Same rule as use_mod_tiles above: before the first building is styled.
+    from .layout import use_project_russia_tiles
+    use_project_russia_tiles(project_russia_wanted(
+        settings.project_russia_tiles, region, settings.vanilla_tiles))
 
     # Where this map stands in the world, beside any other KnoxMap map on
     # this PC rather than on top of it (knoxbuild/world.py). Everything

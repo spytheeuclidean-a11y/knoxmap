@@ -1077,17 +1077,24 @@ def package(project_dir: str, name: str, mod_id: str,
     #
     # The value is each required mod's id, exactly as its own mod.info spells
     # it and with nothing in front of it.
-    uses_erika = any(f.endswith(".lotheader") and b"_erika_" in _Path(f).read_bytes()
-                     for f in cells)
-    uses_melos = any(f.endswith(".lotheader") and b"melos_tiles_" in _Path(f).read_bytes()
-                     for f in cells)
-    needs_airport = n_stands > 0 or _has_airport(project_dir)
     kp = knoxpaths_module()
+    from knoxbuild.catalog import PROJECT_RUSSIA_SHEETS
+    russia_sheets = [n.encode() for n in PROJECT_RUSSIA_SHEETS]
+    uses_erika = uses_melos = uses_russia = False
+    for f in cells:                 # each header is read once, whatever is looked for
+        if f.endswith(".lotheader"):
+            data = _Path(f).read_bytes()
+            uses_erika = uses_erika or b"_erika_" in data
+            uses_melos = uses_melos or b"melos_tiles_" in data
+            uses_russia = uses_russia or any(n in data for n in russia_sheets)
+    needs_airport = n_stands > 0 or _has_airport(project_dir)
     requires = []
     if uses_erika:
         requires.append(kp.ERIKAS_TILES_MOD_ID)
     if uses_melos:
         requires.append(kp.MELOS_TILES_MOD_ID)
+    if uses_russia:
+        requires.append(kp.PROJECT_RUSSIA_MOD_ID)
     if needs_airport:
         requires.extend(req_id for req_id, _wid in kp.AIRPORT_REQUIRED_MODS)
     requires.extend(fence_mods)

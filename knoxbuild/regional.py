@@ -64,7 +64,7 @@ _BOXES = (
 # Countries built their own way that the names cannot tell apart from the
 # default (Latin script), by the ISO code Natural Earth gives the map's centre
 # (`region` in <map>_knoxdata.json, written when the map is generated).
-COUNTRY_REGIONS = {"GB": "gb"}
+COUNTRY_REGIONS = {"GB": "gb", "RU": "ru", "BY": "ru", "KZ": "ru"}
 # The same, for a map with no country on record (made before it was recorded,
 # or with Natural Earth unreachable). Great Britain east of Dublin: Northern
 # Ireland and the Outer Hebrides fall outside and build the default way.
@@ -80,7 +80,8 @@ class Profile:
     code: str = "us"
 
 
-PROFILES = {"us": Profile(), "cn": Profile(code="cn"), "gb": Profile(code="gb")}
+PROFILES = {"us": Profile(), "cn": Profile(code="cn"), "gb": Profile(code="gb"),
+            "ru": Profile(code="ru")}
 
 
 def profile(region: str | None) -> Profile:
@@ -161,7 +162,9 @@ def detect_region(geo: dict, bbox: dict | None = None,
             return "cn"
         return _by_country(country, bbox)
     # Nothing named: fall back to where the rectangle sits.
-    return _in_box(_BOXES, bbox) or _by_country(country, bbox)
+    # A named country first: Russia's Altai sits inside the Chinese box.
+    return ((COUNTRY_REGIONS.get(country.upper()) if country else None)
+            or _in_box(_BOXES, bbox) or _by_country(country, bbox))
 
 
 # ---------------------------------------------------------------------------

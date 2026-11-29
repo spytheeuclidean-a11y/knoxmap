@@ -480,7 +480,7 @@ def api_settings():
         # happens to be whole from an int - and a woodland slider built as an
         # integer can only reach 0, 1, 2 or 3. Say which is which.
         "types": {f.name: ("enum" if f.name in (
-                              "building_alignment", "arch_style", "height_mix",
+                              "building_alignment", "arch_style", "project_russia_tiles", "height_mix",
                               "landcover", "elevation", "hospitals", "winter_look",
                               "apartment_layout", "apartment_ground_floor")
                            else "text" if f.name in ("region_override", "building_mix")
@@ -491,6 +491,7 @@ def api_settings():
                 [value, value.capitalize()]
                 for value in BUILDING_ALIGNMENT_OPTIONS],
             "arch_style": [["auto", "Auto"], ["cn", "Chinese"], ["off", "Default"]],
+            "project_russia_tiles": [["auto", "Auto"], ["on", "On"], ["off", "Off"]],
             "apartment_layout": [["classic", "Classic"], ["auto", "Auto"],
                                  ["landing", "Landing"], ["corridor", "Corridor"]],
             "apartment_stair_balcony": [[2, "Auto"], [0, "Off"], [1, "On"]],

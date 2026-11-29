@@ -916,6 +916,8 @@ _MELOS: list[bool] = []
 # has said, and the answer is whatever is installed.
 _ERIKA_ALLOWED: list[bool] = []
 _MELOS_ALLOWED: list[bool] = []
+_PROJECT_RUSSIA: list[bool] = []
+_PROJECT_RUSSIA_ALLOWED: list[bool] = []
 
 
 def use_mod_tiles(allowed: bool) -> None:
@@ -932,6 +934,16 @@ def use_mod_tiles(allowed: bool) -> None:
     _ERIKA.clear()
     _MELOS_ALLOWED[:] = [bool(allowed)]
     _MELOS.clear()
+
+
+def use_project_russia_tiles(allowed: bool) -> None:
+    """Say whether this map may use Project Russia Tiles, whatever is installed.
+
+    Separate from use_mod_tiles: the decision needs the map's region, which the
+    build only knows after that call. Asked once and remembered, like the others.
+    """
+    _PROJECT_RUSSIA_ALLOWED[:] = [bool(allowed)]
+    _PROJECT_RUSSIA.clear()
 
 
 def _erika_ready() -> bool:
@@ -962,6 +974,21 @@ def _melos_ready() -> bool:
         except Exception:      # noqa: BLE001 - no tools, no mod tiles
             _MELOS.append(False)
     return _MELOS[0]
+
+
+def _project_russia_ready() -> bool:
+    """Whether buildings may use Project Russia Tiles; asked once per process."""
+    if _PROJECT_RUSSIA_ALLOWED and not _PROJECT_RUSSIA_ALLOWED[0]:
+        return False
+    if not _PROJECT_RUSSIA:
+        import os
+        try:
+            import knoxpaths
+            _PROJECT_RUSSIA.append(os.environ.get("KNOXMAP_NO_MOD_TILES") != "1"
+                                   and knoxpaths.project_russia_ready())
+        except Exception:      # noqa: BLE001 - no tools, no mod tiles
+            _PROJECT_RUSSIA.append(False)
+    return _PROJECT_RUSSIA[0]
 
 
 def _is_wall_piece(role: str) -> bool:
