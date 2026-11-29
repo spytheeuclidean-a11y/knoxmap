@@ -930,6 +930,8 @@ ERIKAS_TILES_WORKSHOP_ID = "3346506593"
 ERIKAS_TILES_MOD_ID = "Erikas_Tiles"
 MELOS_TILES_WORKSHOP_ID = "2879745353"
 MELOS_TILES_MOD_ID = "melos_tiles_for_miles_pack"
+PROJECT_RUSSIA_WORKSHOP_ID = "3832384016"
+PROJECT_RUSSIA_MOD_ID = "projectrussia_tiles_b42"
 WINGSMITH_WORKSHOP_ID = "3822736282"
 WINGSMITH_MOD_ID = "Wingsmith"
 LV200_AIRLINER_WORKSHOP_ID = "3824463369"
@@ -981,6 +983,27 @@ def melos_tiles_ready() -> bool:
         and tools
         and _exists(tools / "Tiles" / "2x" / "melos_tiles_wall_deco_01.png")
         and _exists(tools / "Tiles" / "2x" / "melos_tiles_walls_commercial_01.png")
+    )
+
+
+def project_russia_media() -> Path | None:
+    """The media folder of Project Russia Tiles, if the mod is on this PC.
+    Unlike Melos it has no common/ folder."""
+    for lib in _steam_libraries():
+        base = lib / "steamapps" / "workshop" / "content" / "108600" / PROJECT_RUSSIA_WORKSHOP_ID
+        media = base / "mods" / PROJECT_RUSSIA_MOD_ID / "media"
+        if _exists(media / "texturepacks" / "PRtiles.pack"):
+            return media
+    return None
+
+
+def project_russia_ready() -> bool:
+    """Project Russia Tiles is installed and its sheets are in the map tools."""
+    tools = mapping_tools_dir()
+    return bool(
+        project_russia_media()
+        and tools
+        and _exists(tools / "Tiles" / "2x" / "edit_ddd_RUS_Walls_house.png")
     )
 
 
