@@ -148,6 +148,31 @@ def free_way_side(x0: int, y0: int, w: int, h: int, occupied: np.ndarray,
     return None
 
 
+# OSM road class codes (generator/osm.py ROAD_HIERARCHY_CODES) from tertiary up
+# are the town's main streets.
+MAIN_STREET_CODE = 4
+
+
+def on_main_street(road_hierarchy: np.ndarray | None, x0: int, y0: int, w: int, h: int,
+                   side: str | None, reach: int = STREET_LOOK_TILES) -> bool:
+    """Whether a main street runs along `side` of a footprint, within `reach`
+    tiles: some tile there carries a tertiary or bigger road's class."""
+    if road_hierarchy is None or side is None:
+        return False
+    H, W = road_hierarchy.shape
+    xs = {"N": (x0, x0 + w), "S": (x0, x0 + w)}.get(side, None)
+    ys = {"W": (y0, y0 + h), "E": (y0, y0 + h)}.get(side, None)
+    if xs is not None:
+        y_from, y_to = (y0 - reach, y0) if side == "N" else (y0 + h, y0 + h + reach)
+        box = (xs[0], xs[1], y_from, y_to)
+    else:
+        x_from, x_to = (x0 - reach, x0) if side == "W" else (x0 + w, x0 + w + reach)
+        box = (x_from, x_to, ys[0], ys[1])
+    x_a, x_b, y_a, y_b = box
+    window = road_hierarchy[max(0, y_a):max(0, min(H, y_b)), max(0, x_a):max(0, min(W, x_b))]
+    return bool(window.size and window.max() >= MAIN_STREET_CODE)
+
+
 def _load_road_hierarchy(out_dir: str, map_name: str, proj) -> np.ndarray | None:
 
     path = os.path.join(out_dir, f"{map_name}_road_hierarchy.bmp")

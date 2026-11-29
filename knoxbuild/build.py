@@ -37,6 +37,7 @@ from .fences import build_fences
 from . import footprint
 from .footprint import FootprintSession, fill_notches
 from .layout import build_building, thin_building
+from .layout.openings import ApartmentAccessError
 from .uses import is_hotel, uses_of
 from .context import Context, style_fits
 from .entrances import ground_entrance
@@ -911,7 +912,7 @@ def wall_variants(kind: str) -> list[dict]:
 def pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
                settings: Settings, density: float = 0.0,
                profile: BuildingProfile | None = None,
-               region: str | None = None) -> dict:
+               region: str | None = None, levels: int | None = None) -> dict:
     """Materials for one building: its own if special, else its block's.
 
     Only styles that suit how built-up the place is are in the running, so the
@@ -961,7 +962,7 @@ def pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
         styles = regional.gb_house_styles()
     elif region == "ru":
         from . import regional
-        styles = regional.ru_house_styles(kind)
+        styles = regional.ru_house_styles(kind, levels)
         if kind == "apartment":
             # The walls, roof and trim are Russian; the shop fronts and floors
             # the apartment style carries stay.
@@ -1024,6 +1025,7 @@ from .street_context import (  # noqa: F401
     _rooms_by_unit,
     _street_finder,
     mapped_rooms_by_floor,
+    on_main_street,
 )
 
 
@@ -1115,18 +1117,32 @@ def _make_one(job: tuple, room_limit: int | None = None) -> tuple:
         plan = None
         if site is not None:
             from .layout.mixed_ground import build_site
-            plan = build_site(site, w, h, levels, settings, profile, party, seed, street)
+            try:
+                plan = build_site(site, w, h, levels, settings, profile, party, seed, street)
+            except ApartmentAccessError:
+                if not getattr(profile, "classic_fallback", False):
+                    raise
+                # The classic layout the block would have had: one plan, no sections.
+                settings = replace(settings, apartment_layout="classic")
         elif room_solver.wanted(settings):
             try:
                 plan = room_solver.plan_for_job(job)
             except Exception:  # noqa: BLE001 - that house keeps Build's own layout
                 plan = None
         if plan is None:
-            plan = build_building(w, h, levels=levels, commercial=commercial, seed=seed,
-                                  kind=kind, mask=mask, settings=settings, street=street,
-                                  retail=retail, uses=uses, hotel=hotel, party=party,
-                                  entrances=entrances, profile=profile,
-                                  mapped=mapped, garage_door=garage_door)
+            def lay_out(settings):
+                return build_building(w, h, levels=levels, commercial=commercial, seed=seed,
+                                      kind=kind, mask=mask, settings=settings, street=street,
+                                      retail=retail, uses=uses, hotel=hotel, party=party,
+                                      entrances=entrances, profile=profile,
+                                      mapped=mapped, garage_door=garage_door)
+            try:
+                plan = lay_out(settings)
+            except ApartmentAccessError:
+                if not getattr(profile, "classic_fallback", False):
+                    raise
+                settings = replace(settings, apartment_layout="classic")
+                plan = lay_out(settings)
         if room_limit:
             # Fewer, larger rooms: the map would otherwise be past the buffer
             # the game saves room state through, and none of it would be kept.
@@ -1837,6 +1853,11 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           # than the map's: how tall it may be, whether it is flats, how big its
           # rooms are, whose tiles it is built from.
           here = zoning.settings_at(cx, cy)
+          sections_asked = region == "ru" and here.apartment_layout == "classic"
+          if sections_asked:
+              # A Russian block is a row of stair sections, each with its own
+              # street door and flats: the sections layout, not one corridor.
+              here = replace(here, apartment_layout="auto")
           real_m2 = fp.tiles * metres_per_tile * metres_per_tile
           special = classify_building(tags)
           if region == "gb" and regional.british_house(
@@ -1942,12 +1963,17 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           if region == "gb" and (special or "house") == "house":
               profile = replace(profile, garage_share=regional.GB_GARAGE_SHARE,
                                 narrow_stairs=True)
+          if region == "ru" and special == "apartment" and not hotel:
+              profile = replace(profile, classic_fallback=sections_asked)
+              if (levels >= regional.RU_LOGGIA_FROM_LEVELS
+                      and profile.apartment_balconies is None):
+                  profile = replace(profile, apartment_balconies=True, street_balconies=True)
           # Hotels are dressed as the city's big buildings, army bases as works,
           # and the public buildings that have no walls of their own as civic.
           style = pick_style(STYLE_AS.get("civic" if hotel else special, special),
                              x0, y0, style_rng, here,
                              density=local_density, profile=profile,
-                             region=region)
+                             region=region, levels=levels)
           # A zone may pin its buildings to one set of walls - the estate on the
           # hill all the same brick - however many styles the rest of the map
           # has. A name nothing answers to leaves the style it would have had.
@@ -1985,7 +2011,11 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                   fp, tags, points_in_building, placed_entrances, indoor_by_floor, levels,
                   layout_mode, ground_mode, proj, street_side, profile,
                   commercial_area=areas.category_at(cx, cy) == "commercial",
-                  dense_retail=levels >= 3 and local_density >= RETAIL_DENSITY,
+                  dense_retail=levels >= 3 and (
+                      local_density >= RETAIL_DENSITY
+                      or (region == "ru" and on_main_street(
+                          road_hierarchy, fp.x0, fp.y0, fp.width, fp.height,
+                          street_side(fp.x0, fp.y0, fp.width, fp.height)))),
                   stock_venues=levels >= 2 and bool(uses))
               # The joined plan replaces these stock row placements. Keep
               # their slots in the basement draw so later lots keep theirs.

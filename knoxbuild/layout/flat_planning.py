@@ -457,8 +457,12 @@ def _open_living_passages(plan: Plan) -> None:
 
 def replan_flats(plan: Plan, merged_units: set[int],
                  variant_cache: VariantCache | None = None, axis: Axis | None = None,
-                 *, balcony_rng=None) -> None:
-    """Choose a connected, non-wrapping partition of each final dwelling shell."""
+                 *, balcony_rng=None, balcony_side: str | None = None) -> None:
+    """Choose a connected, non-wrapping partition of each final dwelling shell.
+
+    `balcony_side` keeps balconies to that side of the building (a facade
+    direction, as `balcony_strips` names them), for blocks whose loggias face
+    the street."""
     groups: dict[int, dict[int, set[Tile]]] = defaultdict(lambda: defaultdict(set))
     for y, row in enumerate(plan.grid):
         for x, index in enumerate(row):
@@ -518,7 +522,8 @@ def replan_flats(plan: Plan, merged_units: set[int],
             living = frozenset().union(*(cells for kind, cells in rooms
                                          if kind in ("openplan", "livingroom")))
             possible = (deck for deck in balconies[unit]
-                        if first not in deck.tiles and len(shell - deck.tiles) >= MIN_STUDIO_AREA)
+                        if first not in deck.tiles and len(shell - deck.tiles) >= MIN_STUDIO_AREA
+                        and (balcony_side is None or deck.side == balcony_side))
             ordered = sorted(possible, key=lambda deck: (
                 -(len(deck.tiles & living) + len(deck.frontage & living)),
                 -len(deck.frontage), -len(deck.tiles), deck.door))

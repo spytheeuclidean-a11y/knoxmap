@@ -950,7 +950,8 @@ def _build_plan(width: int, height: int, commercial: bool = False,
     if private_flats:
         replan_flats(plan, merged_units, flat_variants, oriented.axis if oriented else None,
                      balcony_rng=random.Random(f"{seed}:balconies")
-                     if not ground and flat_balconies else None)
+                     if not ground and flat_balconies else None,
+                     balcony_side=street if getattr(profile, "street_balconies", False) else None)
     if mix_kind == "mall":
         _mall_doors(plan, rng, ground)
     if ground and tower is not None:

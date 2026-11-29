@@ -269,24 +269,76 @@ def _russian(base: dict, block: bool) -> dict:
     only on timber (the carved platbands of the private sector)."""
     style = _flat_roofed(base) if block else dict(base)
     style["name"] = f"ru_{base['name']}"
+    if block:
+        style["entrance"] = True       # a canopy and a step at each street door
     if base["name"] != "timber":
         style.pop("shutters", None)
     return style
 
 
-def ru_house_styles(kind: str | None) -> list[dict]:
+# The Soviet series, by storeys, so a street of blocks is not one slab repeated.
+# Each has its own walls (repeats are weights) and a band of a second wall laid
+# over some storeys: the khrushchyovka's plinth, the brezhnevka's belts, the
+# tower's plinth and crown. The catalog's wall colours: stucco is pale sand,
+# brick orange-brown, panel grey, render dark red, painted dark brown.
+RU_SERIES = {
+    "khrushchyovka": {"bases": ("stucco", "stucco", "brick", "panel"),
+                      "band": ("painted", "plinth")},
+    "brezhnevka": {"bases": ("panel", "panel", "panel", "stucco"),
+                   "band": ("painted", "belt")},
+    "tower": {"bases": ("render", "render", "brick", "painted"),
+              "band": ("panel", "crown")},
+}
+
+
+# Nine storeys and up carry loggias on the street side.
+RU_LOGGIA_FROM_LEVELS = 9
+
+
+def ru_series(levels: int | None) -> str | None:
+    """Which series a block of this many storeys is: five or fewer a
+    khrushchyovka, up to ten a brezhnevka, taller a tower. None for no count."""
+    if not levels:
+        return None
+    return "khrushchyovka" if levels <= 5 else "brezhnevka" if levels <= 10 else "tower"
+
+
+def ru_band_levels(rule: str, storeys: int) -> frozenset:
+    """The storeys (0 is the ground) a series' band covers."""
+    if rule == "plinth":
+        return frozenset({0})
+    if rule == "belt":
+        return frozenset(range(2, storeys, 3))
+    return frozenset({0, storeys - 1, storeys - 2} if storeys > 3 else {0})   # crown
+
+
+def _banded(style: dict, series: str, by_name: dict) -> dict:
+    """A block style with its series' band, when the band's wall is not its own."""
+    band_base, rule = RU_SERIES[series]["band"]
+    entry = by_name[band_base]["exterior"] if band_base in by_name else None
+    if entry is None or entry == style["exterior"]:
+        return style
+    return {**style, "band": {"exterior": entry, "rule": rule}}
+
+
+def ru_house_styles(kind: str | None, levels: int | None = None) -> list[dict]:
     """The styles a Russian building of this kind is built from: "apartment" for
     a block, anything else a house. With Project Russia Tiles in use its walls
-    join the pool as well. Composed once per kind and mod state."""
+    join the pool as well. Composed once per kind and mod state. A block's
+    `levels` pick its Soviet series and so its walls and band."""
     from . import catalog as C
     from .layout import _project_russia_ready
 
     kind = "apartment" if kind == "apartment" else "house"
     mods = bool(_project_russia_ready())
-    if (kind, mods) not in _RU_STYLES:
+    series = ru_series(levels) if kind == "apartment" else None
+    if (kind, mods, series) not in _RU_STYLES:
         by_name = {s["name"]: s for s in C.HOUSE_STYLES}
         block = kind == "apartment"
-        pool = [_russian(by_name[n], block) for n in RU_BASES[kind] if n in by_name]
+        bases = RU_SERIES[series]["bases"] if series else RU_BASES[kind]
+        pool = [_russian(by_name[n], block) for n in bases if n in by_name]
+        if series:
+            pool = [_banded(s, series, by_name) for s in pool]
         if mods and pool:
             donor = by_name.get("panel" if block else "timber") or by_name[RU_BASES[kind][0]]
             inside = getattr(C, "RUS_INTERIOR_WALLS", []) or []
@@ -300,9 +352,9 @@ def ru_house_styles(kind: str | None) -> list[dict]:
                 style["exterior"] = wall["entry"]
                 if inside:
                     style["interior"] = inside[i % len(inside)]["entry"]
-                pool.append(style)
-        _RU_STYLES[(kind, mods)] = pool
-    return _RU_STYLES[(kind, mods)]
+                pool.append(_banded(style, series, by_name) if series else style)
+        _RU_STYLES[(kind, mods, series)] = pool
+    return _RU_STYLES[(kind, mods, series)]
 
 
 # ---------------------------------------------------------------------------

@@ -12,6 +12,7 @@ class Balcony:
     frontage: frozenset
     railing: frozenset
     door: tuple
+    side: str = ""
 
 
 def balcony_strips(plan):
@@ -57,5 +58,5 @@ def balcony_strips(plan):
                         x, y = face[width // 2]
                         door = (x + dx * (depth - int(dx < 0)),
                                 y + dy * (depth - int(dy < 0)), "W" if dx else "N")
-                        proposals[unit].append(Balcony(deck, front, frozenset(rails), door))
+                        proposals[unit].append(Balcony(deck, front, frozenset(rails), door, side))
     return proposals
