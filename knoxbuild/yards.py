@@ -83,6 +83,13 @@ GB_FRONT_MIN_TILES = 2
 # middle of its back fence, when at least this share of the ground beyond the
 # fence is the lane (paved or road), rather than the next garden.
 GB_ALLEY_SHARE = 0.5
+# A Russian private plot is a long strip behind a solid fence, front and back.
+# The game has no metal-sheet fence, so `tall_wooden` stands in for the
+# profiled-sheet and timber fences (docs/REGIONAL_PROFILES.md, RU step 4).
+RU_YARD_DEPTH = 24
+RU_FENCE_SHARE = 0.98
+RU_TALL_SHARE = 0.7          # tall solid fence; the rest is `short_wooden`
+RU_FRONT_STYLE = "tall_wooden"
 # The dog's house and the kids' swing: not every yard, but enough of them that
 # a street reads as lived in rather than laid out.
 DOG_HOUSE_SHARE = 0.45
@@ -110,7 +117,10 @@ def yard_plan(bx0: int, by0: int, region: str | None = None) -> tuple[str, bool,
     British back fence.
     """
     rng = random.Random((bx0 * 73856093) ^ (by0 * 19349663) ^ 0x9E3779B9)
-    if region == "gb":
+    if region == "ru":
+        style = "tall_wooden" if rng.random() < RU_TALL_SHARE else "short_wooden"
+        fenced = rng.random() < RU_FENCE_SHARE
+    elif region == "gb":
         style = rng.choices(GB_YARD_FENCE_STYLES, weights=GB_YARD_FENCE_WEIGHTS)[0]
         fenced = rng.random() < GB_FENCED_SHARE
     else:
@@ -1337,8 +1347,9 @@ def _add_exterior_house_props(bx0: int, by0: int, bw: int, bh: int,
     lights.extend(added)
 
 
-def _front_boundary(sx, sy, dx, dy, bx0, by0, bw, bh, free, ground, kerb) -> list:
-    """A British front garden's boundary: fence runs along the pavement edge
+def _front_boundary(sx, sy, dx, dy, bx0, by0, bw, bh, free, ground, kerb,
+                    region: str | None = None) -> list:
+    """A British (or, for `region` "ru", Russian) front garden's boundary: fence runs along the pavement edge
     across the house's front, as (corner points, style, [], lawn tiles) - the
     first three for the fence builder, the tiles for a hedge - broken wherever
     the path, the drive or anything else crosses.
@@ -1358,9 +1369,12 @@ def _front_boundary(sx, sy, dx, dy, bx0, by0, bw, bh, free, ground, kerb) -> lis
     else:
         return []
     rng = random.Random((bx0 * 2654435761) ^ (by0 * 40503) ^ 0xF07E)
-    if rng.random() < GB_FRONT_OPEN:
+    if region == "ru":                   # always solid, never open-plan
+        style = RU_FRONT_STYLE
+    elif rng.random() < GB_FRONT_OPEN:
         return []
-    style = rng.choices(GB_FRONT_STYLES, weights=GB_FRONT_WEIGHTS)[0]
+    else:
+        style = rng.choices(GB_FRONT_STYLES, weights=GB_FRONT_WEIGHTS)[0]
     if dy:
         cells = [(x, gy) for x in range(bx0 - YARD_SIDE, bx0 + bw + YARD_SIDE)]
     else:
@@ -1460,7 +1474,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
     occupied_at = bytearray(np.asarray(occ, dtype=np.uint8).tobytes())
     road_at = bytearray(road.astype(np.uint8, copy=False).tobytes())
     walkable_at = bytearray(((crossable | paved | road) & ~occ).astype(np.uint8, copy=False).tobytes())
-    kerb = paved if region == "gb" else None     # the pavement, for front boundaries
+    kerb = paved if region in ("gb", "ru") else None     # the pavement, for front boundaries
     del paved, road
     crossable = np.frombuffer(crossable_at, dtype=bool).reshape(h, w)
     # Drives the terrain laid already, read before any are painted here.
@@ -1674,9 +1688,9 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
 
         if not any_connected:
             continue
-        if region == "gb" and home:
+        if region in ("gb", "ru") and home:
             for pts, style, gates, cells in _front_boundary(
-                    sx, sy, dx, dy, bx0, by0, bw, bh, free, ground, kerb):
+                    sx, sy, dx, dy, bx0, by0, bw, bh, free, ground, kerb, region):
                 if style == "hedge":
                     for cx, cy in cells:
                         put(cx, cy, C.BUSHES)
@@ -1732,7 +1746,8 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         # strip starts at the party wall, so it never reaches past the house.
         british = region == "gb"
         want_depth = max(YARD_MIN_DEPTH,
-                         (GB_YARD_DEPTH if british else YARD_DEPTH)
+                         (RU_YARD_DEPTH if region == "ru"
+                          else GB_YARD_DEPTH if british else YARD_DEPTH)
                          - random.Random((bx0 * 31 + by0) ^ 0xA5A5)
                          .choice((0, 0, 1, 1, 2, 3)))
         base_u0 = bx0 if dy else by0

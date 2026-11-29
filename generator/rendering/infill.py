@@ -35,6 +35,7 @@ from .buildings import ADDRESS_AVOIDS_ROADS
 from .geometry import _feature_coords_px, _is_polygon
 from .landcover import WATERWAY_WIDTH_M
 from .projection import Projector
+from .roads import RU_COUNTRIES
 from .widths import _sidewalk_width_m, _way_width_m, road_width_tiles
 
 # Streets that get frontage looked at. Service lanes and drives do not: a
@@ -859,6 +860,13 @@ GB_SHED_HOUSE_M2 = (35.0, 300.0)
 GB_SHED_SHARE = 50
 GB_SHED_SIZE_M = ((2.0, 3.0), (2.0, 3.0))
 GB_SHED_SETBACKS = (11, 9, 7)
+# A Russian plot has a bigger outbuilding well back from the house, on most
+# plots, from the smallest houses up (spec step 4).
+RU_SHED_HOUSE_M2 = (35.0, 300.0)
+RU_SHED_SHARE = 70
+RU_SHED_SIZE_M = ((3.0, 5.0), (3.0, 4.0))
+RU_SHED_BACK_M = (8, 14)         # nearest and furthest behind the house, in metres
+RU_SHED_SETBACKS = (RU_SHED_BACK_M[1], sum(RU_SHED_BACK_M) // 2, RU_SHED_BACK_M[0])
 
 
 def _back_sheds(buckets: dict, vegetation_feats: list, building_feats: list,
@@ -868,13 +876,18 @@ def _back_sheds(buckets: dict, vegetation_feats: list, building_feats: list,
     Only where there is room: nothing on it, nothing within SHED_CLEAR_M of it
     that is a building already, no road, water, park or wood. Which houses get
     one is a function of where they stand, so the same map comes out the same.
-    In Great Britain (`country` "GB") a small shed at the end of the garden.
+    In Great Britain (`country` "GB") a small shed at the end of the garden;
+    in Russia, Belarus and Kazakhstan a bigger one, well back on most plots.
     """
     british = country == "GB"
-    house_m2 = GB_SHED_HOUSE_M2 if british else SHED_HOUSE_M2
-    share = GB_SHED_SHARE if british else SHED_SHARE
-    size_m = GB_SHED_SIZE_M if british else SHED_SIZE_M
-    setbacks = GB_SHED_SETBACKS if british else SHED_SETBACKS
+    if country in RU_COUNTRIES:
+        house_m2, share, size_m, setbacks = (RU_SHED_HOUSE_M2, RU_SHED_SHARE,
+                                             RU_SHED_SIZE_M, RU_SHED_SETBACKS)
+    else:
+        house_m2 = GB_SHED_HOUSE_M2 if british else SHED_HOUSE_M2
+        share = GB_SHED_SHARE if british else SHED_SHARE
+        size_m = GB_SHED_SIZE_M if british else SHED_SIZE_M
+        setbacks = GB_SHED_SETBACKS if british else SHED_SETBACKS
     import numpy as np
     from shapely.geometry import Polygon
     from shapely.strtree import STRtree
