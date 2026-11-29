@@ -180,6 +180,9 @@ class Settings:
     # built, which is what every map did before this knob existed.
     arch_style: str = "auto"
 
+    # Russian-built map tiles: auto detects a Russian map, on/off force it.
+    project_russia_tiles: str = "auto"
+
     # How tall the buildings OpenStreetMap says nothing about come out.
     # "auto" is what the generator has always done: the kind of building and
     # the size of its footprint decide (knoxbuild/regional.py), which is as
@@ -245,6 +248,7 @@ class Settings:
                         "apartment_layout": APARTMENT_LAYOUT_OPTIONS,
                         "apartment_ground_floor": APARTMENT_GROUND_FLOOR_OPTIONS,
                         "arch_style": ARCH_STYLE_OPTIONS,
+                        "project_russia_tiles": PROJECT_RUSSIA_TILES_OPTIONS,
                         "height_mix": HEIGHT_MIX_OPTIONS,
                         "landcover": LANDCOVER_OPTIONS,
                         "elevation": ELEVATION_OPTIONS,
@@ -365,6 +369,7 @@ LIMITS = {
     # Not a range at all - the page asks /api/settings for the options -
     # but every knob gets an entry so the settings form can be built blind.
     "arch_style": (0, 3),
+    "project_russia_tiles": (0, 3),
     "height_mix": (0, 4),
     # The enrichment layers. String knobs carry an entry for the form's sake.
     "landcover": (0, 3),
@@ -382,6 +387,7 @@ BUILDING_ALIGNMENT_OPTIONS = ("real", "smart", "rectilinear", "rectangle")
 APARTMENT_LAYOUT_OPTIONS = ("classic", "auto", "landing", "corridor")
 APARTMENT_GROUND_FLOOR_OPTIONS = ("auto", "residential", "mixed")
 ARCH_STYLE_OPTIONS = ("auto", "cn", "off")
+PROJECT_RUSSIA_TILES_OPTIONS = ("auto", "on", "off")
 HEIGHT_MIX_OPTIONS = ("auto", "low", "middle", "tall", "even")
 LANDCOVER_OPTIONS = ("worldcover", "osm", "off")
 ELEVATION_OPTIONS = ("3dep", "flat")
