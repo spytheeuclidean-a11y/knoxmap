@@ -56,6 +56,56 @@ class NarrowStairs(unittest.TestCase):
                          if v and not k.startswith("stat:")}
                 self.assertEqual(found, {}, (width, height, street, seed))
 
+    def test_the_flight_can_be_climbed_from_its_foot_whichever_side_the_street_is(self):
+        # A flight is entered from its high end. With the street to the north
+        # or west it stood against the back wall, so no one could step onto
+        # it from the ground floor; and a bin or a sofa beside the foot shut
+        # it in, because the walkway was drawn straight down the flight.
+        from knoxbuild.layout.core import STAIR_RUN
+        from knoxbuild.layout.furnishing import _blocks, _is_wall_piece, _tiles_under
+        for width, height, street in ((3, 7, "S"), (3, 8, "N"), (8, 3, "E"), (7, 3, "W"),
+                                      (3, 7, "N"), (7, 3, "W")):
+            ww, hh = (width, height) if street in "SN" else (height, width)
+            for seed in range(25):
+                b = build_building(ww, hh, levels=2, seed=seed, street=street, profile=GB)
+                x, y, d = b.stairs[0]
+                dx, dy = (0, 1) if d == "N" else (1, 0)
+                foot = (x + dx * STAIR_RUN, y + dy * STAIR_RUN)
+                ground = b.storeys[0]
+                rows, cols = len(ground.grid), len(ground.grid[0])
+                inside = lambda p: 0 <= p[1] < rows and 0 <= p[0] < cols and ground.grid[p[1]][p[0]]
+                solid = {t for role, fx, fy, o in ground.furniture
+                         if _blocks(role) and not _is_wall_piece(role)
+                         for t in _tiles_under(role, fx, fy, o)}
+                flight = {(x + dx * i, y + dy * i) for i in range(STAIR_RUN)}
+                where = (width, height, street, seed)
+                self.assertTrue(inside(foot), where)
+                self.assertNotIn(foot, solid, where)
+                step = [(foot[0] + a, foot[1] + c) for a, c in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+                self.assertTrue(any(inside(p) and p not in solid and p not in flight
+                                    for p in step), where)
+
+    def test_nothing_stands_at_either_end_of_a_flight_or_beside_it(self):
+        # Furniture sat diagonal from the foot, leaving a gap too tight to
+        # climb through: the tile at each end of the flight and the one
+        # either side of it stay empty, upstairs and down.
+        from knoxbuild.layout.core import STAIR_RUN
+        from knoxbuild.layout.furnishing import _blocks, _is_wall_piece, _tiles_under
+        for width, height in ((3, 7), (4, 9), (4, 11), (5, 8), (5, 10), (5, 12)):
+            for street in "SNEW":
+                ww, hh = (width, height) if street in "SN" else (height, width)
+                for seed in range(8):
+                    b = build_building(ww, hh, levels=2, seed=seed, street=street, profile=GB)
+                    x, y, d = b.stairs[0]
+                    dx, dy = (0, 1) if d == "N" else (1, 0)
+                    ends = ((x - dx, y - dy), (x + dx * STAIR_RUN, y + dy * STAIR_RUN))
+                    land = {c for ex, ey in ends for c in ((ex, ey), (ex + dy, ey + dx), (ex - dy, ey - dx))}
+                    for storey in b.storeys:
+                        stood = {t for role, fx, fy, o in storey.furniture
+                                 if _blocks(role) and not _is_wall_piece(role)
+                                 for t in _tiles_under(role, fx, fy, o)}
+                        self.assertFalse(stood & land, (width, height, street, seed))
+
     def test_the_street_sees_a_door_and_a_window_under_two_windows(self):
         # As Liverpool's terraces are (Hornsey Road): downstairs the door and
         # one window, upstairs two, whichever side the street is on.

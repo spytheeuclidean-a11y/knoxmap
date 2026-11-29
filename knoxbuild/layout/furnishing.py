@@ -1639,6 +1639,9 @@ def _room_walkway(plan: Plan, idx: int, door_tiles: set,
         sx, sy, sd = stairs
         dx, dy = (0, 1) if sd == "N" else (1, 0)
         entries += [(sx - dx, sy - dy), (sx + dx * STAIR_RUN, sy + dy * STAIR_RUN)]
+        # A flight standing in the room is not floor to walk: the path from its
+        # top to its foot goes round it, not down it, or it keeps nothing clear.
+        cells = cells - {(sx + dx * i, sy + dy * i) for i in range(STAIR_RUN)}
     walk = FR.walkway(cells, entries)
     clear = door_tiles & cells
     todo = sorted(walk)
@@ -1676,6 +1679,12 @@ def _furnish(plan: Plan, storey_rng: random.Random,
     for sx, sy, sd in ([stairs] if stairs is not None else []) + list(additional_stairs):
         dx, dy = (0, 1) if sd == "N" else (1, 0)
         stair_tiles.update((sx + dx * i, sy + dy * i) for i in range(STAIR_RUN))
+        if plan.kind in HOUSE_LIKE_KINDS:
+            # Nobody walks straight onto a flight: a wardrobe diagonal from its
+            # foot leaves one tile to squeeze past. Both ends keep their tile
+            # and the one either side, as they do in other buildings.
+            for ex, ey in ((sx - dx, sy - dy), (sx + dx * STAIR_RUN, sy + dy * STAIR_RUN)):
+                stair_tiles.update({(ex, ey), (ex + dy, ey + dx), (ex - dy, ey - dx)})
 
     for _rect, (lx, ly, ld) in plan.shafts:
         plan.furniture.append(("elevator_door", lx, ly, ld))
@@ -2364,9 +2373,10 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                              pieces=STORE_PIECES, most=STORE_MAX_PIECES)
         plan.sleeve |= sleeve
         if not r.is_core:
-            # A narrow house's flight stands in its room (assemble._stairs_in_room).
+            # A narrow house's flight stands in its room (assemble._stairs_in_room):
+            # a bin on the walkway, which reaches its foot, cut the foot off.
             interiors.dress_room(plan, idx, r, random.Random(f"{room_seed}:dress"),
-                                 door_edges, no_go | stair_tiles, keeps_open, walk,
+                                 door_edges, no_go | stair_tiles | walk, keeps_open, walk,
                                  stairs=stair_tiles)
 
 
@@ -3041,6 +3051,12 @@ def _clear_for_stairs(plan: Plan, x: int, y: int, d: str) -> None:
     """Drop furniture standing where the staircase goes."""
     dx, dy = (0, 1) if d == "N" else (1, 0)
     blocked = {(x + dx * i, y + dy * i) for i in range(STAIR_RUN)}
+    if plan.kind in HOUSE_LIKE_KINDS:
+        # And what is left of the pieces standing diagonal from either end, in
+        # a room too small to put them anywhere else: out, rather than a flight
+        # nobody can reach.
+        for ex, ey in ((x - dx, y - dy), (x + dx * STAIR_RUN, y + dy * STAIR_RUN)):
+            blocked |= {(ex, ey), (ex + dy, ey + dx), (ex - dy, ey - dx)}
     plan.furniture = [
         f for f in plan.furniture
         if _is_wall_piece(f[0])
