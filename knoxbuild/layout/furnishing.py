@@ -1625,6 +1625,12 @@ def _furnish(plan: Plan, storey_rng: random.Random,
     for sx, sy, sd in ([stairs] if stairs is not None else []) + list(additional_stairs):
         dx, dy = (0, 1) if sd == "N" else (1, 0)
         stair_tiles.update((sx + dx * i, sy + dy * i) for i in range(STAIR_RUN))
+        if plan.kind in HOUSE_LIKE_KINDS:
+            # Nobody walks straight onto a flight: a wardrobe diagonal from its
+            # foot leaves one tile to squeeze past. Both ends keep their tile
+            # and the one either side, as they do in other buildings.
+            for ex, ey in ((sx - dx, sy - dy), (sx + dx * STAIR_RUN, sy + dy * STAIR_RUN)):
+                stair_tiles.update({(ex, ey), (ex + dy, ey + dx), (ex - dy, ey - dx)})
 
     for _rect, (lx, ly, ld) in plan.shafts:
         plan.furniture.append(("elevator_door", lx, ly, ld))
@@ -2988,6 +2994,12 @@ def _clear_for_stairs(plan: Plan, x: int, y: int, d: str) -> None:
     """Drop furniture standing where the staircase goes."""
     dx, dy = (0, 1) if d == "N" else (1, 0)
     blocked = {(x + dx * i, y + dy * i) for i in range(STAIR_RUN)}
+    if plan.kind in HOUSE_LIKE_KINDS:
+        # And what is left of the pieces standing diagonal from either end, in
+        # a room too small to put them anywhere else: out, rather than a flight
+        # nobody can reach.
+        for ex, ey in ((x - dx, y - dy), (x + dx * STAIR_RUN, y + dy * STAIR_RUN)):
+            blocked |= {(ex, ey), (ex + dy, ey + dx), (ex - dy, ey - dx)}
     plan.furniture = [
         f for f in plan.furniture
         if _is_wall_piece(f[0])

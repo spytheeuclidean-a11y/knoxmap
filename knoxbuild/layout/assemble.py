@@ -333,6 +333,9 @@ def build_building(width: int, height: int, levels: int = 1,
     # Last of all, because it is the furnished building that has to be
     # walkable, not the plan.
     _clear_the_way(building)
+    for lvl, flight in enumerate(building.stairs):
+        for storey in building.storeys[lvl:lvl + 2]:
+            _clear_for_stairs(storey, *flight)
     if private_flats:
         from .furnishing import _blocks
         for level, storey in enumerate(building.storeys):
