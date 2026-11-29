@@ -8,6 +8,7 @@ from .. import pz_colors as C
 from ..osm import OSMFeature, classify
 from .geometry import _feature_coords_px, _is_polygon
 from .projection import Projector
+from .roads import RU_COUNTRIES
 from . import woodland
 from .noise import (aligned_start, block_ids, global_ids_of, global_origin,
                     global_window_ids, hash01, lattices, noise_quantiles, smooth_noise)
@@ -220,6 +221,11 @@ GARDEN_TREE_CHANCE = 0.6
 GARDEN_CLEAR_OF_HOUSE = 3      # a tree trunk this far off the wall at least
 GARDEN_CLEAR_OF_PAVING = 2     # and off the kerb, drive or path
 SHRUB_CHANCE = 0.12            # per tile of lawn along a house wall
+# Russian courtyards: a tree about every 5 tiles at most, and lilac and
+# caragana hedges along the facades, over twice the default.
+RU_GARDEN_TREE_EVERY = 5
+RU_GARDEN_TREE_CHANCE = 0.85
+RU_SHRUB_CHANCE = 0.3
 # Tufts over open grass. A lawn of one flat grass tile looked like felt beside
 # the vanilla map, whose grass is broken up by clumps everywhere.
 SHORT_GRASS_SHARE = 0.2
@@ -260,9 +266,14 @@ def _box_any(mask, radius: int):
 
 def _paint_gardens(veg: Image.Image, landscape: Image.Image,
                    building_feats: list[OSMFeature], proj: Projector,
-                   density: float = 1.0) -> int:
-    """Trees in yards and shrubs along house walls. Returns trees planted."""
+                   density: float = 1.0, country: str | None = None) -> int:
+    """Trees in yards and shrubs along house walls. Returns trees planted.
+
+    In Russia, Belarus and Kazakhstan the yards and the courtyards between
+    blocks are planted far thicker (RU_GARDEN_*): poplar, birch and lilac fill
+    the space a micro-district leaves between its slabs."""
     import numpy as np
+    russian = country in RU_COUNTRIES
 
     if not building_feats or density <= 0:
         return 0
@@ -316,8 +327,8 @@ def _paint_gardens(veg: Image.Image, landscape: Image.Image,
 
     # Every roll is a hash of the block's or tile's global position, so a yard
     # comes out the same whichever chunk it is drawn in.
-    step = GARDEN_TREE_EVERY
-    chance = min(1.0, GARDEN_TREE_CHANCE * density)
+    step = RU_GARDEN_TREE_EVERY if russian else GARDEN_TREE_EVERY
+    chance = min(1.0, (RU_GARDEN_TREE_CHANCE if russian else GARDEN_TREE_CHANCE) * density)
     px = veg.load()
     planted = 0
     ox, oy = global_origin()
@@ -340,7 +351,7 @@ def _paint_gardens(veg: Image.Image, landscape: Image.Image,
     # The dice are rolled for the tiles in question, not for every tile on the
     # map: one roll each way over a town is a quarter of a gigabyte of floats.
     ys, xs = np.nonzero(beside)
-    keep = hash01(global_ids_of(ys, xs), 1236) < SHRUB_CHANCE * density
+    keep = hash01(global_ids_of(ys, xs), 1236) < (RU_SHRUB_CHANCE if russian else SHRUB_CHANCE) * density
     for x, y in zip(xs[keep].tolist(), ys[keep].tolist()):
         px[x, y] = C.BUSHES
 
@@ -746,6 +757,10 @@ WILD_BIG_TREES = ((C.TREE_GIANT, 24, 0.4), (C.TREE_HUGE, 14, 0.45),
 # A mature tree in a garden, but never a jumbo XL or XXL: those lean over
 # several squares, and a house behind one cannot be seen at all.
 GARDEN_BIG_TREES = ((C.TREE_BIG, 15, 0.35),)
+# Russian courtyards stand in the shade of old poplars, birches and maples
+# that stand taller than the slabs' lower floors. Mostly 2x2, a few 3x3; no
+# giants, which would hide a block.
+RU_GARDEN_BIG_TREES = ((C.TREE_HUGE, 18, 0.4), (C.TREE_BIG, 8, 0.55))
 # Tree colours a big one may replace. The mix tiles count - the thin edge of a
 # wood is where a big tree reads best of all - but not the sparse ones, which
 # are mostly grass.
@@ -793,7 +808,8 @@ class _Canopy:
 def _plant_big_trees(veg: Image.Image, landscape: Image.Image,
                      wood_feats: list[OSMFeature], park_feats: list[OSMFeature],
                      building_feats: list[OSMFeature], proj: Projector,
-                     density: float = 1.0, wood_mult: float = 1.0) -> dict:
+                     density: float = 1.0, wood_mult: float = 1.0,
+                     country: str | None = None) -> dict:
     """Grow some of the trees already planted into big ones.
 
     Every tree on the vegetation bitmap is one tile, and so was every tree in
@@ -855,7 +871,9 @@ def _plant_big_trees(veg: Image.Image, landscape: Image.Image,
         rounds.append((woods & rest, WOOD_BIG_TREES, wood_mult))
         rest &= ~woods
     if gardens is not None:
-        rounds.append((gardens & rest, GARDEN_BIG_TREES, 1.0))
+        rounds.append((gardens & rest,
+                       RU_GARDEN_BIG_TREES if country in RU_COUNTRIES else GARDEN_BIG_TREES,
+                       1.0))
         rest &= ~gardens
     rounds.append((rest, WILD_BIG_TREES, wood_mult))
 
