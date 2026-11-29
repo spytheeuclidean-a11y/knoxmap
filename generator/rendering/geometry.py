@@ -36,7 +36,7 @@ def _feature_coords_px(feat: OSMFeature, proj: Projector) -> list[list[tuple[flo
 _LINEAR_HIGHWAYS = frozenset({
     "motorway", "trunk", "primary", "secondary", "tertiary", "residential",
     "unclassified", "living_street", "service", "track", "path", "cycleway",
-    "bridleway", "steps", "motorway_link", "trunk_link", "primary_link",
+    "bridleway", "steps", "footway", "motorway_link", "trunk_link", "primary_link",
     "secondary_link", "tertiary_link"})
 
 
