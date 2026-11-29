@@ -39,6 +39,19 @@ class TerraceWidths(unittest.TestCase):
         self.assertEqual(len(row_units(fp, None, "terrace", 0, 1.0)), 4)
         self.assertEqual(len(row_units(fp, None, "terrace", 0, 1.0, region="gb")), 6)
 
+    def test_a_terrace_cut_into_houses_is_a_row_of_two_storey_houses(self):
+        # Anfield: drawn for the whole 385 m2 outline a row went three storeys,
+        # drawn per house 72 m2 rows went bungalows; it is a row of terraced houses.
+        from knoxbuild.build import GB_TERRACE_ROW_STOREYS, terrace_row
+        self.assertEqual(GB_TERRACE_ROW_STOREYS, 2)
+        for w, h in ((77, 5), (78, 12)):
+            self.assertTrue(terrace_row(footprint(w, h), None, "terrace", 0, 1.0, True, "gb"))
+        # a detached house, other regions, other kinds and an uncut row are not
+        self.assertFalse(terrace_row(footprint(12, 8), None, "yes", 0, 1.0, True, "gb"))
+        self.assertFalse(terrace_row(footprint(77, 5), None, "terrace", 0, 1.0, True, None))
+        self.assertFalse(terrace_row(footprint(77, 5), "shop", "retail", 0, 1.0, True, "gb"))
+        self.assertFalse(terrace_row(footprint(77, 5), None, "terrace", 0, 1.0, False, "gb"))
+
     def test_a_shallow_terrace_leaves_no_house_too_narrow_for_its_stairs(self):
         # Five deep, the flight runs across the house: 77 tiles cut at 5.5 m
         # made twelve houses of six and one of five, the five at one storey.

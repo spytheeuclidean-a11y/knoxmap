@@ -421,6 +421,28 @@ def row_units(fp, special: str | None, btag: str, n_uses: int,
                     metres_per_tile, max_side)
 
 
+# A British terrace drawn as one outline, and cut into houses, with nothing
+# to say how tall: a row of two-storey terraced houses.
+GB_TERRACE_ROW_STOREYS = 2
+
+
+def terrace_row(fp, special: str | None, btag: str, n_uses: int,
+                metres_per_tile: float, split: bool, region: str | None) -> bool:
+    """Whether this outline is a British terrace that row_units cuts into houses.
+
+    Its height is drawn once for the whole row, and the storey tables read a
+    footprint as one house. Drawn for the whole outline, a 385 m2 row of
+    Victorian two-up two-downs fell in the 300+ m2 band and came out three
+    storeys one time in three; drawn for one house, 72 m2 rows came out
+    bungalows one time in six and 30 m2 ones three storeys one time in eight
+    (Anfield: whole rows of 4 to 13 houses each way).
+    """
+    if region != "gb" or special not in (None, "house"):
+        return False
+    units = row_units(fp, special, btag, n_uses, metres_per_tile, split=split, region=region)
+    return len(units) > 1
+
+
 # Kinds with no walls and windows of their own (knoxbuild/catalog.py
 # SPECIAL_STYLES), dressed as the nearest kind that has: an army base is
 # built like a works, a station or a library like any other public building.
@@ -1859,6 +1881,9 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               levels = max(1, min(top, int(round(nearby)) +
                                   style_rng.choice((-1, 0, 0, 1))))
               from_near += 1
+          elif terrace_row(fp, special, btag, len(uses), metres_per_tile,
+                           not settings.max_buildings, region):
+              levels = min(here.max_levels, GB_TERRACE_ROW_STOREYS)
           if flats_by_height(special, levels, btag, fp.tiles, here):
               special = "apartment"
               commercial = True
