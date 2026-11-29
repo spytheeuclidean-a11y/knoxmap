@@ -483,6 +483,22 @@ UNPAVED_BUILDINGS = {"house", "detached", "semidetached_house", "terrace", "bung
 # Cambourne's outlines): up to this size one is a house there, and gets no
 # apron either (docs/REGIONAL_PROFILES.md, GB step 3).
 GB_HOUSE_MAX_M2 = 250.0
+# ...and so is a terraced row mapped as one outline: long, and no deeper than
+# a house (Anfield: rows of 4 to 13 houses, 300 to 1,000 m2, were paved round).
+GB_ROW_MAX_DEPTH_M = 14.0
+GB_ROW_MAX_M2 = 2500.0
+GB_ROW_RATIO = 2.2
+
+
+def _is_british_row(poly, m2: float) -> bool:
+    """A long, shallow outline: a row of houses, not a works or a block of flats."""
+    if poly.area * m2 > GB_ROW_MAX_M2:
+        return False
+    corners = list(poly.minimum_rotated_rectangle.exterior.coords)[:4]
+    sides = sorted(((corners[i][0] - corners[i - 1][0]) ** 2
+                    + (corners[i][1] - corners[i - 1][1]) ** 2) ** 0.5 for i in range(1, 4))
+    short, long = sides[0] * m2 ** 0.5, sides[-1] * m2 ** 0.5
+    return 0 < short <= GB_ROW_MAX_DEPTH_M and long >= short * GB_ROW_RATIO
 
 
 def _pave_dense_ground(landscape: Image.Image, building_feats: list[OSMFeature],
@@ -529,7 +545,8 @@ def _pave_dense_ground(landscape: Image.Image, building_feats: list[OSMFeature],
                 poly = poly if poly.is_valid else poly.buffer(0)
                 footprints.append(poly)
                 british_house = (country == "GB" and tag in ("yes", "")
-                                 and poly.area * m2 <= GB_HOUSE_MAX_M2)
+                                 and (poly.area * m2 <= GB_HOUSE_MAX_M2
+                                      or _is_british_row(poly, m2)))
                 paved_round.append(not (home or british_house))
     if not footprints:
         return
