@@ -2027,6 +2027,16 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         dx0, dy0, dw, dh, dfp = d[2], d[3], d[4], d[5], d[6]
         view = owner[dy0:dy0 + dh, dx0:dx0 + dw]
         view[dfp.mask[:view.shape[0], :view.shape[1]]] = j
+    if region == "gb":
+        # A terrace mapped house by house is one row of one height.
+        houses = np.array([d[8] in (None, "house") for d in decided] + [False])
+        pairs = set()
+        for a, b in ((owner[:, :-1], owner[:, 1:]), (owner[:-1, :], owner[1:, :])):
+            joined = (a != b) & houses[a] & houses[b]
+            pairs.update(zip(a[joined].tolist(), b[joined].tolist()))
+        for j, height in regional.row_storeys(
+                pairs, [job[2] for job in jobs], [d[9] for d in decided]).items():
+            jobs[j] = jobs[j][:2] + (height,) + jobs[j][3:]
     # Read once: building this list inside the loop, once per building, took
     # 45 minutes on a 232,000-building map.
     storeys = [job[2] for job in jobs]
