@@ -63,11 +63,12 @@ class RussianYards(unittest.TestCase):
         with mock.patch.object(yards, "RU_YARD_DEPTH", 7):
             self.assertLessEqual(max(map(depth, back_fences(street("ru")[0]))), 7)
 
-    def test_extras_wait_for_the_catalog(self):
-        # No greenhouse or woodpile role in RUS_FURNITURE yet (task 10, step 4).
+    def test_extras_wait_for_the_overhaul(self):
+        # The catalog has the woodpile and greenhouse tiles since the tile survey
+        # (docs/RUSSIA_TILE_SURVEY.md), but no yard uses them until overhaul step 9.
         from knoxbuild import catalog
-        self.assertFalse([k for k in catalog.RUS_FURNITURE
-                          if "greenhouse" in k or "firewood" in k or "wood" in k])
+        self.assertIn("rus_woodpile_0", catalog.RUS_FURNITURE)
+        self.assertTrue(catalog.RUS_OBJECTS["rus_greenhouse_wall"])
         self.assertFalse(hasattr(yards, "RU_EXTRAS_SHARE"))
 
 

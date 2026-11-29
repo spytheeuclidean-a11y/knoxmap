@@ -685,7 +685,10 @@ def add_project_russia_tiles(tools: Path, tilesets: Path, two_x: Path) -> None:
                 say(f"      skipping {pack.name}: {e}")
                 continue
             for n in held:
-                pack_of.setdefault(n, pack.name)
+                # A few sheets come in a 1x and a 2x pack (greenhouse.pack, greenhouse2x.pack);
+                # the 1x one sorts first and is the wrong size for tools/Tiles/2x.
+                if n not in pack_of or ("2x" in pack.name and "2x" not in pack_of[n]):
+                    pack_of[n] = pack.name
         for pack in sorted(set(pack_of.values())):
             missing = {n for n, p in pack_of.items()
                        if p == pack and not (two_x / f"{n}.png").exists()}

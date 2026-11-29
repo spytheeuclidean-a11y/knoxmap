@@ -875,7 +875,8 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
         _log.warning("pools skipped: %s: %s", type(exc).__name__, exc)
     _paint_parks(vegetation, landscape, buckets.get("park", []), proj,
                  density=tree_density)
-    _paint_gardens(vegetation, landscape, building_feats, proj, density=tree_density)
+    _paint_gardens(vegetation, landscape, building_feats, proj, density=tree_density,
+                  country=country)
     # An aerodrome is mown from the fence in: between the runways there is
     # grass and nothing else, because anything taller is something an
     # aircraft can hit. The guesses below scatter trees and scrub over open
@@ -899,7 +900,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
     # settled what stands where.
     _plant_big_trees(vegetation, landscape, vegetation_feats,
                      buckets.get("park", []), building_feats, proj,
-                     density=tree_density, wood_mult=fp.big_trees)
+                     density=tree_density, wood_mult=fp.big_trees, country=country)
     _clear_building_vegetation(vegetation, building_feats, proj)
     t_veg = time.perf_counter()
     if render_progress:
