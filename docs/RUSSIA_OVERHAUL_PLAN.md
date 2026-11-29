@@ -8,8 +8,10 @@ paper. This plan is about how it looks in the game.
 ## What the renders show
 
 Read from the Magnitogorsk build's own renders (`output/Magnitogorsk/pictures/
-town.png`, `close.png`), not yet from a play session. Section 0 replaces these
-guesses with the player's own screenshots.
+town.png`, `close.png`), not yet from a play session. The owner has no specific
+complaint, so this plan is about adding more, not repairing one thing: the
+render-based findings set the order of steps 1 to 7, and steps 8 to 16 are new
+content.
 
 1. **The ground is empty.** Courtyards, the central square and the park are
    flat olive grass with a few paths and almost no trees, shrubs or objects.
@@ -41,9 +43,9 @@ must build byte-identically (`tools/regression_maps.py`) after each.
 
 ### 0. Reference and measurement (no code)
 
-- The player plays a short session on the current Magnitogorsk and sends
-  screenshots of what looks wrong, in their own words. This overrides the list
-  above wherever they disagree.
+- Take a before set of screenshots (town, courtyard, private street, a block
+  entrance) from fixed cameras on the current Magnitogorsk, so every later step
+  has something to be compared with. No player input is needed for this.
 - Collect 15 to 20 reference photos of Russian towns (a panel micro-district
   from street level, a courtyard, a private street, a garage row), kept in
   `docs/images/ru/`, as the target. Nothing is generated from them.
@@ -124,19 +126,124 @@ Smooth the stepped kerbs of wide roads, and narrow carriageways at the map
 scale. Changes every profile's output, so it needs its own regression pass and
 the user's say.
 
+### 8. Catalog the rest of the mod
+
+`knoxbuild/data/project_russia_catalog.json.gz` holds only the walls, doors,
+roofs and nine furniture pieces. The mod's media folder has more that the
+generator never uses. Surveyed from its `.tiles` files:
+
+| Sheet | What it is | Use |
+|---|---|---|
+| `greenhousetiledef` | greenhouse walls, roof, indoor plants | greenhouses in private yards (the first spec marked these "no tiles"; they exist) |
+| `CLH_Firewoodtiledefinitions` | firewood pile | woodpiles by houses and banyas (also marked "no tiles") |
+| `dolgoprudnytiles` | Dolgopa walls, road signs, signs, barriers, a coat of arms, floor, an oil advert | road signs, barriers, shop and kiosk signs, civic buildings |
+| `tiledefinitionsrus`, `rus2` | Soviet radios and appliances | flat interiors, shops |
+| `tkTiles_01`, `eyelesslone`, `placeholder_perts` | not yet looked at | survey and decide |
+
+This is a tool run and a short report (like `tools/make_project_russia_
+catalog.py`); each later step then picks from the result. Tiles enter the
+catalog only once checked present in the packs, as before.
+
+### 9. Dachas and allotments
+
+`landuse=allotments` and `garden` areas become dacha plots: a small timber hut,
+a greenhouse (step 8), raised beds, a water barrel, a compost heap, a low
+picket or wire fence and a gate. A dacha settlement is the other half of
+Russian small-town life and is plain grass today.
+
+### 10. Civic and Soviet landmarks
+
+- Monuments: a WWII memorial with an obelisk and an eternal flame, a Lenin
+  statue on a plinth in the main square, a tank or aircraft on a pedestal, from
+  OSM `historic=memorial` and `monument` where mapped.
+- Mosaics and murals on blank end walls of blocks, and roof lettering on a few
+  buildings (a slogan, the town name), using the mod's sign sheets.
+- A town sign on each entrance road.
+- Typical-design public buildings: kindergartens with a fenced yard and small
+  shelters, schools on an E or H plan with a sports ground, a house of culture
+  with a columned front, a market, a polyclinic.
+- Orthodox churches with onion domes and a bell tower if a dome tile exists,
+  otherwise a plain church with a cross. Cemeteries as fenced plots with a
+  small iron fence round each grave.
+
+### 11. Heating, power and transport
+
+- Above-ground heating pipes in a raised run over roads and along courtyards,
+  a boiler house with a tall chimney, small transformer substations, gas pipes
+  at low height along facades.
+- Trams, trolleybuses and overhead wires where OSM has them, tram tracks in the
+  carriageway, level crossings with barriers, industrial railways in
+  steelworks.
+- Concrete bus shelters, pedestrian underpasses and footbridges, unpaved yard
+  roads.
+- Water towers and power pylons at their mapped places.
+
+### 12. Entrances and block detail
+
+- A bench by every entrance, a notice board, an intercom door, a coded metal
+  door, the mod's mailboxes, bicycle and pram storage.
+- Ground-floor flats with window grilles and a small fenced front garden
+  (palisadnik); satellite dishes and air-conditioner boxes on facades; glazed
+  loggias.
+- A cellar hatch for each block's basement, and garage cellars.
+
+### 13. Signs and language
+
+- Cyrillic street, shop and place names where the OSM data has them, written
+  into the map's name layers (the generator already writes `_places.json`).
+- Street-name plates on corners, house-number plates on buildings, shop signs
+  such as "Produkty" and "Apteka".
+- Check how the game draws Cyrillic before committing. If it cannot, fall back
+  to the Latin transliteration OSM often carries as `name:en`.
+
+### 14. Interiors
+
+The one thing the first spec put out of scope. Soviet flats: a carpet hung on
+the living-room wall, a sideboard wall unit, a small kitchen with a stove, a
+tiled bathroom, a pantry on the balcony, a radio on the shelf (step 8).
+Houses: a Russian stove (the mod has three), a samovar, preserves in jars, a
+cellar. This is a large step on its own and follows `ru` the way the GB
+interiors do.
+
+### 15. Loot and spawns
+
+A Russian loot table: tinned stew, pickles, buckwheat, condensed milk, tea,
+felt boots and fur hats, vodka, cigarettes, army surplus. Garages and cellars
+hold tools and preserves, kiosks hold snacks and cigarettes. Every item name
+must exist in the game or in a mod the map already requires; check before
+listing.
+
+### 16. Vehicles
+
+Lada, UAZ, Gazelle and Moskvich spawns along yard roads and in garage
+cooperatives, only if a vehicle mod is installed. The mod is declared in
+`mod.info` only when used, like the tile mod.
+
+## Suggested order
+
+Steps 1 and 2 first, because they change the whole look. Then 8, which decides
+what 9 to 16 can use. Then 3, 4 and 5 for the private sector, street furniture
+and the mod's tiles; 9 and 10 as the most visible additions; 12 and 13 for
+detail; 14 to 16 last, as the largest and the most dependent on the game and
+other mods. 6 and 7 wait on the owner's go-ahead (downloading data, and
+changing other profiles).
+
 ## Risks and open questions
 
 - Greenery is the biggest lever and also the biggest risk to frame rate:
-  trees are objects in the game. Cap density and check on the large Magnitogorsk
-  map before settling numbers.
-- Courtyard objects depend on tiles that exist in vanilla and the mod; the
-  playground and drying line may have no tile. Section 1 starts with a list of
-  what exists.
-- Interiors (small Soviet flats) stay out of scope, as before.
-- This plan is a guess at what is wrong until step 0 is done. Do step 0 first.
+  trees are objects in the game. Cap density and check on the large
+  Magnitogorsk map before settling numbers.
+- No feature in steps 9 to 16 is promised until its tile or item is found in
+  the survey (step 8) or the vanilla game. Courtyard objects such as a
+  playground or drying line may have no tile at all.
+- Steps 11, 15 and 16 depend on mods the player may not have; they run only
+  when the mod is installed, as the tile track does.
+- More objects per cell slow both the build and the game. Measure each step on
+  the 100-cell Magnitogorsk map.
+- The render-based findings are guesses until compared with the in-game look.
 
 ## What I need from the user
 
-1. Screenshots of the current Magnitogorsk in game, and what bothers you most.
-2. A go-ahead to download Dolgoprudny and Tomsk for measurement.
+1. How far to go: steps 1 to 5, up to 13, or all sixteen.
+2. A go-ahead to download Dolgoprudny and Tomsk for measurement (step 6).
 3. Whether roads (step 7) may change every profile, or Russia only.
