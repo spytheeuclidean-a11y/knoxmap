@@ -345,6 +345,42 @@ def british_house(special: str | None, btag: str, real_m2: float,
             and real_m2 <= GB_HOUSE_MAX_M2 and (levels is None or levels < 3))
 
 
+def row_storeys(pairs, storeys: list[int], measured: list[bool]) -> dict[int, int]:
+    """{house: storeys} for houses whose row says otherwise.
+
+    `pairs` are the (a, b) houses that share a wall. A British terrace is
+    mapped house by house, and each house drew its storeys on its own: one
+    house in eight of a two-storey Anfield row stood a storey taller. A row
+    is built to one height, so every house the mapper did not count takes
+    the row's commonest height - the counted houses' where any were counted,
+    the lower on a tie.
+    """
+    parent: dict[int, int] = {}
+
+    def root(a: int) -> int:
+        parent.setdefault(a, a)
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    for a, b in pairs:
+        parent[root(a)] = root(b)
+    rows: dict[int, list[int]] = {}
+    for house in parent:
+        rows.setdefault(root(house), []).append(house)
+    out: dict[int, int] = {}
+    for houses in rows.values():
+        voters = [h for h in houses if measured[h]] or houses
+        counts: dict[int, int] = {}
+        for h in voters:
+            counts[storeys[h]] = counts.get(storeys[h], 0) + 1
+        height = min(counts, key=lambda s: (-counts[s], s))
+        out.update({h: height for h in houses
+                    if not measured[h] and storeys[h] != height})
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Garages and parking
 # ---------------------------------------------------------------------------

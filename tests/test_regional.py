@@ -263,6 +263,18 @@ class RegionalStoreys(unittest.TestCase):
     def test_british_houses_keep_the_games_house_shape(self):
         self.assertLessEqual(max(self.gb_house(250)), 3)
 
+    def test_a_terrace_mapped_house_by_house_is_one_height(self):
+        from knoxbuild.regional import row_storeys
+        # houses 0-4 one row, 5-6 a semi, 7 detached
+        pairs = {(0, 1), (1, 2), (3, 2), (3, 4), (5, 6)}
+        storeys = [2, 3, 2, 2, 1, 3, 2, 3]
+        self.assertEqual(row_storeys(pairs, storeys, [False] * 8),
+                         {1: 2, 4: 2, 5: 2})   # the semi's tie goes lower
+        # a counted house speaks for its row, and is never changed itself
+        measured = [False, True, False, False, False, False, False, False]
+        self.assertEqual(row_storeys(pairs, storeys, measured),
+                         {0: 3, 2: 3, 3: 3, 4: 3, 5: 2})
+
     def test_cn_houses_run_taller_than_default_ones(self):
         default = [building_levels({}, None, 30, random.Random(i),
                                    self.settings, metres_per_tile=2.0)[0]

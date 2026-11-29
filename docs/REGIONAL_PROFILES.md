@@ -111,6 +111,10 @@ Each item is its own PR, checked on Cambourne in-game, like the fixes of
    60 m2 mostly 2 storeys, the odd 3 (terraces, semis, town houses); 60-120 m2
    mostly 2 with about one bungalow in six; larger 2-3. Default US reads a
    45 m2 footprint as a bungalow three times in four.
+   Houses that share a wall then take their row's commonest storey count
+   (`regional.row_storeys`; a tagged house's count wins, ties go lower).
+   Anfield is mapped house by house and each drew its own: 406 of 3,892
+   houses stood a storey above their two-storey row.
    **Found for step 5:** `building=residential` and `building=terrace` map to
    the `apartment` kind (`build.py` kind table), so British houses tagged that
    way (1,246 `residential` in Cambourne) get the 3-5 storey flats tables.
