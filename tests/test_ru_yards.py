@@ -4,6 +4,7 @@ import unittest
 from unittest import mock
 
 from generator import pz_colors as C
+from generator.rendering import infill
 from generator.rendering.infill import _back_sheds
 from knoxbuild import yards
 from knoxbuild.yards import RU_YARD_DEPTH, yard_plan
@@ -114,16 +115,22 @@ class Unchanged(unittest.TestCase):
                 self.assertEqual(
                     hashlib.sha1(repr(f).encode() + g.tobytes() + v.tobytes()).hexdigest()[:16],
                     STREETS[(region, alley)], (region, alley))
-        for country in ("GB", None):
-            self.assertEqual(
-                _h([p.bounds for p in polys(_back_sheds(
-                    {"road_minor": [road()]}, [], terrace(), PROJ, country=country))]),
-                SHEDS[country], country)
+        # Sheds are shapely floats, which differ between machines, so a pinned
+        # digest is not portable. Instead: wrecking the Russian numbers must not
+        # move a British or default shed.
+        def sheds(country):
+            return [p.bounds for p in polys(_back_sheds(
+                {"road_minor": [road()]}, [], terrace(), PROJ, country=country))]
+        before = {c: sheds(c) for c in ("GB", None)}
+        with mock.patch.multiple(infill, RU_SHED_HOUSE_M2=(0.0, 1e9), RU_SHED_SHARE=100,
+                                 RU_SHED_SIZE_M=((9.0, 9.0), (9.0, 9.0)),
+                                 RU_SHED_SETBACKS=(1, 1, 1)):
+            for country in ("GB", None):
+                self.assertEqual(sheds(country), before[country], country)
 
 
 STREETS = {("gb", False): "15495caa0e53bde2", ("gb", True): "8de00f5bf2b02f39",
            (None, False): "7ea7a562d02446d4", (None, True): "37dfabe558cc59fc"}
-SHEDS = {"GB": "c301def65c1bdf6c", None: "97d170e1550eee4a"}
 
 
 if __name__ == "__main__":
