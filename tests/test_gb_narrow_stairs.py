@@ -73,6 +73,25 @@ class NarrowStairs(unittest.TestCase):
                 self.assertEqual(sum(on_street(e, street, w, h) for e in upstairs.windows), 2)
                 self.assertFalse(set(ground.windows) & set(ground.doors))
 
+    def test_a_switch_or_a_picture_gives_way_to_a_front_window(self):
+        # Facing north, a narrow front has few places for its windows, and
+        # whatever had been hung on one of them took it.
+        from knoxbuild.layout.furnishing import _cells_for, _is_wall_piece, _wall_edge
+        for seed in range(30):
+            profile = replace(BuildingProfile.infer({}, None, 0.5, 24, 2, seed),
+                              narrow_stairs=True)
+            b = build_building(4, 11, levels=2, seed=seed, street="N", profile=profile)
+            ground, upstairs = b.storeys
+            self.assertEqual(sum(e[1] == 0 and e[2] == "N" for e in ground.windows), 1, seed)
+            self.assertEqual(sum(e[1] == 0 and e[2] == "N" for e in upstairs.windows), 2, seed)
+            for storey in b.storeys:
+                hung = {_wall_edge(cx, cy, d) for role, x, y, d in storey.furniture
+                        if _is_wall_piece(role) for cx, cy in _cells_for(role, x, y, d)}
+                self.assertFalse(hung & set(storey.windows), seed)
+                lit = {storey.grid[y][x] for role, x, y, _d in storey.furniture
+                       if role == "switch"}
+                self.assertTrue(lit, seed)
+
     def test_elsewhere_nothing_changes(self):
         for width in (4, 5):
             for b in houses(width, 10, BASE) + houses(width, 10, None):
