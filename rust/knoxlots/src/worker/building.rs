@@ -441,6 +441,13 @@ pub fn level(b: &Building, z: usize) -> Result<Layers, String> {
                 .find(|t| !t.is_empty())
                 .unwrap_or_default()
         };
+        // A wall object over this edge brings its own wall: the window is cut
+        // out of that one, so a banded storey's windows keep its colour.
+        let ext = custom
+            .get(&(p, d))
+            .map(|o| attr(*o, "Tile"))
+            .filter(|id| !b.entry(id).is_empty())
+            .unwrap_or(ext);
         outside(
             if b.tile(ext, &key).is_empty() {
                 b.tile(ext, &plain)

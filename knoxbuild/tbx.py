@@ -279,6 +279,43 @@ def _edge_runs(edges) -> list[tuple[str, int, int, int]]:
     return runs
 
 
+def _outside_faces(grid) -> list[tuple[int, int, str]]:
+    """The wall edges `(x, y, "W"|"N")` of a floor's south and east faces: the
+    ones on an empty square, which is where the exterior wall is drawn and the
+    only ones the street sees."""
+    h, w = len(grid), len(grid[0])
+
+    def room(x, y):
+        return grid[y][x] if 0 <= x < w and 0 <= y < h else 0
+
+    return ([(x, y, "W") for y in range(h) for x in range(w + 1)
+             if room(x - 1, y) and not room(x, y)]
+            + [(x, y, "N") for y in range(h + 1) for x in range(w)
+               if room(x, y - 1) and not room(x, y)])
+
+
+def entrance_dressing(storey, rng) -> tuple[dict, list]:
+    """A canopy and a step for each street door of a block's ground floor.
+
+    Returns ({(x, y): awning tile}, [(role, x, y, orient)]): the awning from the
+    shop-front set goes over the door on the wall square, and a pale slab lies
+    on the square outside it. Only a south or east wall is seen from the street,
+    so only doors there get either; a shop's doors keep their glass.
+    """
+    faces = set(_outside_faces(storey.grid))
+    shop = {(d, fixed, t) for d, fixed, start, length in _storefront_runs(storey, storey.doors)
+            for t in range(start, start + length)} if storey.shop_front else set()
+    awning = rng.choice(C.AWNINGS[2:])
+    awnings, steps = {}, []
+    for x, y, d in storey.doors:
+        along = (d, x if d == "W" else y, y if d == "W" else x)
+        if (x, y, d) in faces and along not in shop and (x, y, d) not in getattr(
+                storey, "garage_door_tiles", ()):
+            awnings[(x, y)] = awning[d]
+            steps.append(("entrance_step", x, y, d))
+    return awnings, steps
+
+
 def _storefront_runs(storey, doors) -> list[tuple[str, int, int, int]]:
     """The ground floor's shop glass as straight runs of wall: (edge dir,
     fixed coordinate, first tile along, length). A run spans from its first
@@ -439,6 +476,8 @@ def render_tbx(plan: Plan | Building, name: str,
     slope_idx, top_idx, peaked = C.ROOF_SLOPE, C.ROOF_TOP, False
     trim_idx = shutters_idx = grime_idx = 0
     roof30 = False
+    # A second exterior wall over some storeys: a Russian block's colour bands.
+    band_idx, band_levels = 0, frozenset()
 
     if style:
         C._complete_window_cutouts(style["exterior"])
@@ -465,6 +504,10 @@ def render_tbx(plan: Plan | Building, name: str,
         trim_idx = _add(entries, style.get("trim"))
         shutters_idx = _add(entries, style.get("shutters"))
         grime_idx = _add(entries, style.get("grime"))
+        if style.get("band"):
+            from .regional import ru_band_levels
+            band_idx = _add(entries, style["band"]["exterior"])
+            band_levels = ru_band_levels(style["band"]["rule"], len(storeys))
         if style.get("roof"):
             kit = style["roof"]
             if kit.get("slopes"):
@@ -560,6 +603,13 @@ def render_tbx(plan: Plan | Building, name: str,
             user_tiles[1] = sign
         if awnings:
             user_tiles.setdefault(0, {}).update(awnings)
+    # A Russian block's street doors: a canopy over each and a step outside.
+    entrance_steps: list = []
+    if style and style.get("entrance"):
+        awnings, entrance_steps = entrance_dressing(
+            storeys[0], random.Random(f"{name}:entrance"))
+        for pos, tile in awnings.items():
+            user_tiles.setdefault(0, {}).setdefault(pos, tile)
     # A depth-three flat roof walls in its storey with the cap entry's
     # CapGap tiles, which BuildingTemplates.txt sets to stucco - every top
     # floor came out stucco whatever the building was made of. Give each
@@ -586,7 +636,7 @@ def render_tbx(plan: Plan | Building, name: str,
         for role, _x, _y, _o in storey.furniture:
             if role not in roles:
                 roles.append(role)
-    for role, _x, _y, _o in rooftop:
+    for role, _x, _y, _o in rooftop + entrance_steps:
         if role not in roles:
             roles.append(role)
 
@@ -853,7 +903,18 @@ def render_tbx(plan: Plan | Building, name: str,
             out.append("  <object" + _attrs([
                 ("type", "door"), ("FrameTile", 0), ("x", door_x), ("y", door_y),
                 ("dir", facing), ("Tile", stall_door)]) + "/>")
-        
+
+        if band_idx and level in band_levels and not (storey.kind or "").startswith("basement_"):
+            skip = set(storey.railing) | set(storey.open_edge) | set(getattr(storey, "shop_front", ()))
+            edges = [e for e in _outside_faces(storey.grid) if e not in skip]
+            for d, fixed, start, length in _edge_runs(edges):
+                x, y = (fixed, start) if d == "W" else (start, fixed)
+                out.append("  <object" + _attrs([
+                    ("type", "wall"), ("length", length), ("InteriorTile", 0),
+                    ("ExteriorTrim", trim_idx if level == 0 else 0), ("InteriorTrim", 0),
+                    ("x", x), ("y", y), ("dir", "N" if d == "W" else "W"),
+                    ("Tile", band_idx)]) + "/>")
+
         # The three doors _widen_vehicle_entry cut into one wide opening are
         # still three door objects - BuildingEd has no object that spans more
         # than one tile - but each takes its own third of the garage door
@@ -925,7 +986,7 @@ def render_tbx(plan: Plan | Building, name: str,
                      ("dir", direction), ("Tile", tile)]
             out.append(f"  <object{_attrs(attrs)}/>")
 
-        for role, x, y, orient in storey.furniture:
+        for role, x, y, orient in (storey.furniture + (entrance_steps if level == 0 else [])):
             attrs = [("type", "furniture"),
                      ("FurnitureTiles", role_idx[role]),
                      ("orient", orient), ("x", x), ("y", y)]

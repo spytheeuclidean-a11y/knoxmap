@@ -75,6 +75,13 @@ class BuildingProfile:
     # flight and a tile of hall beside it, as a British terraced house has
     # (knoxbuild/regional.py).
     narrow_stairs: bool = False
+    # Balconies only on the street side of the building: the loggias of a
+    # Russian block of nine storeys or more (knoxbuild/regional.py).
+    street_balconies: bool = False
+    # Built with the sections layout only because the region asked for it (a
+    # Russian block): a building that layout cannot plan is built as classic
+    # rather than left out.
+    classic_fallback: bool = False
 
     @classmethod
     def infer(cls, tags: dict, kind: str | None, density: float,

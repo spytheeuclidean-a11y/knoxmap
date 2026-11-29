@@ -1216,6 +1216,13 @@ RAILING = {"category": "interior_walls",
                      "WestDoor": "fencing_01_002", "NorthDoor": "fencing_01_001"}}
 
 
+# The step in front of a stair section's door on a Russian block: one pale slab
+# of paving on the square outside the door (tbx.py, `entrance_dressing`).
+ENTRANCE_STEP = "floors_exterior_tilesandstone_01_000"
+FURNITURE["entrance_step"] = {o: {"0,0": ENTRANCE_STEP} for o in "WNES"}
+FURNITURE_LAYERS["entrance_step"] = "FloorFurniture"
+
+
 # Materials for buildings OSM tags as something particular.
 SPECIAL_STYLES = _TABLES["SPECIAL_STYLES"]
 
