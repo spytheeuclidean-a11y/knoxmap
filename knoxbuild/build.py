@@ -410,7 +410,14 @@ def row_units(fp, special: str | None, btag: str, n_uses: int,
         # keep the frontage sane so two shops in a long parade do not become
         # two units of fifty metres.
         frontage = min(max(frontage, long_side / n_uses), frontage * 2)
-    return _cut_big(split_row(fp, max(5, int(round(frontage / metres_per_tile)))),
+    # A British terrace too shallow for a flight front to back has its stairs
+    # across the house, so no house is cut narrower than the flight: Anfield's
+    # 5-deep rows had a 5-wide house left over at one storey.
+    from .layout.core import STAIR_RUN
+    flight = STAIR_RUN + 1                  # the flight and its top landing
+    shallow = gb_house and min(fp.width, fp.height) < flight
+    return _cut_big(split_row(fp, max(5, int(round(frontage / metres_per_tile))),
+                              min_unit=flight if shallow else 1),
                     metres_per_tile, max_side)
 
 

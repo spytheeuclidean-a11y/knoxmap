@@ -182,7 +182,7 @@ MIN_ROOM_SIDE = 5
 
 
 def split_row(fp: "Footprint", unit_tiles: int,
-              min_tiles: int = MIN_TILES) -> list["Footprint"]:
+              min_tiles: int = MIN_TILES, min_unit: int = 1) -> list["Footprint"]:
     """Cut a long footprint into one footprint per unit along its length.
 
     A row of shops or a terrace of houses is usually one polygon in
@@ -195,10 +195,12 @@ def split_row(fp: "Footprint", unit_tiles: int,
 
     The cuts are made on tile boundaries with no gap between units, so the row
     still covers exactly the tiles the real building covers.
+
+    No unit is cut narrower than `min_unit`: fewer, wider units instead.
     """
     along_x = fp.width >= fp.height
     length = fp.width if along_x else fp.height
-    units = max(1, int(round(length / max(1, unit_tiles))))
+    units = max(1, min(int(round(length / max(1, unit_tiles))), length // max(1, min_unit)))
     if units < 2:
         return [fp]
     edges = [round(length * k / units) for k in range(units + 1)]
