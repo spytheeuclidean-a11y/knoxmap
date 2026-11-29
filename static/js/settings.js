@@ -65,7 +65,7 @@ const SETTING_LABELS = {
   hospitals:           ['Hospitals', 'HIFLD names and sizes real US hospitals on the map. OpenStreetMap only uses the map’s own tags.'],
   hospitals_place_missing: ['Place missing hospitals', 'On stamps a hospital where OpenStreetMap has none, if the ground allows.'],
   climate_flavor:      ['Climate flavour', 'Tints the map for its real NOAA climate. US only; needs pyarrow.'],
-  project_russia_tiles: ['Russian tiles', 'Auto uses the Russian-built tile set on Russian maps. On forces it everywhere, Off never uses it.'],
+  project_russia_tiles: ['Russian tiles', 'Auto and On use the Project Russia Tiles walls on maps built with the Russian profile, when the mod is installed. Other regions have no style that uses them yet, so On changes nothing there. Off never uses them.'],
   winter_look:         ['Winter look', 'Auto, on or off: snow-dusted ground and bare deciduous trees where the climate is cold.'],
 };
 
