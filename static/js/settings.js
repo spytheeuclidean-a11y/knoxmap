@@ -51,6 +51,7 @@ const SETTING_LABELS = {
   max_levels:          ['Tallest building', 'Storeys, up to 31 - Build 42’s height limit, less the roof. OSM heights are capped to this. Tall cities take longer to compile.'],
   room_size:           ['Room size', 'Target room area in tiles before it gets split.'],
   room_solver:         ['Planned house rooms', 'On plans each house of up to four storeys as a whole: a hall from the front door, the stairs against a wall, the kitchen at the back, bedrooms and the bathroom upstairs, every room with its own window. Anything else is built as before. Needs OR-Tools (pip install ortools). The first build is slower, a few seconds a house shape; each shape is remembered after that.'],
+  sports_pitches:      ['Sports pitches and playgrounds', 'On builds the mapped tennis courts, soccer pitches, basketball and netball courts, cricket nets and playgrounds with the game’s own lines, nets, goals and swings. Other sports stay open grass. Off leaves them all as bare ground. Needs 1 m per tile.'],
   building_alignment:  ['Building alignment', 'Real preserves the mapped outline. Smart squares near-grid buildings. Rectilinear aligns the dominant wall direction while keeping the footprint shape. Rectangle uses a clean box.'],
   arch_style:         ['Architecture', 'Auto reads the map\u2019s own building names: a town written in Chinese gets flat-roofed masonry blocks, taller self-built houses and walk-up flats, the way it is really built there. Chinese forces that look. Default builds every town like the game\u2019s own Kentucky.'],
   neighbourhood_tiles: ['Neighbourhood', 'How far one set of materials reaches.'],
@@ -122,7 +123,7 @@ const SETTING_GROUPS = {
   },
   land: {
     title: 'Land',
-    main: ['landcover', 'elevation', 'winter_look'],
+    main: ['sports_pitches', 'landcover', 'elevation', 'winter_look'],
     advanced: [
       ['Details', ['max_relief', 'climate_flavor', 'ne_context']],
     ],
