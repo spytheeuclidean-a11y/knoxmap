@@ -67,9 +67,8 @@ def _house(style: str) -> dict:
 
 
 def _front(rng) -> Style:
-    """The front of one balcony column, one of eight looks (weights in the table)."""
-    metal, tall_metal = _fence("black_metal"), _fence("tall_metal")
-    mesh, tall_mesh = _fence("short_chainlink"), _fence("tall_chainlink")
+    """The front of one balcony column, one of five looks (weights in the table)."""
+    metal = _fence("black_metal")
     grey_panel = (LOW % 24, LOW % 25)
 
     def cut(name, variant):
@@ -83,9 +82,6 @@ def _front(rng) -> Style:
     stucco, brick, render = _house("stucco"), _house("brick"), _house("render")
     looks = (
         (3, Style(metal, metal)),                                  # open black rail
-        (2, Style(tall_metal, tall_metal)),                        # tall black bars
-        (2, Style(mesh, mesh)),                                    # low chain-link
-        (2, Style(tall_mesh, tall_mesh)),                          # tall chain-link
         (2, Style(grey_panel, grey_panel, metal, metal)),          # grey panel under a rail
         (2, Style(cut("stucco", 9), solid("stucco"), WHITE, None,
                   (stucco["SouthEast"],))),                        # glazed front, solid sides
