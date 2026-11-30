@@ -463,6 +463,9 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
     road_progress is omitted.
     """
     proj = _proj_override or Projector.build(south, west, north, east, meters_per_tile, rotation)
+    if (country or "").upper() not in ("RU", "BY", "KZ"):
+        from .osm import is_ru_street_only
+        features = [f for f in features if not is_ru_street_only(f.tags, f.kind)]
     if country == "GB" and _proj_override is None:
         # Once for the whole map, before it is cut into chunks: added as
         # ordinary service=alley ways, everything below draws them as mapped.
