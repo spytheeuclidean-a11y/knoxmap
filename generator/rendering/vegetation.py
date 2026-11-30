@@ -856,6 +856,9 @@ def _plant_big_trees(veg: Image.Image, landscape: Image.Image,
     parks = _polygon_mask(veg.size, park_feats, proj)
     gardens = _polygon_mask(veg.size, building_feats, proj)
     if gardens is not None:
+        # a big tree's square is stamped whole, so it must not take in a building: it
+        # cut the building's walls out where the two overlapped
+        blocked |= _box_any(gardens, 1)
         gardens = _box_any(gardens, GARDEN_REACH_TILES)
     # Each kind of ground gets its own mix, and the ground already spoken for
     # is left out of the next: a wood inside a park is park.
