@@ -169,7 +169,6 @@
     "knoxbuild/room_solver.py",
     "knoxbuild/ru_signs.py",
     "knoxbuild/ru_street.py",
-    "knoxbuild/ru_street.py",
     "knoxbuild/rules.py",
     "knoxbuild/serverconf.py",
     "knoxbuild/settings.py",
