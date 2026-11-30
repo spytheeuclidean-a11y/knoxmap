@@ -44,6 +44,14 @@ TRANSFORMER = 104                              # RUS_Street_LEP_01: ground trans
 # Dbarrier: post with its boom. Arm lies across the road, so a road running along
 # x has its posts north and south of it.
 BOOM = {"north": 71, "south": 56, "west": 64, "east": 63}
+CHECK_INSET = 26             # tiles in from the map edge: where a road is stopped
+CHECK_MIN_WIDTH, CHECK_MAX_WIDTH = 5, 24
+CHECK_MAX, CHECK_APART = 8, 40
+CHECK_GAP = 3                # the open lane, a boom across it
+RED_WHITE_BLOCKS = (48, 49, 50, 51)      # RUS_Street_01: striped concrete blocks
+TYRES = (28, 29, 30)
+RUBBLE = (72, 73, 76, 77)
+QUARANTINE = {"x": (64, 65), "y": (72, 73)}   # RUS_SignCity: КАРАНТИН ПРОЕЗД ЗАПРЕЩЕН, two tiles
 CHIMNEY_STOREYS = 4
 CHIMNEYS = (0, 1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25, 28, 29)   # RUS_Street_03
 
@@ -96,6 +104,17 @@ class _Grid:
         for colour in ASPHALT:
             self.road |= same_colour(ground, colour)
         self.tiles: list = []
+        self.occupied = occupied[:self.h, :self.w].copy()
+        self.used = np.zeros((self.h, self.w), dtype=bool)
+
+    def put_on_road(self, x: int, y: int, tile: str | None, layer: str = LAYER) -> bool:
+        """Like put, but the carriageway is allowed: a checkpoint stands on one."""
+        if (tile is None or not (0 <= x < self.w and 0 <= y < self.h)
+                or self.occupied[y, x] or self.used[y, x]):
+            return False
+        self.used[y, x] = self.blocked[y, x] = True
+        self.tiles.append((x, y, 0, layer, tile))
+        return True
 
     def free(self, x: int, y: int) -> bool:
         return 0 <= x < self.w and 0 <= y < self.h and not self.blocked[y, x]
@@ -275,14 +294,95 @@ def _kiosk(g: _Grid, x: int, y: int) -> bool:
     return False
 
 
+def _entrances(g: _Grid) -> list:
+    """Roads that run off the map, as (side, line, first, last): where each
+    crosses a line CHECK_INSET tiles in from the edge. Widest first, no two
+    close together."""
+    found = []
+    for side in "WENS":
+        line = (CHECK_INSET if side in "WN" else (g.w if side in "WE" else g.h) - 1 - CHECK_INSET)
+        across = g.h if side in "WE" else g.w
+        if not 0 <= line < (g.w if side in "WE" else g.h):
+            continue
+        t = 0
+        while t < across:
+            if not (g.road[t, line] if side in "WE" else g.road[line, t]):
+                t += 1
+                continue
+            start = t
+            while t < across and (g.road[t, line] if side in "WE" else g.road[line, t]):
+                t += 1
+            if CHECK_MIN_WIDTH <= t - start <= CHECK_MAX_WIDTH:
+                found.append((t - start, side, line, start, t - 1))
+    found.sort(reverse=True)
+    chosen: list = []
+    for width, side, line, a, b in found:
+        mid = (a + b) // 2
+        if any(s == side and abs(m - mid) < CHECK_APART for s, m in [(c[0], (c[2] + c[3]) // 2) for c in chosen]):
+            continue
+        chosen.append((side, line, a, b))
+        if len(chosen) == CHECK_MAX:
+            break
+    return chosen
+
+
+def _checkpoint(g: _Grid, side: str, line: int, a: int, b: int, rng: random.Random) -> bool:
+    """A quarantine checkpoint across one road: a line of striped concrete
+    blocks the whole width but for a lane with a boom across it, tyres and
+    rubble in front of it, and a КАРАНТИН board on the verge."""
+    horizontal = side in "WE"                 # the road runs along x, the line along y
+    inward = 1 if side in "WN" else -1
+
+    def at(t: int, k: int = 0):               # t across the road, k steps in from the line
+        return (line + k * inward, t) if horizontal else (t, line + k * inward)
+
+    mid = (a + b) // 2
+    gap = range(mid - CHECK_GAP // 2, mid + CHECK_GAP // 2 + 1)
+    blocks = [_sheet("rus_street_clutter", i) for i in RED_WHITE_BLOCKS]
+    tyres = [_sheet("rus_street_clutter", i) for i in TYRES]
+    rubble = [_sheet("rus_street_clutter", i) for i in RUBBLE]
+    posts = ("north", "south") if horizontal else ("west", "east")
+    if None in blocks or None in tyres or None in rubble:
+        return False
+    placed = 0
+    for t in range(a, b + 1):
+        if t == gap.start - 1:
+            tile = _sheet("rus_crossing_barrier", BOOM[posts[0]])
+        elif t == gap.stop:
+            tile = _sheet("rus_crossing_barrier", BOOM[posts[1]])
+        elif t in gap:
+            continue
+        else:
+            tile = rng.choice(blocks)
+        placed += g.put_on_road(*at(t), tile)
+    # In front of the line, on the side the traffic comes from.
+    for t in (a, b, gap.start - 2, gap.stop + 1):
+        if a <= t <= b and rng.random() < 0.7:
+            g.put_on_road(*at(t, -1), rng.choice(tyres))
+    for t in rng.sample(range(a, b + 1), min(3, b - a + 1)):
+        g.put_on_road(*at(t, -2), rng.choice(rubble))
+    # The board stands on the verge beside the road, a few tiles before the line.
+    first, second = (_sheet("rus_sign_direction", i) for i in QUARANTINE["x" if horizontal else "y"])
+    for t in (a - 1, b + 1):
+        x, y = at(t, -4)
+        spot = g.spot(x, y, 2)
+        if spot and first and second:
+            nx, ny = (spot[0], spot[1] + 1) if horizontal else (spot[0] + 1, spot[1])
+            if g.free(*spot) and g.free(nx, ny):
+                g.put(*spot, first)
+                g.put(nx, ny, second)
+                break
+    return placed > 0
+
+
 def place_ru_street(out_dir: str, map_name: str, bdir: str, occupied: np.ndarray,
                     feats: list, metres_per_tile: float, mod: bool,
                     seed: int = 0x5AFE) -> tuple[list, dict]:
     """Lay the street furniture down. Returns (placements, counts)."""
     counts = {"bus_stops": 0, "lights": 0, "crossings": 0, "poles": 0,
-              "transformers": 0, "chimneys": 0, "kiosks": 0}
+              "transformers": 0, "chimneys": 0, "kiosks": 0, "checkpoints": 0}
     bmp = os.path.join(out_dir, f"{map_name}.bmp")
-    if not feats or not os.path.exists(bmp):
+    if not os.path.exists(bmp) or (not feats and not mod):
         return [], counts
     g = _Grid(read_rgb(bmp), occupied)
     rng = random.Random(seed)
@@ -308,6 +408,9 @@ def place_ru_street(out_dir: str, map_name: str, bdir: str, occupied: np.ndarray
             counts["chimneys"] += _chimney(g, x, y, rng)
         elif tags.get("shop") == "kiosk":
             counts["kiosks"] += _kiosk(g, x, y)
+    if mod:
+        for entrance in _entrances(g):
+            counts["checkpoints"] += _checkpoint(g, *entrance, rng)
     if not g.tiles:
         return [], counts
     for x, y, *_ in g.tiles:
