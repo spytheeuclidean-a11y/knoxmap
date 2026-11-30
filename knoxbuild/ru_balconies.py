@@ -22,7 +22,6 @@ from .props import _write_lots
 
 MIN_LEVELS = 3
 LOGGIA_FROM = 9           # nine storeys and up have the layout's own loggias instead
-COLUMN_SHARE = 0.4        # of the windows on a wall, per balcony column
 COLUMN_APART = 4          # tiles between the centres of two columns
 DECK_WIDE = 3
 RAIL_W, RAIL_N = "fencing_01_002", "fencing_01_001"
@@ -215,6 +214,7 @@ def place_ru_balconies(bdir: str, map_name: str, rows: list[dict], width: int, h
         doors_made: list = []
         rng = random.Random(seed ^ (tx * 2246822519) ^ (ty * 3266489917))
         # one look, door and floor for the whole building, as a block's balconies are alike
+        parity = rng.randrange(2)       # which of the two rows of alternate windows
         look = _front(rng)
         door_set = rng.randrange(len(DOORS))
         floor_tile = catalog.EXTRA_FLOORS[rng.choice(FLOORS)]
@@ -225,11 +225,11 @@ def place_ru_balconies(bdir: str, map_name: str, rows: list[dict], width: int, h
                            and (not inside(x, y) and inside(x, y - 1) if face == "S"
                                 else not inside(x, y) and inside(x - 1, y)))
             last = None
-            for x, y in spots:
+            for n, (x, y) in enumerate(spots):
                 along = x if face == "S" else y
                 if last is not None and along - last < COLUMN_APART:
                     continue
-                if rng.random() >= COLUMN_SHARE:
+                if n % 2 != parity:         # a balcony every second window, as a Soviet block has
                     continue
                 deck = [(x + step[0] * k, y + step[1] * k) for k in range(-1, DECK_WIDE - 1)]
                 # plain, straight wall: every deck tile on the outside of an inside tile,

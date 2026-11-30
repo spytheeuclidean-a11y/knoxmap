@@ -398,12 +398,12 @@ def _roofed(pool: list[dict], kits: list[dict], by_name: dict | None = None) -> 
 # The mod's wall pieces at a window have a hole painted in that is smaller than the game's
 # window sprite, so the window spills over it. Those squares take the window-cut piece of the
 # nearest-coloured game wall instead, whose hole is cut for the window.
-RU_WINDOW_WALL = {_P8 + "000": "siding_yellow", _P8 + "032": "siding_green",
-                  _P8 + "048": "siding_blue", _P8 + "064": "stucco", _P8 + "080": "siding_pink",
-                  "RUS_Walls_house_04_000": "siding_grey", _PJ + "2_000": "siding_grey",
+RU_WINDOW_WALL = {_P8 + "000": "clapboard", _P8 + "032": "siding_green",
+                  _P8 + "048": "siding_blue", _P8 + "064": "clapboard", _P8 + "080": "siding_pink",
+                  "RUS_Walls_house_04_000": "siding_yellow", _PJ + "2_000": "siding_grey",
                   _PJ + "1_004": "siding_grey", _PJ + "2_004": "siding_grey",
                   _PJ + "1_064": "painted",
-                  "more_walls_ddd_01_024": "brick", _P9 + "016": "siding_grey",
+                  "more_walls_ddd_01_024": "brick", _P9 + "016": "clapboard",
                   _P9 + "056": "siding_green"}
 
 
