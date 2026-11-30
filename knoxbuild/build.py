@@ -2535,6 +2535,13 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             metres_per_tile, _project_russia_ready(), seed=seed + 11)
         print("russian street        : " + ", ".join(
             f"{n} {k.replace('_', ' ')}" for k, n in ru_counts.items() if n))
+        from . import ru_signs
+        sign_placements, sign_counts = ru_signs.place_ru_signs(
+            out_dir, map_name, bdir, occupied,
+            ru_signs.load_shops(out_dir, info, map_name, proj), _project_russia_ready())
+        ru_street_placements += sign_placements
+        print("russian signs         : " + ", ".join(
+            f"{n} {k.replace('_', ' ')}" for k, n in sign_counts.items() if n))
 
     if used_presets:
         tally = ", ".join(f"{name} x{n}" for name, n in used_presets.most_common(6))
