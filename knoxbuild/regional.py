@@ -353,8 +353,30 @@ def ru_house_styles(kind: str | None, levels: int | None = None) -> list[dict]:
                 if inside:
                     style["interior"] = inside[i % len(inside)]["entry"]
                 pool.append(_banded(style, series, by_name) if series else style)
+        if mods and block:      # a share of these get a Soviet mosaic (tbx.mosaic_dressing)
+            pool = [{**s, "mosaic": True} for s in pool]
         _RU_STYLES[(kind, mods, series)] = pool
     return _RU_STYLES[(kind, mods, series)]
+
+
+# Project Russia's church: cream walls, arched windows (RUS_Church_01, 0-3 walls,
+# 16/19 windows, 10/11 door walls). The pieces are checked against the catalog's
+# present sprites, so a catalog without them leaves the church as the game draws it.
+_RU_CHURCH = {"West": 0, "North": 1, "NorthWest": 2, "SouthEast": 3, "WestWindow": 16,
+              "NorthWindow": 19, "WestDoor": 10, "NorthDoor": 11}
+
+
+def ru_church_style(base: dict) -> dict | None:
+    """The game's church style with Project Russia's cream arched walls, or None."""
+    from . import catalog as C
+    have = set((getattr(C, "RUS_OBJECTS", {}) or {}).get("rus_church", ()))
+    tiles = {k: f"RUS_Church_01_{n:03d}" for k, n in _RU_CHURCH.items()}
+    if not set(tiles.values()) <= have:
+        return None
+    for k in range(1, 20):
+        tiles[f"WestWindow{k}"] = tiles["WestWindow"]
+        tiles[f"NorthWindow{k}"] = tiles["NorthWindow"]
+    return {**base, "name": "ru_church", "exterior": {"category": "exterior_walls", "tiles": tiles}}
 
 
 # ---------------------------------------------------------------------------
@@ -544,3 +566,12 @@ def area_level_pool(kind: str | None, area_m2: float,
         if limit is None or area_m2 <= limit:
             return pool
     return None
+
+
+def ru_church_dome() -> str | None:
+    """The gilt onion dome with a cross (RUS_Church_01_040) when the mod is in use."""
+    from . import catalog as C
+    from .layout import _project_russia_ready
+    name = "RUS_Church_01_040"
+    have = (getattr(C, "RUS_OBJECTS", {}) or {}).get("rus_church", ())
+    return name if _project_russia_ready() and name in have else None

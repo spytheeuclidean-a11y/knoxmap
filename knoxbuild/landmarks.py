@@ -130,13 +130,17 @@ def _sign_run(box_: tuple[int, int, int, int], length: int, free, ground,
 
 def place_landmarks(out_dir: str, map_name: str, bdir: str, occupied: np.ndarray,
                     rows: list, businesses: list, metres_per_tile: float = 2.0,
-                    seed: int = 0x1A4D) -> tuple[list, dict]:
+                    seed: int = 0x1A4D, dome: str | None = None) -> tuple[list, dict]:
     """A steeple on every church and a sign at every motel and drive-in.
 
     `businesses` is [(x0, y0, x1, y1, "motel" | "drive-in")], the footprint of
     each place in map tiles (a point feature is a one-tile box): the places
     that put a board up, found by knoxbuild/build.py in what the map itself
     says.
+
+    `dome` is a Russian church's gilt onion dome (Project Russia Tiles), put on
+    top of the tower in place of the finial. It is a single tile on a concrete
+    shaft: the dome pieces of RUS_Church_01 have no definitions to assemble from.
 
     Returns (placements, counts). Squares already taken by a building, a road
     or water are left alone, and the trees under what is put down are cleared,
@@ -182,7 +186,10 @@ def place_landmarks(out_dir: str, map_name: str, bdir: str, occupied: np.ndarray
                                        int(row.get("levels", 1)) + 2))
         for z in range(storeys):
             put(sx, sy, z, LAYER, BLOCK)
-        put(sx, sy, storeys, LAYER, PLINTH)     # the finial, a point on the needle
+        if dome:
+            put(sx, sy, storeys, POST_LAYER, dome)
+        else:
+            put(sx, sy, storeys, LAYER, PLINTH)     # the finial, a point on the needle
         counts["steeples"] += 1
 
     placed_boards: list[tuple[str, int, int]] = []
