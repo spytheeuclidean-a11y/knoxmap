@@ -24,17 +24,19 @@ class ModWalls(unittest.TestCase):
             self.assertEqual(len(names), len(set(names)), key)
 
     def test_mod_share_is_a_majority_but_not_nearly_all(self):
-        mod = {w["name"] for g in C.RUS_EXTERIOR_WALLS.values() for w in g}
+        mod = {w["entry"]["tiles"]["West"] for g in C.RUS_EXTERIOR_WALLS.values() for w in g}
         for kind, levels in CASES:
             pool = _pool(kind, levels, True)
-            share = sum(s["name"][3:] in mod for s in pool) / len(pool)
+            share = sum(s["exterior"]["tiles"]["West"] in mod for s in pool) / len(pool)
             self.assertTrue(0.5 <= share <= 0.75, (kind, levels, share))
 
     def test_dark_and_half_open_sets_stay_out(self):
         out = {"RUS_Walls_house_08_096", "RUS_Walls_house_09_040",
                "podjezd_walls_outside_1_020", "podjezd_walls_outside_2_020"}
+        bad = {w["entry"]["tiles"]["West"] for g in C.RUS_EXTERIOR_WALLS.values() for w in g
+               if w["name"] in out}
         for kind, levels in CASES:
-            self.assertFalse(out & {s["name"][3:] for s in _pool(kind, levels, True)})
+            self.assertFalse(bad & {s["exterior"]["tiles"]["West"] for s in _pool(kind, levels, True)})
 
     def test_off_pool_has_no_mod_walls(self):
         mod = {w["entry"]["tiles"]["West"] for g in C.RUS_EXTERIOR_WALLS.values() for w in g}
