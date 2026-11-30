@@ -18,7 +18,34 @@ from . import catalog as C
 CELL = 300
 
 
-def build_structures(out_dir: str, map_name: str, bdir: str) -> tuple[list, dict]:
+def ru_monument_rows(rows: list) -> list:
+    """Project Russia's monuments in place of the generic ones.
+
+    generator/structures.py draws a mapped statue as a cemetery angel and a mapped
+    memorial stone as a ramp block. On a Russian map with the mod these become a
+    bust on a plinth or a round mosaic panel on a post (statues_loz 0, 2), and a
+    stele (statues_loz 1). There is no Lenin statue, eternal flame or star
+    obelisk in the mod, so those are the nearest. Obelisks and columns stay blocks.
+    """
+    from generator.structures import STATUES, ramp_tile
+
+    have = set(C.RUS_OBJECTS.get("rus_monument", ()))
+    bust, stele, panel = ("statues_loz_%03d" % n for n in (0, 1, 2))
+    if not {bust, stele, panel} <= have:
+        return rows
+    stone = ramp_tile("N", 10)
+    out = []
+    for x, y, z, layer, tile in rows:
+        if layer == "Furniture" and tile in STATUES:
+            tile = panel if (x * 3 + y) % 4 == 0 else bust
+        elif layer == "Floor" and z == 0 and tile == stone:
+            layer, tile = "Furniture", stele
+        out.append([x, y, z, layer, tile])
+    return out
+
+
+def build_structures(out_dir: str, map_name: str, bdir: str,
+                     ru_monuments: bool = False) -> tuple[list, dict]:
     from .world import Placement
 
     path = os.path.join(out_dir, f"{map_name}_structures.json")
@@ -26,6 +53,8 @@ def build_structures(out_dir: str, map_name: str, bdir: str) -> tuple[list, dict
     if not data:
         return [], {"bridges": 0, "monuments": 0, "tiles": 0}
     rows = data.get("tiles") or []
+    if ru_monuments:
+        rows = ru_monument_rows(rows)
     try:
         with open(os.path.join(out_dir, f"{map_name}_info.json"), encoding="utf-8") as f:
             info = json.load(f)

@@ -166,6 +166,26 @@ Russian small-town life and is plain grass today.
   otherwise a plain church with a cross. Cemeteries as fenced plots with a
   small iron fence round each grave.
 
+**Built (step 10, Russian maps with Project Russia Tiles only; without the mod
+every one of these keeps the old output):**
+- Churches: cream walls with arched windows (`RUS_Church_01` 0-3, 10, 11, 16, 19),
+  and a gilt onion dome with a cross (`RUS_Church_01_040`) on top of the
+  steeple's concrete shaft. A domed roof is *not* done: the dark dome pieces
+  (`RUS_Church_01` 48 to 63) have no definitions and composited as slabs, not a dome.
+- Cemeteries: `graveyard_loz` plots (stone or wooden cross, bed included) in the
+  existing rows, each ringed by the vanilla black iron railing through
+  `knoxbuild/fences.py` (dropped where a mapped fence crosses).
+- Monuments: mapped statues and memorial stones become a bust or a mosaic panel
+  on a post, and a stele (`statues_loz` 0 to 2). Nearest, not exact: no Lenin
+  statue, eternal flame, star obelisk or tank exists. Obelisks stay blocks.
+- Mosaics: one in four blocks of three storeys or more gets a six-tile mural
+  (`RUS_Walls_mosaic_01`: two per edge, the west one reads in reverse) on a south
+  or east face that has six squares in a row without window or door.
+- Not done: direction signs (step 13's), and the typical-design civic buildings.
+  A school or house of culture would need new footprints; buildings here follow
+  the mapped outline, and the existing wall and roof groups give no E/H plan,
+  sports ground or columned front.
+
 ### 11. Heating, power and transport
 
 - Above-ground heating pipes in a raised run over roads and along courtyards,
