@@ -637,6 +637,9 @@ def render_tbx(plan: Plan | Building, name: str,
             user_tiles[1] = sign
         if awnings:
             user_tiles.setdefault(0, {}).update(awnings)
+    if (style or {}).get("superstore"):      # no other shop's name on a grocery store
+        from .grocery_stores import sign_over
+        user_tiles[1] = sign_over(storeys[0]) if style["superstore"] != "unsigned" else {}
     # A Russian block's street doors: a canopy over each and a step outside.
     entrance_steps: list = []
     if style and style.get("entrance"):
@@ -809,6 +812,10 @@ def render_tbx(plan: Plan | Building, name: str,
     rail_ext_idx = _add(entries, C.RAILING_EXT) if rails else 0
     balcony_floor = (_add(entries, C.floor_entry("concrete"))
                      if any(r.is_balcony for r in building.rooms) else 0)
+    pier_wall = 0
+    if any(getattr(st, "piers", None) for st in storeys):
+        from .grocery_stores import PANEL
+        pier_wall = _add(entries, PANEL)
     stalls = any(st.stalls for st in storeys)
     stall_wall = _add(entries, {"category": "interior_walls", "tiles": {
         "West": "fixtures_bathroom_01_040", "North": "fixtures_bathroom_01_044",
@@ -918,6 +925,11 @@ def render_tbx(plan: Plan | Building, name: str,
     for level, storey in enumerate(storeys):
         out.append(" <floor>")
         out.extend(above_roofs.pop(level, []))
+        for x, y, d in sorted(getattr(storey, "piers", ())):
+            out.append("  <object" + _attrs([
+                ("type", "wall"), ("length", 1), ("InteriorTile", pier_wall),
+                ("ExteriorTrim", 0), ("InteriorTrim", 0), ("x", x), ("y", y),
+                ("dir", "N" if d == "W" else "W"), ("Tile", 0)]) + "/>")
         for sx, sy, facing in storey.stalls:
             if facing == "N":
                 walls = [(sx, sy + 1, "W")]

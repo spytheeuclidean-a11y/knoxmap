@@ -51,6 +51,7 @@ const SETTING_LABELS = {
   max_levels:          ['Tallest building', 'Storeys, up to 31 - Build 42’s height limit, less the roof. OSM heights are capped to this. Tall cities take longer to compile.'],
   room_size:           ['Room size', 'Target room area in tiles before it gets split.'],
   room_solver:         ['Planned house rooms', 'On plans each house of up to four storeys as a whole: a hall from the front door, the stairs against a wall, the kitchen at the back, bedrooms and the bathroom upstairs, every room with its own window. Anything else is built as before. Needs OR-Tools (pip install ortools). The first build is slower, a few seconds a house shape; each shape is remembered after that.'],
+  grocery_stores:      ['Grocery stores and supercenters', 'On lays out big grocery stores, supercenters and wholesale clubs like the game’s own Gigamarts: carts and checkouts, grocery aisles, frozen food, counters and a stock room, and in the biggest the other departments too. Smaller stores and other shops are built as before. Off builds them all like any other shop.'],
   building_alignment:  ['Building alignment', 'Real preserves the mapped outline. Smart squares near-grid buildings. Rectilinear aligns the dominant wall direction while keeping the footprint shape. Rectangle uses a clean box.'],
   arch_style:         ['Architecture', 'Auto reads the map\u2019s own building names: a town written in Chinese gets flat-roofed masonry blocks, taller self-built houses and walk-up flats, the way it is really built there. Chinese forces that look. Default builds every town like the game\u2019s own Kentucky.'],
   neighbourhood_tiles: ['Neighbourhood', 'How far one set of materials reaches.'],
@@ -108,7 +109,7 @@ const SETTING_GROUPS = {
   },
   buildings: {
     title: 'Buildings',
-    main: ['max_buildings', 'fill_gaps', 'height_mix', 'max_levels', 'arch_style',
+    main: ['max_buildings', 'fill_gaps', 'height_mix', 'max_levels', 'arch_style', 'grocery_stores',
            'project_russia_tiles', 'vanilla_tiles'],
     advanced: [
       ['Which footprints', ['min_size', 'max_size', 'fill_frontage', 'building_alignment',

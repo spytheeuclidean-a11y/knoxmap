@@ -128,6 +128,7 @@
     "knoxbuild/fences.py",
     "knoxbuild/footprint.py",
     "knoxbuild/furnish_rules.py",
+    "knoxbuild/grocery_stores.py",
     "knoxbuild/guns.py",
     "knoxbuild/hospitals.py",
     "knoxbuild/interiors.py",

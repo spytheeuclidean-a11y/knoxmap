@@ -168,6 +168,9 @@ class Settings:
     # bedrooms upstairs, each room its own windows. Slower on a first build
     # (layouts are cached by footprint); without OR-Tools it does nothing.
     room_solver: int = 0
+    # 1 lays big grocery stores and supercenters out from the game's own Gigamarts
+    # (knoxbuild/grocery_stores.py); 0 builds them like any other shop.
+    grocery_stores: int = 1
     # How far a neighbourhood reaches before the materials change, and how
     # often one building breaks from its block anyway.
     neighbourhood_tiles: int = 110
@@ -361,6 +364,7 @@ LIMITS = {
     "vanilla_tiles": (0, 1),
     "room_size": (16, 400),
     "room_solver": (0, 1),
+    "grocery_stores": (0, 1),
     "building_alignment": (0, 3),
     "square_buildings": (0, 45),
     "neighbourhood_tiles": (20, 2000),
