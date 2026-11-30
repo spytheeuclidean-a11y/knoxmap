@@ -65,7 +65,7 @@ GRATINGS = (("RUS_windows_house_gratings_01_000", "RUS_windows_house_gratings_01
             ("RUS_windows_house_gratings_01_016", "RUS_windows_house_gratings_01_017"),
             ("RUS_windows_house_gratings_01_020", "RUS_windows_house_gratings_01_021"))
 GRATING_SHARE = 0.75     # of the ground-floor blocks that have grilles, per window
-GRATING_BLOCKS = 0.6     # of the blocks
+GRATING_BLOCKS = 0.0     # of the blocks; none: the pale grates read as webbing on dark brick
 
 ENTRANCE_BIN_SHARE = 0.5
 PLAYGROUND_SHARE = 0.7
@@ -75,8 +75,8 @@ RACK_SHARE = 0.4
 GARDEN_DEPTH = 2
 GARDEN_MIN = 4
 GARDEN_MAX = 7
-GARDEN_SHARE = 0.6
-DOOR_ROOM = 5                    # lateral tiles either side of a door left clear of a garden
+GARDEN_SHARE = 0.9
+DOOR_ROOM = 3                    # lateral tiles either side of a door left clear of a garden
 
 
 def _mailbox(face: str) -> str | None:
@@ -231,6 +231,18 @@ def place_ru_courtyards(out_dir: str, map_name: str, bdir: str, rows: list[dict]
                 if ok(*p, paving=True):
                     put(*p, VANILLA_BENCH[face])
                     counts["benches"] += 1
+            # and one on the other side of the door, as at a real entrance
+            if use_mod:
+                spots = [at(-s * 4), at(-s * 5)]
+                if all(ok(*p, paving=True) for p in spots):
+                    for p, tile in zip(sorted(spots), MOD_BENCH[face]):
+                        put(*p, tile)
+                    counts["benches"] += 1
+            else:
+                p = at(-s * 4)
+                if ok(*p, paving=True):
+                    put(*p, VANILLA_BENCH[face])
+                    counts["benches"] += 1
             if use_mod:
                 box = _mailbox(face)
                 p = at(-s * 2)
@@ -238,7 +250,7 @@ def place_ru_courtyards(out_dir: str, map_name: str, bdir: str, rows: list[dict]
                     put(*p, box)
                     counts["mailboxes"] += 1
             if rng.random() < ENTRANCE_BIN_SHARE:
-                p = at(-s * 4)
+                p = at(s * 5)
                 if ok(*p):
                     put(*p, rng.choice(BINS))
                     counts["bins"] += 1

@@ -627,7 +627,7 @@ def render_tbx(plan: Plan | Building, name: str,
     # shop furniture has an awning to hang over the glass and a signboard to
     # hang a storey up; both are painted tiles, so they cost the file nothing
     # but their names.
-    if storeys[0].shop_front and not erika_front:
+    if storeys[0].shop_front and not erika_front and not (style or {}).get("plain_front"):
         sign, awnings = shopfront_dressing(storeys[0],
                                            random.Random(f"{name}:shopfront"))
         # A signboard hangs one storey up, over the glass. A single-storey shop
@@ -642,8 +642,8 @@ def render_tbx(plan: Plan | Building, name: str,
     if style and style.get("entrance"):
         awnings, entrance_steps = entrance_dressing(
             storeys[0], random.Random(f"{name}:entrance"))
-        for pos, tile in awnings.items():
-            user_tiles.setdefault(0, {}).setdefault(pos, tile)
+        # no painted awning: a Soviet entrance has a flat concrete canopy, laid outside the
+        # building by ru_balconies.place_ru_balconies
     if style and style.get("mosaic"):
         for level, tiles in mosaic_dressing(storeys, random.Random(f"{name}:mosaic")).items():
             for pos, tile in tiles.items():

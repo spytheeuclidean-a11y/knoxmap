@@ -18,6 +18,7 @@ along x for a south face and from larger to smaller y for an east face.
 from __future__ import annotations
 
 import os
+import re
 from collections import deque
 
 import numpy as np
@@ -127,7 +128,43 @@ def _blob(occ: np.ndarray, x: int, y: int, limit: int = 40) -> set:
     return seen
 
 
-def _fascia(g: _Grid, occ: np.ndarray, word: str, x: int, y: int) -> bool:
+def _wall_info(bdir: str, rows: list[dict]) -> dict:
+    """Where a sign may hang, from the buildings' own ground floors: the outside
+    tiles of each real south ("S") and east ("E") wall, and the tiles whose wall
+    edge, or a neighbour along it, holds a door or a window ("NO_N", "NO_W")."""
+    info = {"S": set(), "E": set(), "NO_N": set(), "NO_W": set()}
+    for row in rows:
+        try:
+            with open(os.path.join(bdir, row["file"]), encoding="utf-8") as f:
+                parts = f.read().split("<floor>", 2)
+        except OSError:
+            continue
+        grid_text = re.search(r"<rooms>(.*?)</rooms>", parts[1], re.S) if len(parts) > 1 else None
+        if not grid_text:
+            continue
+        grid = [[int(v) for v in r.strip().strip(",").split(",")]
+                for r in grid_text.group(1).strip().splitlines() if r.strip()]
+        h, w = len(grid), len(grid[0])
+        tx, ty = int(row["tile_x"]), int(row["tile_y"])
+
+        def inside(x, y):
+            return 0 <= x < w and 0 <= y < h and grid[y][x] != 0
+        for y in range(h):
+            for x in range(w):
+                if inside(x, y) and not inside(x, y + 1):
+                    info["S"].add((tx + x, ty + y + 1))
+                if inside(x, y) and not inside(x + 1, y):
+                    info["E"].add((tx + x + 1, ty + y))
+        for m in re.finditer(r'type="(?:door|window)"[^>]*? x="(\d+)" y="(\d+)" dir="([NW])"', parts[1]):
+            x, y = tx + int(m.group(1)), ty + int(m.group(2))
+            if m.group(3) == "N":
+                info["NO_N"].update({(x - 1, y), (x, y), (x + 1, y)})
+            else:
+                info["NO_W"].update({(x, y - 1), (x, y), (x, y + 1)})
+    return info
+
+
+def _fascia(g: _Grid, occ: np.ndarray, word: str, x: int, y: int, walls: dict | None = None) -> bool:
     start = next(((x + dx, y + dy) for r in range(SHOP_REACH + 1)
                   for dy in range(-r, r + 1) for dx in range(-r, r + 1)
                   if max(abs(dx), abs(dy)) == r and 0 <= y + dy < occ.shape[0]
@@ -158,6 +195,10 @@ def _fascia(g: _Grid, occ: np.ndarray, word: str, x: int, y: int) -> bool:
                 out = [(a + 1, b) for a, b in run]
                 ok = all((a, b) in blob and (a + 1, b) not in blob for a, b in run)
                 placed = list(zip(reversed(out), names))      # left = larger y
+            if ok and walls is not None:
+                clear = walls["S"] if face == "S" else walls["E"]
+                shut = walls["NO_N"] if face == "S" else walls["NO_W"]
+                ok = all(t in clear and t not in shut for t in out)
             if ok and all(g.free(a, b) for a, b in out):
                 near = abs(bx - x) + abs(by - y)
                 cands.append((near, face, placed))
@@ -234,8 +275,9 @@ def _entrances(g: _Grid) -> int:
 
 
 def place_ru_signs(out_dir: str, map_name: str, bdir: str, occupied: np.ndarray,
-                   shops: list, mod: bool) -> tuple[list, dict]:
-    """Returns (placements, counts). Nothing without the mod."""
+                   shops: list, mod: bool, rows: list[dict] | None = None) -> tuple[list, dict]:
+    """Returns (placements, counts). Nothing without the mod. With the building `rows`
+    a fascia hangs only on real wall clear of doors and windows."""
     counts = {"shop_signs": 0, "plates": 0, "direction_signs": 0}
     bmp = os.path.join(out_dir, f"{map_name}.bmp")
     if not mod or not os.path.exists(bmp):
@@ -243,10 +285,11 @@ def place_ru_signs(out_dir: str, map_name: str, bdir: str, occupied: np.ndarray,
     ground = read_rgb(bmp)
     g = _Grid(ground, occupied)
     building = occupied[:g.h, :g.w].copy()    # before anything of ours goes in
+    walls = _wall_info(bdir, rows) if rows else None
     for word, (x, y) in shops:
         if counts["shop_signs"] >= MAX_SHOP_SIGNS:
             break
-        counts["shop_signs"] += _fascia(g, building, word, x, y)
+        counts["shop_signs"] += _fascia(g, building, word, x, y, walls)
     counts["plates"] = _plates(g, MAX_PLATES)
     counts["direction_signs"] = _entrances(g)
     if not g.tiles:

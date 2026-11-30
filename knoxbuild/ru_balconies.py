@@ -1,0 +1,273 @@
+"""Russian balconies that jut out of the facade (region "ru").
+
+A Soviet block of up to eight storeys carries slab balconies standing out from the
+wall, one above another in columns, on a few of the flats. The layout's own balconies
+are cut into the building, so these are laid outside it as tile-only lots, the way a
+bridge is: a concrete floor tile on each storey from the second up, with a black metal
+rail on its three open sides. A balcony hangs off a street-facing (south or east) wall,
+three tiles wide, centred on a window of the storey above the ground, and only on plain
+wall with no door below it.
+"""
+from __future__ import annotations
+
+import os
+import random
+import re
+from dataclasses import dataclass
+
+import numpy as np
+
+from . import catalog
+from .props import _write_lots
+
+MIN_LEVELS = 3
+LOGGIA_FROM = 9           # nine storeys and up have the layout's own loggias instead
+COLUMN_SHARE = 0.4        # of the windows on a wall, per balcony column
+COLUMN_APART = 4          # tiles between the centres of two columns
+DECK_WIDE = 3
+RAIL_W, RAIL_N = "fencing_01_002", "fencing_01_001"
+# Fronts: (weight, low wall W/N tiles, glass W/N tiles on top of it or None). The low walls
+# are walls_exterior_house_low_01 (rust red, blue-grey); the glass is the tall white window.
+LOW = "walls_exterior_house_low_01_%03d"
+
+WHITE = ("fixtures_windows_white_016", "fixtures_windows_white_017")   # tall; wall variant 9
+METAL = ("fixtures_windows_metal_010", "fixtures_windows_metal_011")     # tall; wall variant 6
+# The balcony door: wooden with glass panes, a tan one, a black one (West, North, WestOpen, NorthOpen).
+DOORS = (("fixtures_doors_02", 4), ("fixtures_doors_01", 16), ("fixtures_doors_01", 20))
+CANOPY = "blends_street_01_64"      # grey tarmac-coloured slab
+FLOORS = ("concrete", "tile_grey", "office_grey")
+# each tile layer holds one tile a square, so the wall, the glass and the corner posts that
+# meet on one square go on separate layers
+
+
+def _door(index: int) -> dict:
+    sheet, n = DOORS[index]
+    return {k: f"{sheet}_{n + i:03d}" for i, k in enumerate(("West", "North", "WestOpen", "NorthOpen"))}
+
+
+@dataclass(frozen=True)
+class Style:
+    """One balcony front: the (West, North) wall pieces of its front and of its two sides, the
+    (West, North) pieces laid over them (glazing) or None, and the corner post tiles."""
+    front: tuple
+    side: tuple
+    front_top: tuple | None = None
+    side_top: tuple | None = None
+    post: tuple = ()
+
+
+def _fence(name: str) -> tuple:
+    from .fences import STYLES
+    f = STYLES[name]
+    return "fencing_01_%03d" % f["west1"], "fencing_01_%03d" % f["north1"]
+
+
+def _house(style: str) -> dict:
+    from . import catalog as C
+    return next(h for h in C.HOUSE_STYLES if h["name"] == style)["exterior"]["tiles"]
+
+
+def _front(rng) -> Style:
+    """The front of one balcony column, one of eight looks (weights in the table)."""
+    metal, tall_metal = _fence("black_metal"), _fence("tall_metal")
+    mesh, tall_mesh = _fence("short_chainlink"), _fence("tall_chainlink")
+    grey_panel = (LOW % 24, LOW % 25)
+
+    def cut(name, variant):
+        t = _house(name)
+        return t[f"WestWindow{variant}"], t[f"NorthWindow{variant}"]
+
+    def solid(name):
+        t = _house(name)
+        return t["West"], t["North"]
+
+    stucco, brick, render = _house("stucco"), _house("brick"), _house("render")
+    looks = (
+        (3, Style(metal, metal)),                                  # open black rail
+        (2, Style(tall_metal, tall_metal)),                        # tall black bars
+        (2, Style(mesh, mesh)),                                    # low chain-link
+        (2, Style(tall_mesh, tall_mesh)),                          # tall chain-link
+        (2, Style(grey_panel, grey_panel, metal, metal)),          # grey panel under a rail
+        (2, Style(cut("stucco", 9), solid("stucco"), WHITE, None,
+                  (stucco["SouthEast"],))),                        # glazed front, solid sides
+        (3, Style(cut("brick", 9), cut("brick", 9), WHITE, WHITE,
+                  (brick["SouthEast"],))),                         # glazed all round
+        (1, Style(cut("render", 6), solid("render"), METAL, None,
+                  (render["SouthEast"],))),                        # closed box, a window in front
+    )
+    return rng.choices([look for _w, look in looks], [w for w, _look in looks])[0]
+
+
+def _floors(tbx_path: str):
+    """(inside grid, [floor text, ...]) of a building, or None."""
+    try:
+        with open(tbx_path, encoding="utf-8") as f:
+            parts = f.read().split("<floor>")[1:]
+    except OSError:
+        return None
+    grid_text = re.search(r"<rooms>(.*?)</rooms>", parts[0], re.S) if parts else None
+    if not grid_text:
+        return None
+    grid = [[int(v) for v in r.strip().strip(",").split(",")]
+            for r in grid_text.group(1).strip().splitlines() if r.strip()]
+    return grid, parts
+
+
+def _objects(floor: str, kind: str):
+    for m in re.finditer(r'type="%s"[^>]*? x="(\d+)" y="(\d+)" dir="([NW])"' % kind, floor):
+        yield int(m.group(1)), int(m.group(2)), m.group(3)
+
+
+def _glass_doors(path: str, doors: list) -> None:
+    """Make each (floor, x, y, dir, door set) window of the building file a glass door."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    nl = chr(10)
+    first = text.count("</tile_entry>") + 1
+    sets = sorted({d[4] for d in doors})
+    entries = ""
+    for k in sets:
+        tiles = "".join(f'  <tile enum="{e}" tile="{v}"/>' + nl for e, v in _door(k).items())
+        entries += ' <tile_entry category="doors">' + nl + tiles + " </tile_entry>" + nl
+    last = text.rindex("</tile_entry>") + len("</tile_entry>" + nl)
+    parts = text.split("<floor>")
+    for z, x, y, d, k in doors:
+        parts[z + 1] = re.sub(
+            r'<object type="window"[^>]*? x="%d" y="%d" dir="%s"[^>]*/>' % (x, y, d),
+            f'<object type="door" FrameTile="{catalog.DOOR_FRAME}" x="{x}" y="{y}" '
+            f'dir="{d}" Tile="{first + sets.index(k)}"/>', parts[z + 1], count=1)
+    text = "<floor>".join(parts)
+    text = text[:last] + entries + text[last:]
+    used = "".join(f" {first + i}" for i in range(len(sets)))
+    text = re.sub(r"(<used_tiles>[^<]*)(</used_tiles>)", lambda m: m.group(1) + used + m.group(2),
+                  text, count=1)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def place_ru_balconies(bdir: str, map_name: str, rows: list[dict], width: int, height: int,
+                       seed: int = 0, edit: bool = True) -> tuple[list, dict]:
+    """(lot placements, counts). Needs no mod: the tiles are the game's own. With `edit` the
+    windows the balconies open off are made glass doors in the building files."""
+    counts = {"balconies": 0}
+    blocks = [r for r in rows if r.get("kind") == "apartment"
+              and MIN_LEVELS <= int(r.get("levels") or 0) < LOGGIA_FROM]
+    taken = np.zeros((height, width), dtype=bool)          # every building's footprint
+    for r in rows:
+        x, y, w, h = (int(r[k]) for k in ("tile_x", "tile_y", "width", "height"))
+        taken[max(0, y):max(0, y + h), max(0, x):max(0, x + w)] = True
+    tiles: list = []
+    deck_all: set = set()
+    for row in blocks:
+        path = os.path.join(bdir, row["file"])
+        found = _floors(path)
+        if found is None:
+            continue
+        grid, floors = found
+        gh, gw = len(grid), len(grid[0])
+        tx, ty, levels = int(row["tile_x"]), int(row["tile_y"]), int(row["levels"])
+        if len(floors) < 2:
+            continue
+
+        def inside(x, y):
+            return 0 <= x < gw and 0 <= y < gh and grid[y][x] != 0
+
+        doors = {(x, y, d) for x, y, d in _objects(floors[0], "door")}
+        doors_made: list = []
+        rng = random.Random(seed ^ (tx * 2246822519) ^ (ty * 3266489917))
+        for face, edge, step in (("S", "N", (1, 0)), ("E", "W", (0, 1))):
+            # the street-facing windows of the first storey above the ground
+            spots = sorted((x, y) for x, y, d in _objects(floors[1], "window") if d == edge
+                           and (not inside(x, y) and inside(x, y - 1) if face == "S"
+                                else not inside(x, y) and inside(x - 1, y)))
+            last = None
+            for x, y in spots:
+                along = x if face == "S" else y
+                if last is not None and along - last < COLUMN_APART:
+                    continue
+                if rng.random() >= COLUMN_SHARE:
+                    continue
+                deck = [(x + step[0] * k, y + step[1] * k) for k in range(-1, DECK_WIDE - 1)]
+                # plain, straight wall: every deck tile on the outside of an inside tile,
+                # clear of the doors below, and of every building and the map edge
+                if face == "S":
+                    wall = all(not inside(a, b) and inside(a, b - 1) for a, b in deck)
+                    rail = [(a, b + 1) for a, b in deck]
+                else:
+                    wall = all(not inside(a, b) and inside(a - 1, b) for a, b in deck)
+                    rail = [(a + 1, b) for a, b in deck]
+                if not wall or any((a, b, edge) in doors for a, b in deck):
+                    continue
+                if any((a + dx, b + dy, edge) in doors for a, b in deck
+                       for dx, dy in ((step[0], step[1]), (-step[0], -step[1]))):
+                    continue
+                world = [(tx + a, ty + b) for a, b in deck + rail]
+                if any(not (0 <= a < width and 0 <= b < height) or taken[b, a] or (a, b) in deck_all
+                       for a, b in world):
+                    continue
+                last = along
+                (a0, b0), (a1, b1) = deck[0], deck[-1]
+                look = _front(rng)
+                door_set = rng.randrange(len(DOORS))
+                floor_tile = catalog.EXTRA_FLOORS[rng.choice(FLOORS)]
+                column = 0
+                for z in range(1, min(levels, len(floors))):
+                    # a flat opens onto its balcony through its window, which becomes a door
+                    if (x, y, edge) not in {(i, j, k) for i, j, k in _objects(floors[z], "window")}:
+                        continue
+                    column += 1
+                    doors_made.append((z, x, y, edge, door_set))
+                    for a, b in deck:
+                        tiles.append((tx + a, ty + b, z, "Floor", floor_tile))
+                    # on a south face the front is the north-edge piece and the sides the west-edge
+                    # ones; on an east face the other way round
+                    fi, si = (1, 0) if face == "S" else (0, 1)
+                    if face == "S":
+                        cells = [(a, b + 1) for a, b in deck], [(a0, b0), (a1 + 1, b1)]
+                        spots = [(a0, b0 + 1), (a1 + 1, b0 + 1)]
+                    else:
+                        cells = [(a + 1, b) for a, b in deck], [(a0, b0), (a1, b1 + 1)]
+                        spots = [(a0 + 1, b0), (a0 + 1, b1 + 1)]
+                    for part, layer_tiles, layer in (
+                            (cells[0], (look.front, look.front_top), fi),
+                            (cells[1], (look.side, look.side_top), si)):
+                        for a, b in part:
+                            tiles.append((tx + a, ty + b, z, "Furniture", layer_tiles[0][layer]))
+                            if layer_tiles[1]:
+                                tiles.append((tx + a, ty + b, z, "Furniture2", layer_tiles[1][layer]))
+                    tiles += [(tx + a, ty + b, z, "Furniture3", t) for a, b in spots for t in look.post]
+                if column and look.front_top:
+                    # an enclosed balcony has a ceiling: a slab over its top deck
+                    top = max(m[0] for m in doors_made[-column:]) + 1
+                    for a, b in deck:
+                        tiles.append((tx + a, ty + b, top, "Floor", floor_tile))
+                if column:
+                    counts["balconies"] += 1
+                else:
+                    last = None
+                    continue
+                deck_all.update((tx + a, ty + b) for a, b in deck + rail)
+        if edit and doors_made:
+            _glass_doors(path, doors_made)
+    # a flat concrete canopy over each street door: a slab on the second storey's level
+    from .yards import _outside_doors
+    for row in (r for r in rows if r.get("kind") == "apartment" and int(r.get("levels") or 0) >= 2):
+        tx, ty = int(row["tile_x"]), int(row["tile_y"])
+        try:
+            outside = _outside_doors(os.path.join(bdir, row["file"]))
+        except OSError:
+            continue
+        for ox, oy, ix, iy in outside:
+            if (ox - ix, oy - iy) not in ((0, 1), (1, 0)):
+                continue                  # only a south or east door is seen from the street
+            along = (1, 0) if oy > iy else (0, 1)
+            slab = [(tx + ox + along[0] * k, ty + oy + along[1] * k) for k in (-1, 0, 1)]
+            if any(not (0 <= a < width and 0 <= b < height) or taken[b, a] or (a, b) in deck_all
+                   for a, b in slab):
+                continue
+            tiles += [(a, b, 1, "Floor", CANOPY) for a, b in slab]
+            deck_all.update(slab)
+            counts["canopies"] = counts.get("canopies", 0) + 1
+    if not tiles:
+        return [], counts
+    return _write_lots(bdir, map_name, "rubalconies", tiles), counts

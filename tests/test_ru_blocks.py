@@ -134,7 +134,9 @@ class Entrances(unittest.TestCase):
         self.assertIn('FloorFurniture', text)
         plain = _plain(lambda: render_tbx(b, "door", style={**style, "entrance": False}))
         self.assertNotIn(C.ENTRANCE_STEP, plain)
-        self.assertGreater(text.count("<user_tiles>"), plain.count("<user_tiles>"))
+        # the canopy is no painted awning but a slab laid outside (ru_balconies), so the step is
+        # all the building file itself carries
+        self.assertNotIn("walls_decoration_01_069", text)
 
 
 class Loggias(unittest.TestCase):
@@ -202,3 +204,38 @@ class OtherRegionsUnchanged(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlainFront(unittest.TestCase):
+    def test_only_russian_styles_skip_shop_awnings(self):
+        for region, want in (("ru", True), (None, False), ("gb", False)):
+            style = pick_style("civic", 7, 11, random.Random(1), Settings(), region=region)
+            self.assertEqual(bool(style.get("plain_front")), want, region)
+
+
+class StandingBalconies(unittest.TestCase):
+    def test_slab_balconies_stand_outside_a_low_block(self):
+        import os
+        import tempfile
+
+        from knoxbuild import ru_balconies
+        d = tempfile.mkdtemp()
+        levels = 5
+        b = build_building(24, 10, levels=levels, kind="apartment", seed=4, street="S",
+                           profile=_profile(levels))
+        text = _plain(lambda: render_tbx(b, "blk", style=None))
+        with open(os.path.join(d, "blk.tbx"), "w", encoding="utf-8") as f:
+            f.write(text)
+        row = {"file": "blk.tbx", "kind": "apartment", "tile_x": 20, "tile_y": 20,
+               "width": 24, "height": 10, "levels": levels}
+        total = 0
+        for seed in range(12):
+            placed, n = ru_balconies.place_ru_balconies(d, "m", [row], 100, 100, seed=seed)
+            total += n["balconies"]
+        self.assertGreater(total, 0)
+        self.assertRegex(open(os.path.join(d, "blk.tbx"), encoding="utf-8").read(),
+                         r"fixtures_doors_0[12]_0(04|16|20)")
+        from knoxbuild.buildtiles import parse_tbx
+        parse_tbx(open(os.path.join(d, "blk.tbx"), encoding="utf-8").read())      # still reads
+        self.assertEqual(ru_balconies.place_ru_balconies(
+            d, "m", [{**row, "levels": 9}], 100, 100)[1]["balconies"], 0)

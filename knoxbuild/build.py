@@ -913,6 +913,16 @@ def pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
                settings: Settings, density: float = 0.0,
                profile: BuildingProfile | None = None,
                region: str | None = None, levels: int | None = None) -> dict:
+    """_pick_style, except that a Russian building gets no painted shop awnings and
+    signboards: they sit over its windows and Soviet fronts had neither."""
+    style = _pick_style(kind, tile_x, tile_y, rng, settings, density, profile, region, levels)
+    return {**style, "plain_front": True} if region == "ru" else style
+
+
+def _pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
+                settings: Settings, density: float = 0.0,
+                profile: BuildingProfile | None = None,
+                region: str | None = None, levels: int | None = None) -> dict:
     """Materials for one building: its own if special, else its block's.
 
     Only styles that suit how built-up the place is are in the running, so the
@@ -1978,9 +1988,12 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                                 narrow_stairs=True)
           if region == "ru" and special == "apartment" and not hotel:
               profile = replace(profile, classic_fallback=sections_asked)
-              if (levels >= regional.RU_LOGGIA_FROM_LEVELS
-                      and profile.apartment_balconies is None):
-                  profile = replace(profile, apartment_balconies=True, street_balconies=True)
+              if profile.apartment_balconies is None:
+                  # nine storeys and up: loggias cut into the street side; fewer: slab
+                  # balconies standing out from the wall, laid outside (ru_balconies.py)
+                  profile = (replace(profile, apartment_balconies=True, street_balconies=True)
+                             if levels >= regional.RU_LOGGIA_FROM_LEVELS
+                             else replace(profile, apartment_balconies=False))
           # Hotels are dressed as the city's big buildings, army bases as works,
           # and the public buildings that have no walls of their own as civic.
           style = pick_style(STYLE_AS.get("civic" if hotel else special, special),
@@ -2571,8 +2584,15 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         from . import ru_signs
         sign_placements, sign_counts = ru_signs.place_ru_signs(
             out_dir, map_name, bdir, occupied,
-            ru_signs.load_shops(out_dir, info, map_name, proj), _project_russia_ready())
+            ru_signs.load_shops(out_dir, info, map_name, proj), _project_russia_ready(),
+            rows=rows)
         ru_street_placements += sign_placements
+        from . import ru_balconies
+        balcony_placements, balcony_counts = ru_balconies.place_ru_balconies(
+            bdir, map_name, rows, info["width_tiles"], info["height_tiles"], seed=seed + 13)
+        ru_street_placements += balcony_placements
+        print("russian balconies     : " + ", ".join(
+            f"{n} {k.replace('_', ' ')}" for k, n in balcony_counts.items() if n))
         print("russian signs         : " + ", ".join(
             f"{n} {k.replace('_', ' ')}" for k, n in sign_counts.items() if n))
 
