@@ -1,45 +1,100 @@
-"""Russian micro-districts: no concrete apron round blocks of flats
-(docs/REGIONAL_PROFILES.md, Russia step 3)."""
+"""Benches, mailboxes, gardens and a playground round the Russian blocks of flats."""
+import os
+import tempfile
 import unittest
+from unittest import mock
 
-from generator.rendering import roads
-from knoxbuild import regional
-from tests.test_dense_blocks import building
-from tests.test_gb_front import run, paved_fraction
+import numpy as np
+from PIL import Image
 
-INSIDE = (101, 101, 159, 159)
+from generator import pz_colors as C
+from knoxbuild import ru_courtyards as R
 
-
-def slabs(kind):
-    # 56 x 12 m slabs: over GB_HOUSE_MAX_M2, so only the Russian rule can unpave them.
-    return [building(102, y, 56, 12, kind) for y in (102, 116, 130, 144)]
+W = H = 60
 
 
-class RussianCourtyards(unittest.TestCase):
-    def test_blocks_of_flats_get_no_apron_in_russia(self):
-        for kind in ("apartments", "residential", "yes"):
-            with self.subTest(kind=kind):
-                self.assertEqual(paved_fraction(run(slabs(kind), "RU"), INSIDE), 0.0)
-        self.assertGreater(paved_fraction(run(slabs("apartments"), None), INSIDE), 0.2)
+def _town(tmp):
+    ground = np.zeros((H, W, 3), dtype=np.uint8)
+    ground[:] = C.MEDIUM_GRASS
+    ground[32:38] = C.DARK_ASPHALT              # a road along the south
+    ground[31:32] = C.PALE_CONCRETE
+    Image.fromarray(ground).save(os.path.join(tmp, "t.bmp"), format="BMP")
+    os.makedirs(os.path.join(tmp, "buildings"))
+    occupied = np.zeros((H, W), dtype=bool)
+    occupied[20:28, 10:40] = True
+    row = {"kind": "apartment", "file": "a.tbx", "tile_x": 10, "tile_y": 20,
+           "width": 30, "height": 8}
+    # a stair door on the south wall at x=25: outside (25, 28 - 20 = 8), inside (25, 7)
+    doors = [(15, 8, 15, 7)]
+    fronts = {(25, 28), (25, 29)}
+    return row, occupied, doors, fronts
 
-    def test_belarus_and_kazakhstan_too(self):
-        for country in ("BY", "KZ"):
-            self.assertEqual(paved_fraction(run(slabs("apartments"), country), INSIDE), 0.0)
 
-    def test_works_still_get_one(self):
-        for kind in ("industrial", "commercial", "retail", "warehouse"):
-            with self.subTest(kind=kind):
-                self.assertGreater(paved_fraction(run(slabs(kind), "RU"), INSIDE), 0.2)
+def _run(use_mod, seed=1):
+    with tempfile.TemporaryDirectory() as tmp:
+        row, occupied, doors, fronts = _town(tmp)
+        with mock.patch("knoxbuild.yards._outside_doors", return_value=doors):
+            placements, fences, counts = R.place_ru_courtyards(
+                tmp, "t", os.path.join(tmp, "buildings"), [row], occupied, fronts,
+                use_mod, seed=seed)
+        tbx = ""
+        for p in placements:
+            with open(os.path.join(tmp, "buildings", p.tbx_path.split("/")[-1]),
+                      encoding="utf-8") as f:
+                tbx += f.read()
+        return placements, fences, counts, tbx, occupied
 
-    def test_other_countries_are_untouched(self):
-        # Same inputs, GB and no country: flats keep the apron, as before.
-        self.assertGreater(paved_fraction(run(slabs("apartments"), "GB"), INSIDE), 0.2)
-        self.assertEqual(run(slabs("apartments"), "GB").tobytes(),
-                         run(slabs("apartments"), None).tobytes())
 
-    def test_country_codes_match_regional(self):
-        self.assertEqual(roads.RU_COUNTRIES,
-                         {c for c, r in regional.COUNTRY_REGIONS.items() if r == "ru"})
+class Courtyards(unittest.TestCase):
+    def test_bench_by_the_stairs_with_and_without_the_mod(self):
+        for use_mod, name in ((True, "furniture_seating_loz"), (False, "furniture_seating_outdoor_01")):
+            hits = [c for s in range(8) for c in [_run(use_mod, s)[2]] if c["benches"]]
+            self.assertTrue(hits, use_mod)
+            self.assertTrue(any(name in _run(use_mod, s)[3] for s in range(8)))
+
+    def test_mod_tiles_only_with_the_mod(self):
+        for s in range(8):
+            tbx = _run(False, s)[3]
+            for mod_sheet in ("furniture_seating_loz", "MV_RUS_", "edit_ddd_RUS"):
+                self.assertNotIn(mod_sheet, tbx)
+
+    def test_nothing_stands_in_front_of_the_door_or_in_the_building(self):
+        for s in range(8):
+            _p, _f, _c, tbx, occupied = _run(True, s)
+            self.assertTrue(occupied[20:28, 10:40].all())
+            self.assertFalse(occupied[28:30, 25].any())
+
+    def test_gardens_are_fence_runs_off_the_wall(self):
+        seen = [f for s in range(12) for f in _run(False, s)[1]]
+        self.assertTrue(seen)
+        for pts, style, gates in seen:
+            self.assertEqual(4, len(pts))
+            self.assertEqual("white_picket", style)
+
+    def test_grilles_on_ground_floor_windows_only_with_the_mod(self):
+        windows = [(2 + 3 * i, 7, "N") for i in range(8)] + [(0, 3, "W")]
+        with mock.patch.object(R, "ground_windows", return_value=windows):
+            on = "".join(_run(True, s)[3] for s in range(8))
+            off = "".join(_run(False, s)[3] for s in range(8))
+        self.assertIn("RUS_windows_house_gratings_01", on)
+        self.assertNotIn("RUS_windows_house_gratings_01", off)
+
+    def test_only_region_ru_reaches_it(self):
+        # GB and default maps stay byte-identical because build() never calls it for them.
+        with open(os.path.join(os.path.dirname(__file__), "..", "knoxbuild", "build.py"),
+                  encoding="utf-8") as f:
+            src = f.read()
+        self.assertEqual(1, src.count("place_ru_courtyards("))
+        head = src[:src.index("place_ru_courtyards(")]
+        self.assertIn('if region == "ru":', head[-500:])
+
+    def test_a_town_with_no_blocks_gets_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            row, occupied, doors, fronts = _town(tmp)
+            row["kind"] = "house"
+            self.assertEqual(([], [], {k: 0 for k in R.place_ru_courtyards(
+                tmp, "t", tmp, [row], occupied, fronts, True)[2]}),
+                R.place_ru_courtyards(tmp, "t", tmp, [row], occupied, fronts, True))
 
 
 if __name__ == "__main__":

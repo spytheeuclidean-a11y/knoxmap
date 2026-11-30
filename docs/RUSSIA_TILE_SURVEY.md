@@ -266,3 +266,22 @@ names the game shares.
 * The plan's table lists `Dolgopa_roadsigns_01` and `Dfloor` among the useful
   sheets. Both are defined in the mod and held by no pack, so there is nothing to
   draw.
+
+## Used for the entrances and courtyards (`knoxbuild/ru_courtyards.py`)
+
+Looked at each sprite on a render before placing it.
+
+* **Placed:** the park bench (`furniture_seating_loz`; S and N run along x, low x first,
+  E and W along y with the higher sprite at the lower y), the lobby mailboxes
+  (`rus_mailboxes_blue`, standing against the wall by a stair), the window gratings
+  (`RUS_windows_house_gratings_01`: W/N pairs, wall overlays on the ground-floor windows), the
+  see-saws and elephant spring riders of `MV_RUS_kids_park_playgrounds_02`. Without the mod:
+  the game's benches, slides (`location_community_park_01` 16, 19, 31, 38), wheelie bins
+  (`trashcontainers_01`) and drying racks (`vegetation_drying_01` 0, 1). The game's bench
+  facings (`furniture_seating_outdoor_01` 0 to 7) are a guess from the sprites.
+* **Not placed:** swings, slides with towers and climbers. Their pieces are several tiles
+  drawn leaning across neighbours, and the game's swing is a three-tile set on two levels.
+  `MV_RUS_kids_park_playgrounds_06`, called a sandpit above, is a four-quarter roundabout.
+* **Not found:** apartment-number overlays (`aza_apartment_number_overlays` has no sprites in
+  any pack), parked-car tiles, satellite dishes, air-conditioner boxes, notice boards,
+  intercoms, bicycle storage. Garbage chutes and cellar hatches were not looked at.
