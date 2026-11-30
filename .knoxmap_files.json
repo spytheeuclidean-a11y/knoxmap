@@ -191,6 +191,7 @@
     "knoxbuild/uk/lidar.py",
     "knoxbuild/uk/mapdata.py",
     "knoxbuild/uk/placement.py",
+    "knoxbuild/uk/plots.py",
     "knoxbuild/uses.py",
     "knoxbuild/why.py",
     "knoxbuild/works.py",

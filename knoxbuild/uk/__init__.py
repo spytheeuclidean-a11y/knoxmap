@@ -13,11 +13,16 @@ from __future__ import annotations
 import os
 
 import numpy as np
+from PIL import Image
+
+import knoxfiles
 from generator import pz_colors as C
 
+from ..areas import AreaIndex
 from ..bitmaps import read_rgb, same_colour
+from ..fences import mapped_fence_lines
 from ..street_context import _road_weight
-from . import lidar, placement
+from . import lidar, placement, plots
 from .mapdata import MapData
 
 CARRIAGE = (C.MEDIUM_ASPHALT, C.DARKEST_ASPHALT, C.DARK_POTHOLE, C.LIGHT_POTHOLE)
@@ -34,6 +39,7 @@ class Layout:
         self.outlines = data.outlines()
         self.placed = None       # placement.Placed
         self.rail = None         # where the railway is, with the square round it
+        self.plots = None        # plots.Plots
 
     def bng(self, poly):
         """A shape in the real map's tiles, in British National Grid metres."""
@@ -46,7 +52,7 @@ class Layout:
 
 
 def start(out_dir: str, map_name: str, info: dict, geo: dict, proj, settings,
-          region: str | None, should_stop=None, part_of_map: bool = False):
+          region: str | None, hierarchy=None, should_stop=None, part_of_map: bool = False):
     """(this map's Layout, its buildings), or (None, `geo` as it was) when the British
     layout is not for it."""
     if not settings.uk_layout or region != "gb":
@@ -74,7 +80,25 @@ def start(out_dir: str, map_name: str, info: dict, geo: dict, proj, settings,
     carriage = np.any([same_colour(ground, c) for c in CARRIAGE], axis=0)
     layout.rail = _road_weight(out_dir, map_name, proj) >= RAIL
     geo, layout.placed = placement.place(layout, geo, carriage | layout.rail)
+    layout.plots = plots.Plots(layout, geo, ground, hierarchy, AreaIndex.load(out_dir, map_name, proj))
+    print(f"  garden plots        : {int(layout.plots.homes.sum())} homes'")
     return layout, geo
+
+
+def finish(layout: Layout, out_dir: str, map_name: str, pitches=None) -> tuple[list, list]:
+    """After Build's paths, drives and sports pitches: the boundaries, laid on them. The fences as
+    build_fences takes them, (the mapped ones left, ours)."""
+    bmp, veg_bmp = (os.path.join(out_dir, f"{map_name}{s}.bmp") for s in ("", "_veg"))
+    ground, veg = read_rgb(bmp).copy(), read_rgb(veg_bmp).copy()
+    if pitches:                                   # no garden, nor a garden's fence, on one
+        layout.plots.plot[pitches.mask] = 0
+        layout.plots.closed |= pitches.mask
+    ours, hedged = plots.lay(layout.plots, ground, veg)
+    print(f"garden boundaries     : {len(ours)} runs of fence, {hedged} squares of hedge")
+    knoxfiles.save(Image.fromarray(ground), bmp, format="BMP")
+    knoxfiles.save(Image.fromarray(veg), veg_bmp, format="BMP")
+    mapped = plots.mapped_lines(layout.plots, mapped_fence_lines(out_dir, map_name, layout.data.proj))
+    return mapped, ours
 
 
 def _ground(out_dir: str, map_name: str) -> str:

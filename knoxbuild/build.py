@@ -1501,7 +1501,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     # map is of Great Britain.
     from . import uk
     british, geo = uk.start(out_dir, map_name, info, geo, proj, settings, region,
-                            should_stop, part_of_map=_stitch_out is not None)
+                            road_hierarchy, should_stop, part_of_map=_stitch_out is not None)
     # Same rule as use_mod_tiles above: before the first building is styled.
     from .layout import use_project_russia_tiles
     use_project_russia_tiles(project_russia_wanted(
@@ -2536,7 +2536,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     paths, yard_fences = paint_paths(out_dir, map_name, rows, ground_taken, drives,
                                      porch_lights, fronts=fronts,
                                      structures=yard_structures, region=region,
-                                     dachas=areas.dacha_shapes() if region == "ru" and areas else None)
+                                     dachas=areas.dacha_shapes() if region == "ru" and areas else None,
+                                     gardens=british is None)
     ru_court_placements: list = []
     if region == "ru":
         # Benches, mailboxes and gardens by the stairs, a playground in the yard.
@@ -2551,6 +2552,9 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               + ", ".join(f"{n} {k}" for k, n in ru_court_counts.items() if n))
     if pitches:
         pitches.paint(out_dir, map_name)
+    if british:
+        mapped_fences, garden_fences = uk.finish(british, out_dir, map_name, pitches)
+        yard_fences = yard_fences + garden_fences
     # The lights stand outside the houses, past the edge of their own .tbx.
     from .structures import pack_loose, pack_roofed_structures
     light_placements = pack_loose(bdir, map_name, "lights", porch_lights,
