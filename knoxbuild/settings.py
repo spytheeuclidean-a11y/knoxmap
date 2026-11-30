@@ -171,6 +171,9 @@ class Settings:
     # 1 lays big grocery stores and supercenters out from the game's own Gigamarts
     # (knoxbuild/grocery_stores.py); 0 builds them like any other shop.
     grocery_stores: int = 1
+    # What the gun counter of a supercenter in the United States sells, behind its
+    # grille (knoxbuild/gun_counter.py). "off" builds none.
+    gun_counter: str = "ammunition"
     # How far a neighbourhood reaches before the materials change, and how
     # often one building breaks from its block anyway.
     neighbourhood_tiles: int = 110
@@ -255,6 +258,7 @@ class Settings:
                         "arch_style": ARCH_STYLE_OPTIONS,
                         "project_russia_tiles": PROJECT_RUSSIA_TILES_OPTIONS,
                         "height_mix": HEIGHT_MIX_OPTIONS,
+                        "gun_counter": GUN_COUNTER_OPTIONS,
                         "landcover": LANDCOVER_OPTIONS,
                         "elevation": ELEVATION_OPTIONS,
                         "hospitals": HOSPITALS_OPTIONS,
@@ -392,6 +396,7 @@ LIMITS = {
 BUILDING_ALIGNMENT_OPTIONS = ("real", "smart", "rectilinear", "rectangle")
 APARTMENT_LAYOUT_OPTIONS = ("classic", "auto", "landing", "corridor")
 APARTMENT_GROUND_FLOOR_OPTIONS = ("auto", "residential", "mixed")
+GUN_COUNTER_OPTIONS = ("off", "ammunition", "long_guns", "everything")
 ARCH_STYLE_OPTIONS = ("auto", "cn", "off")
 PROJECT_RUSSIA_TILES_OPTIONS = ("auto", "on", "off")
 HEIGHT_MIX_OPTIONS = ("auto", "low", "middle", "tall", "even")

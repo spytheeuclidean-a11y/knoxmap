@@ -824,6 +824,13 @@ def render_tbx(plan: Plan | Building, name: str,
         "West": "fixtures_bathroom_01_048", "North": "fixtures_bathroom_01_049",
         "WestOpen": "fixtures_bathroom_01_050", "NorthOpen": "fixtures_bathroom_01_051"}}) if stalls else 0
 
+    secure_door = 0
+    if any(getattr(st, "secure", None) for st in storeys):
+        from .gun_counter import DOOR, finish
+        secure_door = _add(entries, DOOR)
+        for st in storeys:
+            finish(st, entries, _add, flat_floors, flat_walls)
+
     out.append(f"<building{_attrs(building_attrs)}>")
 
     for entry in entries:
@@ -991,7 +998,8 @@ def render_tbx(plan: Plan | Building, name: str,
             else:
                 attrs = [("type", "door"), ("FrameTile", 0 if shop_door else C.DOOR_FRAME),
                          ("x", x), ("y", y), ("dir", direction),
-                         ("Tile", store_door if shop_door else C.DOOR)]
+                         ("Tile", secure_door if (x, y, direction) in getattr(storey, "secure", ())
+                          else store_door if shop_door else C.DOOR)]
             out.append(f"  <object{_attrs(attrs)}/>")
         # The railing round the hole in this floor, one run per edge. A wall
         # object overrides what the room adjacency would have drawn, which is

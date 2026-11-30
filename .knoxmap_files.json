@@ -129,6 +129,7 @@
     "knoxbuild/footprint.py",
     "knoxbuild/furnish_rules.py",
     "knoxbuild/grocery_stores.py",
+    "knoxbuild/gun_counter.py",
     "knoxbuild/guns.py",
     "knoxbuild/hospitals.py",
     "knoxbuild/interiors.py",

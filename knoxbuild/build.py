@@ -1618,7 +1618,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     apartment_sites = {}
     basement_roll_spans = {}
     street_side = _street_finder(out_dir, map_name, road_hierarchy)
-    from . import grocery_stores
+    from . import grocery_stores, gun_counter
+    country = regional.map_country(out_dir, map_name)
     store_fronts = grocery_stores.Fronts(out_dir, map_name) if settings.grocery_stores else None
     stations: list[tuple] = []   # petrol stations, for their pumps
     gunshops: set[str] = set()   # and the buildings OSM says sell weapons
@@ -2011,6 +2012,9 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           if grocery:                # laid out by knoxbuild/grocery_stores.py
               # (Russian maps hang their own shop signs: knoxbuild/ru_signs.py)
               style = dict(style, superstore="unsigned" if region == "ru" else True)
+              counter = gun_counter.wanted(here, country, fp.tiles)
+              if counter:
+                  style["gun_counter"] = counter
 
           name = tags.get("name") or ""
           real_name = name if is_notable(tags, special) else ""

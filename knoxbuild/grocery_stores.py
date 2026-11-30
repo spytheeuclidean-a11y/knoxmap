@@ -25,6 +25,7 @@ import os
 import random
 
 from . import catalog as C
+from . import gun_counter
 from . import layout as L
 
 # ---- which buildings ----------------------------------------------------------
@@ -324,12 +325,12 @@ def sign_over(storey) -> dict:
 
 def register() -> None:
     """The Gigamart's rooms and pieces into Build's tables (in each worker too)."""
-    for kind, (floor, label, wish, r, g, b) in NEW_ROOMS.items():
+    for kind, (floor, label, wish, r, g, b) in (NEW_ROOMS | gun_counter.ROOMS).items():
         L.ROOM_STYLE.setdefault(kind, (getattr(C, floor), label, wish))
         C.ROOM_COLORS.setdefault(kind, f"{r} {g} {b}")
-    for role, tiles in NEW_PIECES.items():
+    for role, tiles in (NEW_PIECES | gun_counter.PIECES).items():
         C.FURNITURE.setdefault(role, tiles)
-    for role, layer in WALL_PIECES.items():
+    for role, layer in (WALL_PIECES | gun_counter.LAYERS).items():
         C.FURNITURE_LAYERS.setdefault(role, layer)
 
 
@@ -401,7 +402,7 @@ def plan_for_job(job: tuple):
     """A store's Building (Build's _make_one), or None to leave it to Build."""
     w, h, seed, mask, street, profile, party = job[0], job[1], job[4], job[6], job[11], job[16], job[20]
     try:
-        plan = layout(w, h, mask, street or "S", seed, profile, party, job[15])
+        plan = layout(w, h, mask, street or "S", seed, profile, party, job[15], (job[8] or {}).get("gun_counter"))
         ground, = plan.storeys
         shelves = sum(len(L._cells_for(*f)) for f in ground.furniture
                       if f[0].startswith("shop_") and f[0] not in ("shop_bin", "shop_counter"))
@@ -410,8 +411,9 @@ def plan_for_job(job: tuple):
         return None
 
 
-def layout(w, h, mask, front, seed=0, profile=None, party=None, entrances=()):
-    """The store's Building. `entrances`: the mapped ones, (x, y, tags) in its own squares."""
+def layout(w, h, mask, front, seed=0, profile=None, party=None, entrances=(), guns=None):
+    """The store's Building. `entrances`: the mapped ones, (x, y, tags) in its own squares.
+    `guns`: gun_counter.py's option."""
     register()
     frame = Frame(w, h, front)
     cells = _cells(mask, w, h)
@@ -506,6 +508,8 @@ def layout(w, h, mask, front, seed=0, profile=None, party=None, entrances=()):
                 zone[c] = z
                 kind_of[z] = k
 
+    counter = gun_counter.carve(frame, ad, zone, kind_of, guns) if guns else None
+
     # rooms: each zone joined up and cut where it must be (ROOM_MAX, toilets, cubicles)
     groups = collections.defaultdict(set)
     for c, z in zone.items():
@@ -537,8 +541,11 @@ def layout(w, h, mask, front, seed=0, profile=None, party=None, entrances=()):
     open_ids |= counter_ids
     entrance_room = ground.grid[frame.xy(door_a, f_line)[1]][frame.xy(door_a, f_line)[0]] or \
         next(iter(open_ids))
+    ground.barred, ground.secure, ground.keep_clear, ground.no_switch = set(), set(), set(), set()
     ground.piers = set()              # a square of wall each, with a switch on it (_pier)
-    _doors(ground, {entrance_room} | open_ids)
+    if counter:
+        gun_counter.enclose(ground, frame, zone, counter, front)
+    _doors(ground, {entrance_room} | open_ids, {i for i, z in ground.zones.items() if z in gun_counter.ZONES})
     # the shop front: the front band's outside wall on the street side, its door
     ground.shop_front = {_edge(x, y, front) for (x, y) in cells if _outside(cells, x, y, front)
                          and ad[(x, y)][1] < d_check} - shared
@@ -569,6 +576,9 @@ def layout(w, h, mask, front, seed=0, profile=None, party=None, entrances=()):
     _clear_the_way(building)
     _free_the_way(ground)
     _no_bare_shelves(ground)
+    if counter:
+        gun_counter.fit(ground, frame, counter, front, guns)
+        gun_counter.bar(ground)
     _uncover_switches(ground)
     _light_every_room(ground)
     for _round in range(3):                       # whatever is boxed in still goes, whatever it is
@@ -668,7 +678,8 @@ def _hang_switch(plan, idx) -> bool:
     def cells(f):
         role, x, y, o = f
         return L._cells_for(role, x, y, o) if role in C.FURNITURE and o in C.FURNITURE[role] else [(x, y)]
-    blocked = set(plan.doors) | set(plan.open_edge) | set(plan.windows) | set(getattr(plan, "shop_front", None) or ())
+    blocked = set(plan.doors) | set(plan.open_edge) | plan.barred | plan.no_switch | set(plan.windows)
+    blocked |= set(getattr(plan, "shop_front", None) or ())
     hung, solid = set(), {}
     for f in plan.furniture:
         if C.FURNITURE_LAYERS.get(f[0], "Furniture") == "Furniture":
@@ -969,13 +980,13 @@ def _open(plan, open_ids):
                 plan.open_edge.add((x, y, "N"))
 
 
-def _doors(plan, reached: set):
+def _doors(plan, reached: set, apart: set = frozenset()):
     """A door into every room from one already reached, until all are: the middle of
-    their shared wall."""
+    their shared wall. Not into or from the rooms set `apart`, which have theirs."""
     g = plan.grid
     h, w = len(g), len(g[0])
     reached = set(reached) - {0}
-    rooms = set(range(1, len(plan.rooms) + 1))
+    rooms = set(range(1, len(plan.rooms) + 1)) - apart
     for _ in range(len(rooms)):
         todo = rooms - reached
         if not todo:
@@ -1019,7 +1030,7 @@ def _fit(plan, frame, ad, front, door_a, d_check, d_sales, d_counter, d_boh, f_l
     fit_cells = {c for c in ad if g[c[1]][c[0]] in fitted}
     plan.furniture = [f for f in plan.furniture
                       if (f[1], f[2]) not in fit_cells or C.FURNITURE_LAYERS.get(f[0], "Furniture") != "Furniture"]
-    taken = set()
+    taken = set(plan.keep_clear)
     doors = set(plan.doors)
     for x, y, d in plan.doors:
         for c in (((x - 1, y), (x, y), (x - 2, y), (x + 1, y)) if d == "W" else ((x, y - 1), (x, y), (x, y - 2), (x, y + 1))):

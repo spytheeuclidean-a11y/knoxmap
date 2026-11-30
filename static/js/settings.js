@@ -52,6 +52,7 @@ const SETTING_LABELS = {
   room_size:           ['Room size', 'Target room area in tiles before it gets split.'],
   room_solver:         ['Planned house rooms', 'On plans each house of up to four storeys as a whole: a hall from the front door, the stairs against a wall, the kitchen at the back, bedrooms and the bathroom upstairs, every room with its own window. Anything else is built as before. Needs OR-Tools (pip install ortools). The first build is slower, a few seconds a house shape; each shape is remembered after that.'],
   grocery_stores:      ['Grocery stores and supercenters', 'On lays out big grocery stores, supercenters and wholesale clubs like the game’s own Gigamarts: carts and checkouts, grocery aisles, frozen food, counters and a stock room, and in the biggest the other departments too. Smaller stores and other shops are built as before. Off builds them all like any other shop.'],
+  gun_counter:         ['Gun counter in supercenters', 'What the gun counter of a supercenter sells, on maps of the United States only: one counter in the sporting goods, shut in by a gun store’s grille and locked security doors, its stock room inside too. Ammunition is cabinets only, with no guns. In the other two the glass holds the guns and the cabinets the ammunition. Both can have the game’s M14 among their rifles. Needs Grocery stores and supercenters on.'],
   building_alignment:  ['Building alignment', 'Real preserves the mapped outline. Smart squares near-grid buildings. Rectilinear aligns the dominant wall direction while keeping the footprint shape. Rectangle uses a clean box.'],
   arch_style:         ['Architecture', 'Auto reads the map\u2019s own building names: a town written in Chinese gets flat-roofed masonry blocks, taller self-built houses and walk-up flats, the way it is really built there. Chinese forces that look. Default builds every town like the game\u2019s own Kentucky.'],
   neighbourhood_tiles: ['Neighbourhood', 'How far one set of materials reaches.'],
@@ -110,6 +111,7 @@ const SETTING_GROUPS = {
   buildings: {
     title: 'Buildings',
     main: ['max_buildings', 'fill_gaps', 'height_mix', 'max_levels', 'arch_style', 'grocery_stores',
+           'gun_counter',
            'project_russia_tiles', 'vanilla_tiles'],
     advanced: [
       ['Which footprints', ['min_size', 'max_size', 'fill_frontage', 'building_alignment',
