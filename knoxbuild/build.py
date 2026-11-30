@@ -2558,6 +2558,17 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               f"{vignette_counts['evac_centres']} evacuation centres "
               f"({vignette_counts['vignette_props']} props)")
 
+    ru_street_placements: list = []
+    if region == "ru":
+        from . import ru_street
+        from .layout import _project_russia_ready
+        ru_street_placements, ru_counts = ru_street.place_ru_street(
+            out_dir, map_name, bdir, occupied,
+            ru_street.load_features(out_dir, info, map_name, proj),
+            metres_per_tile, _project_russia_ready(), seed=seed + 11)
+        print("russian street        : " + ", ".join(
+            f"{n} {k.replace('_', ' ')}" for k, n in ru_counts.items() if n))
+
     if used_presets:
         tally = ", ".join(f"{name} x{n}" for name, n in used_presets.most_common(6))
         print(f"hand-built            : {sum(used_presets.values())} stamped "
@@ -2618,6 +2629,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                   pump_placements + prop_placements + landmark_placements
                   + vignette_placements + light_placements
                   + yard_structure_placements + escalator_placements
+                  + ru_street_placements
                   + ru_court_placements)
 
     if _stitch_out is not None:

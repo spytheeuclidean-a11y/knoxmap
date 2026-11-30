@@ -168,6 +168,7 @@
     "knoxbuild/repair.py",
     "knoxbuild/room_solver.json",
     "knoxbuild/room_solver.py",
+    "knoxbuild/ru_street.py",
     "knoxbuild/rules.py",
     "knoxbuild/ru_courtyards.py",
     "knoxbuild/serverconf.py",

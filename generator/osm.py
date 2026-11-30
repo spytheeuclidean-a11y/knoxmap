@@ -431,6 +431,14 @@ OVERPASS_FILTERS: Sequence[str] = (
     # Transmission towers. Every pylon in a county is a landmark over it, and
     # the lines between them are not drawn, so only the towers come down.
     'nwr["power"="tower"]',
+    # Street furniture and infrastructure for the Russian profile (the renderer
+    # drops these on every other map, see is_ru_street_only): bus stops and
+    # traffic lights, level crossings, power lines and substations, chimneys.
+    'node["highway"~"^(bus_stop|traffic_signals)$"]',
+    'node["railway"="level_crossing"]',
+    'way["power"~"^(line|minor_line)$"]',
+    'nwr["power"="substation"]',
+    'nwr["man_made"="chimney"]',
     # buildings
     'way["building"]',
     'relation["building"]',
@@ -496,7 +504,22 @@ OVERPASS_FILTERS: Sequence[str] = (
 
 # Bumped whenever the filters above change, so a cached download made with
 # the old list is fetched again instead of silently lacking the new features.
-FILTERS_VERSION = 18
+FILTERS_VERSION = 19
+
+
+def is_ru_street_only(tags: dict, kind: str) -> bool:
+    """Whether a feature came down only for the Russian street furniture pass.
+
+    Maps of other countries never read these, so the renderer drops them and
+    those maps build exactly as before the filters above were added.
+    """
+    if kind == "node" and (tags.get("highway") in ("bus_stop", "traffic_signals")
+                           or tags.get("railway") == "level_crossing"):
+        return True
+    if tags.get("power") in ("line", "minor_line"):
+        return True
+    return ((tags.get("power") == "substation" or tags.get("man_made") == "chimney")
+            and "building" not in tags)
 
 
 @dataclass

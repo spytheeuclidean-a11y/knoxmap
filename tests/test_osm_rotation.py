@@ -190,7 +190,8 @@ class QueryFilters(unittest.TestCase):
         # 16: entrance nodes, for the door a building is entered by.
         # 17: silos and grain elevators, and transmission towers.
         # 18: shops mapped as areas, for ground-floor planning.
-        self.assertEqual(osm.FILTERS_VERSION, 18)
+        # 19: Russian street furniture (bus stops, signals, crossings, power).
+        self.assertEqual(osm.FILTERS_VERSION, 19)
 
     def test_fetches_the_gates_on_a_fence(self):
         # A fence is drawn as one line with the gate as a node on it, so
