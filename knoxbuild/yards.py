@@ -90,9 +90,25 @@ RU_YARD_DEPTH = 24
 RU_FENCE_SHARE = 0.98
 RU_TALL_SHARE = 0.7          # tall solid fence; the rest is `short_wooden`
 RU_FRONT_STYLE = "tall_wooden"
+RU_WICKET_MAX = 2            # a path this narrow gets a wicket gate, a drive stays open
 # The dog's house and the kids' swing: not every yard, but enough of them that
 # a street reads as lived in rather than laid out.
 DOG_HOUSE_SHARE = 0.45
+
+
+RU_WOODPILE_SHARE = 0.6
+
+
+def _ru_woodpiles() -> list[dict] | None:
+    """The mod's two woodpile kinds as {facing: tile}, when Project Russia Tiles is in use."""
+    from .layout import _project_russia_ready
+    if not _project_russia_ready():
+        return None
+    furniture = _catalog().FURNITURE
+    kinds = [furniture.get(f"rus_woodpile_{i}") for i in (0, 1)]
+    if not all(kinds):
+        return None
+    return [{f: t["0,0"] for f, t in kind.items()} for kind in kinds]
 
 
 def _rule_ready(label: str) -> bool:
@@ -1386,20 +1402,45 @@ def _front_boundary(sx, sy, dx, dy, bx0, by0, bw, bh, free, ground, kerb,
                 and tuple(ground[y, x]) not in LAWNLESS
                 and 0 <= ax < w and 0 <= ay < h and kerb[ay, ax])
 
-    runs, run = [], []
-    for cell in cells + [None]:
-        if cell is not None and lawn_at_kerb(*cell):
-            run.append(cell)
+    def way_in(x, y):
+        """Free ground on the kerb line that is no lawn: a path in (Russian plots)."""
+        ax, ay = x + dx, y + dy
+        return (region == "ru" and 0 <= x < w and 0 <= y < h and free(x, y)
+                and 0 <= ax < w and 0 <= ay < h and bool(kerb[ay, ax]))
+
+    kinds = ["L" if lawn_at_kerb(*c) else "P" if way_in(*c) else "X" for c in cells]
+    stretches: list[list[int]] = []                     # [first, last] lawn cell
+    for i, kind in enumerate(kinds):
+        if kind != "L":
             continue
-        if len(run) >= GB_FRONT_MIN_TILES:
-            (ax, ay), (bx, by) = run[0], run[-1]
-            if dy:
-                edge = ay + (1 if dy > 0 else 0)
-                runs.append(([(ax, edge), (bx + 1, edge)], style, [], run))
-            else:
-                edge = ax + (1 if dx > 0 else 0)
-                runs.append(([(edge, ay), (edge, by + 1)], style, [], run))
-        run = []
+        if stretches and stretches[-1][1] == i - 1:
+            stretches[-1][1] = i
+        else:
+            stretches.append([i, i])
+    # A Russian plot's one- or two-tile path between two stretches is fenced shut
+    # as well, with a wicket gate in its first tile; a drive is wider and stays open.
+    merged: list[tuple[int, int, int | None]] = []
+    for first, last in stretches:
+        if merged:
+            p_first, p_last, p_gate = merged[-1]
+            between = kinds[p_last + 1:first]
+            if p_gate is None and 1 <= len(between) <= RU_WICKET_MAX and set(between) == {"P"}:
+                merged[-1] = (p_first, last, p_last + 1)
+                continue
+        merged.append((first, last, None))
+    runs = []
+    for first, last, gate in merged:
+        lawn = [c for c, kind in zip(cells[first:last + 1], kinds[first:last + 1]) if kind == "L"]
+        if len(lawn) < GB_FRONT_MIN_TILES:
+            continue
+        (ax, ay), (bx, by) = cells[first], cells[last]
+        gates = [] if gate is None else [cells[gate]]
+        if dy:
+            edge = ay + (1 if dy > 0 else 0)
+            runs.append(([(ax, edge), (bx + 1, edge)], style, [(g[0], edge) for g in gates], lawn))
+        else:
+            edge = ax + (1 if dx > 0 else 0)
+            runs.append(([(edge, ay), (edge, by + 1)], style, [(edge, g[1]) for g in gates], lawn))
     return runs
 
 
@@ -1929,6 +1970,18 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
             for x, y in patio_tiles:
                 claimed_bytes[y * w + x] = 1
 
+            # A Russian house stacks its winter firewood against the back wall: the
+            # mod's low woodpile (the game has none), facing out into the yard.
+            if (region == "ru" and lights is not None and yrng.random() < RU_WOODPILE_SHARE
+                    and _ru_woodpiles()):
+                face = ("S" if bdy > 0 else "N") if dy else ("E" if bdx > 0 else "W")
+                tile = _ru_woodpiles()[yrng.randrange(2)][face]
+                for u in (1, width - 2):
+                    if place(u, 0, None):
+                        wx, wy = at(u, 0)
+                        lights.append((wx, wy, 0, "Furniture", tile))
+                        break
+
             # Washing line along the back fence: the family and laundry yards,
             # on whichever side it was put.
             v_line = depth - 2
@@ -2053,6 +2106,8 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         if road_at[sy * w + sx]:
             continue
 
+        # A Russian garage cooperative is reached by a dirt track, not a road.
+        track = C.DIRT if region == "ru" and row.get("kind") == "garage" else C.DARK_ASPHALT
         previous = {start: None}
         queue = deque([(sx, sy, 0)])
         end = None
@@ -2091,7 +2146,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                         and not occupied_at[py * w + px]
                         and not claimed_bytes[py * w + px]
                         and (crossable_at[py * w + px] or paved_at[py * w + px])):
-                    paint(px, py, C.DARK_ASPHALT)
+                    paint(px, py, track)
                     painted.append((px, py))
         if drives is not None and painted:
             near_garage = painted[:min(len(painted), DRIVE_WIDTH * 5)]
