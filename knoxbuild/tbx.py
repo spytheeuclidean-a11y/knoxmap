@@ -316,6 +316,40 @@ def entrance_dressing(storey, rng) -> tuple[dict, list]:
     return awnings, steps
 
 
+MOSAIC_SHARE = 0.25       # of the Russian blocks that can carry one
+MOSAIC_WIDE = 6           # a mural is six tiles across; RUS_MOSAICS holds two per edge
+
+
+def mosaic_dressing(storeys, rng) -> dict[int, dict]:
+    """A Soviet mosaic on a blank south or east face: {storey: {(x, y): tile}}.
+
+    The murals are six wall overlays side by side, so a face needs six squares
+    in a row with no window or door in them on that storey. Only a south or east
+    wall is seen from the street. The top storey is tried first, then down to
+    the first; a block with no such face gets none.
+    """
+    art = C.RUS_MOSAICS
+    if len(storeys) < 3 or not art.get("N") or not art.get("W") or rng.random() >= MOSAIC_SHARE:
+        return {}
+    pick = rng.randrange(max(1, len(art["N"]) // MOSAIC_WIDE))
+    strips = {d: art[d][pick * MOSAIC_WIDE:(pick + 1) * MOSAIC_WIDE] for d in ("N", "W")}
+    strips["W"] = strips["W"][::-1]     # a west mural reads the other way along the wall
+    for level in range(len(storeys) - 1, 0, -1):
+        storey = storeys[level]
+        used = {(x, y, d) for x, y, d in list(storey.windows) + list(storey.doors)}
+        runs: dict[tuple[str, int], list[int]] = {}
+        for x, y, d in _outside_faces(storey.grid):
+            if (x, y, d) not in used:
+                runs.setdefault((d, x if d == "W" else y), []).append(y if d == "W" else x)
+        for (d, fixed), along in sorted(runs.items()):
+            along.sort()
+            for i in range(len(along) - MOSAIC_WIDE + 1):
+                if along[i + MOSAIC_WIDE - 1] - along[i] == MOSAIC_WIDE - 1:
+                    return {level: {((fixed, along[i] + k) if d == "W" else (along[i] + k, fixed)):
+                                    tile for k, tile in enumerate(strips[d])}}
+    return {}
+
+
 def _storefront_runs(storey, doors) -> list[tuple[str, int, int, int]]:
     """The ground floor's shop glass as straight runs of wall: (edge dir,
     fixed coordinate, first tile along, length). A run spans from its first
@@ -610,6 +644,10 @@ def render_tbx(plan: Plan | Building, name: str,
             storeys[0], random.Random(f"{name}:entrance"))
         for pos, tile in awnings.items():
             user_tiles.setdefault(0, {}).setdefault(pos, tile)
+    if style and style.get("mosaic"):
+        for level, tiles in mosaic_dressing(storeys, random.Random(f"{name}:mosaic")).items():
+            for pos, tile in tiles.items():
+                user_tiles.setdefault(level, {}).setdefault(pos, tile)
     # A depth-three flat roof walls in its storey with the cap entry's
     # CapGap tiles, which BuildingTemplates.txt sets to stucco - every top
     # floor came out stucco whatever the building was made of. Give each

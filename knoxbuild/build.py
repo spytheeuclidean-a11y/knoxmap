@@ -930,6 +930,13 @@ def pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
     use_erika = _erika_ready() and MELOS_STYLE_PCT <= mod_roll < MELOS_STYLE_PCT + ERIKA_STYLE_PCT
 
     kind = BORROWED_STYLE.get(kind or "", kind)
+    if region == "ru" and kind == "church":
+        from . import regional
+        from .layout import _project_russia_ready
+        church = (regional.ru_church_style(C.SPECIAL_STYLES["church"])
+                  if _project_russia_ready() else None)
+        if church:
+            return church
     # A Russian block is built from the ru pool, not the apartment's own walls.
     if (kind and (kind in C.SPECIAL_STYLES or kind in STATION_KINDS)
             and not (region == "ru" and kind == "apartment")):
@@ -2483,9 +2490,15 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     # Headstones in the churchyards, stores on the army bases: land uses that
     # are neither a building nor a colour of ground.
     from .props import place_props
+    from .layout import _project_russia_ready
+    rus_graves = region == "ru" and bool(_project_russia_ready())
+    plot_fences: list = []
     prop_placements, prop_counts = place_props(out_dir, map_name, bdir, occupied,
                                                areas, metres_per_tile,
-                                               seed=seed + 5)
+                                               seed=seed + 5, rus=rus_graves,
+                                               plot_fences=plot_fences)
+    n_yards = len(yard_fences)
+    yard_fences = list(yard_fences) + plot_fences
     # A steeple on each church, and the board a motel or a drive-in puts up by
     # the road (knoxbuild/landmarks.py). The rest of the skyline - water
     # towers, silos and transmission masts - is mapped as its own feature and
@@ -2512,7 +2525,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                            int(round(max(y for _x, y in px_ring))), what))
     landmark_placements, landmark_counts = place_landmarks(
         out_dir, map_name, bdir, occupied, rows, businesses,
-        metres_per_tile=metres_per_tile, seed=seed + 7)
+        metres_per_tile=metres_per_tile, seed=seed + 7,
+        dome=regional.ru_church_dome() if region == "ru" else None)
     if landmark_counts["steeples"] or landmark_counts["signs"]:
         print(f"landmarks             : {landmark_counts['steeples']} steeples, "
               f"{landmark_counts['signs']} roadside signs "
@@ -2581,7 +2595,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             veg_path=os.path.join(out_dir, f"{map_name}_veg.bmp"), region=region)
         # Fences go into the project alongside the buildings, but not into the
         # town zones: a fence lot spans its whole cell and would mark it all town.
-        job_structures = pool.submit(build_structures, out_dir, map_name, bdir)
+        job_structures = pool.submit(build_structures, out_dir, map_name, bdir,
+                                       ru_monuments=rus_graves)
         fence_placements, fence_tiles = job_fences.result()
         population = job_spawn.result() if job_spawn is not None else None
         paper_map = job_paper.result() if job_paper is not None else None
@@ -2734,7 +2749,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     print(f"zones                 : {n_park} parking, {n_town} town, {n_forage} forage, {n_nav} nav")
     print(f"petrol stations       : {n_pumps} pumps at {len(stations)} stations"
           f", {len(canopies)} canopies and {len(loose_fuel)} points")
-    print(f"front paths, yards    : {paths} houses, {len(yard_fences)} back yards")
+    print(f"front paths, yards    : {paths} houses, {n_yards} back yards")
     print(f"graves, army stores  : {prop_counts['graves']} graves, "
           f"{prop_counts['dumps']} stacks of stores")
     print(f"porch lights         : {len(porch_lights)} by front doors")
