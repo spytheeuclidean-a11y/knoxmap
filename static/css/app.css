@@ -727,7 +727,7 @@ summary .count { color: var(--muted); font-size: 12px; font-weight: 400; }
 .list-search:focus { outline: none; border-color: var(--accent); }
 .list-search.found-nothing { border-color: var(--warn); color: var(--warn); }
 .list-search[hidden] { display: none; }
-.out-of-search { display: none !important; }
+.out-of-region, .out-of-search { display: none !important; }
 
 .sketch-palette { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
 .sketch-pick { display: inline-flex; align-items: center; gap: 5px; cursor: pointer;

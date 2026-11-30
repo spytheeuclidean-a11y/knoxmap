@@ -84,6 +84,7 @@ module.exports = [
         mapNameForRequest: 'readonly',
         busyElsewhere: 'readonly',
         rememberMap: 'readonly',
+        followRegion: 'readonly',
         openedMap: 'writable',
         loadSketchGeoJSON: 'readonly',
         loadZones: 'readonly',

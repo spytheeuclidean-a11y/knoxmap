@@ -11,6 +11,7 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request, send_file
 
+import knoxfiles
 import knoxlog
 import knoxpaths
 from generator import osm
@@ -524,6 +525,39 @@ def api_settings():
         "limits": {k: list(v) for k, v in LIMITS.items()},
         "presets": {name: s.to_dict() for name, s in PRESETS.items()},
     })
+
+
+@bp.route("/api/region")
+def api_region():
+    """The region (knoxbuild/regional.py) Build would take this place for: the open map's, by what
+    was recorded and named on it, or, when the area drawn is another one, that area's."""
+    from knoxbuild import regional
+
+    sides = ("south", "west", "north", "east")
+    try:
+        box = {side: float(request.args[side]) for side in sides}
+    except (KeyError, ValueError):
+        box = None
+    map_dir = _map_dir(request.args.get("map", ""))
+    info = knoxfiles.read(str(map_dir / f"{map_dir.name}_info.json"), "what the map is", default={}) if map_dir else {}
+    made = (info or {}).get("bbox") or {}
+    if made and (box is None or all(abs(box[side] - made[side]) < 1e-4 for side in sides)):
+        geo = knoxfiles.read(str(map_dir / f"{map_dir.name}_buildings.geojson"), "the buildings", default={})
+        return jsonify({"region": regional.detect_region(
+            geo or {}, made, regional.map_country(str(map_dir), map_dir.name))})
+    if box is None:
+        return jsonify({"region": None})
+    return jsonify({"region": regional.detect_region({}, box, _country_here(box))})
+
+
+def _country_here(box: dict) -> str | None:
+    """The country Generate would record for this area, if its list is here: nothing is
+    downloaded for an area still being drawn."""
+    from knoxdata import cache, natural_earth
+    if not cache.fresh(natural_earth._file("countries"), natural_earth.TTL_DAYS):
+        return None
+    found = natural_earth.country_at((box["south"] + box["north"]) / 2, (box["west"] + box["east"]) / 2)
+    return (found or {}).get("iso") or None
 
 
 @bp.route("/api/servers")

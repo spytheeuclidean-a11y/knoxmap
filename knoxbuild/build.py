@@ -1497,6 +1497,11 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     elif settings.arch_style != "off":
         region = regional.detect_region(geo, bbox,
                                         regional.map_country(out_dir, map_name))
+    # The British layout (knoxbuild/uk): None unless the setting is on and the
+    # map is of Great Britain.
+    from . import uk
+    _british, geo = uk.start(out_dir, map_name, info, geo, proj, settings, region,
+                            should_stop, part_of_map=_stitch_out is not None)
     # Same rule as use_mod_tiles above: before the first building is styled.
     from .layout import use_project_russia_tiles
     use_project_russia_tiles(project_russia_wanted(
