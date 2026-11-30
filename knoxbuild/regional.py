@@ -321,6 +321,35 @@ def _banded(style: dict, series: str, by_name: dict) -> dict:
     return {**style, "band": {"exterior": entry, "rule": rule}}
 
 
+def _roof_kits(by_name: dict, mods: bool) -> list[dict]:
+    """The pitched roofs a private house may wear: the catalog's own kits, and with
+    Project Russia Tiles its slate and sheet slopes on the same caps."""
+    from . import catalog as C
+
+    kits, seen = [], set()
+    for style in C.HOUSE_STYLES:
+        roof = style.get("roof") or {}
+        key = ((roof.get("slopes") or {}).get("tiles") or {}).get("SlopeS1")
+        if key and key not in seen and roof.get("peaked", True):
+            seen.add(key)
+            kits.append(roof)
+    caps = (by_name.get("timber") or C.HOUSE_STYLES[0])["roof"].get("caps")
+    for item in (getattr(C, "RUS_ROOFS", []) or []) if mods else ():
+        kits.append({"slopes": item["entry"]["slopes"], "tops": item["entry"]["tops"],
+                     "peaked": True, "caps": caps})
+    return kits
+
+
+def _roofed(pool: list[dict], kits: list[dict]) -> list[dict]:
+    """Each private-house style under three roofs, so a street is not one roof."""
+    out = []
+    for i, style in enumerate(pool):
+        for j in range(3):
+            kit = kits[(i + j * 5) % len(kits)]
+            out.append({**style, "name": f"{style['name']}_r{i}{j}", "roof": kit})
+    return out
+
+
 def ru_house_styles(kind: str | None, levels: int | None = None) -> list[dict]:
     """The styles a Russian building of this kind is built from: "apartment" for
     a block, anything else a house. With Project Russia Tiles in use its walls
@@ -353,6 +382,8 @@ def ru_house_styles(kind: str | None, levels: int | None = None) -> list[dict]:
                 if inside:
                     style["interior"] = inside[i % len(inside)]["entry"]
                 pool.append(_banded(style, series, by_name) if series else style)
+        if not block and pool:
+            pool = _roofed(pool, _roof_kits(by_name, mods))
         _RU_STYLES[(kind, mods, series)] = pool
     return _RU_STYLES[(kind, mods, series)]
 
