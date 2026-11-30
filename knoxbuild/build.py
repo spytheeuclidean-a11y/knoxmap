@@ -1500,7 +1500,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     # The British layout (knoxbuild/uk): None unless the setting is on and the
     # map is of Great Britain.
     from . import uk
-    _british, geo = uk.start(out_dir, map_name, info, geo, proj, settings, region,
+    british, geo = uk.start(out_dir, map_name, info, geo, proj, settings, region,
                             should_stop, part_of_map=_stitch_out is not None)
     # Same rule as use_mod_tiles above: before the first building is styled.
     from .layout import use_project_russia_tiles
@@ -1598,6 +1598,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
 
     areas = AreaIndex.load(out_dir, map_name, proj)
     points = _points_of_use(out_dir, info, map_name, proj)
+    if british:
+        points = uk.placement.move_points(british, points)
     points_taken: set = set()
     with_uses = 0
     # (x0, y0, mask, storeys, kind) for the population estimate.
@@ -1670,6 +1672,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         return isinstance(oid, int) and not isinstance(oid, bool) and -1_000_000_000 < oid < 0
 
     order.sort()
+    if british:                  # what it placed goes first, where it placed it
+        order.sort(key=lambda o: "uk:placed" not in geo["features"][o[1]]["properties"])
     # A town laid out for the game rather than copied from the survey: about
     # half the ordinary houses left out and what stays grown to a size worth
     # walking into, landmarks kept whatever and placed first so the ground a
@@ -1826,6 +1830,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     has_terminal = any(classify_building(f.get("properties") or {}) == "terminal"
                        for f in geo["features"])
     fp_session = FootprintSession(occupied, avoid=road_weight, lots=lots)
+    if british:                  # its buildings are placed here, not by the compiled placer
+        fp_session.close()
     try:
         for placed_so_far, (_neg_area, i, px, retry) in enumerate(candidates()):
           # Between buildings: nothing is written to disk until the whole run
@@ -1843,7 +1849,11 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           # is left of the outline, so a scrap of it is not a reason to lose it.
           named = classify_building(feat.get("properties") or {}) not in (None, "house")
           house_box_tiles = None if named else MANSION_M2 / metres_per_tile ** 2
-          if retry:
+          as_placed = british is not None and "uk:placed" in feat["properties"]
+          if as_placed:
+              fp, reason = footprint.place(px, occupied, min_side=3, lots=lots,
+                                           alignment="real", settle=False)
+          elif retry:
               # A building past max_size is not thrown away any more: the
               # factory and the hangar are the landmarks a place is known by,
               # and dropping them left a hole exactly where the eye looks. The
@@ -1875,7 +1885,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               skipped[reason] += 1
               note_left_out(feat, reason)
               continue
-          if (not named and settings.building_alignment != "real"
+          if (not named and not as_placed and settings.building_alignment != "real"
                   and fp.tiles * metres_per_tile ** 2 < MANSION_M2):
               # Houses are boxes: take the notches out of a traced L, U or T.
               fill_notches(fp, occupied, road_weight, lots)

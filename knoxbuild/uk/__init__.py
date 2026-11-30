@@ -10,9 +10,18 @@ so the map comes back as it was when the setting is switched off.
 """
 from __future__ import annotations
 
-from . import lidar
+import os
+
+import numpy as np
+from generator import pz_colors as C
+
+from ..bitmaps import read_rgb, same_colour
+from ..street_context import _road_weight
+from . import lidar, placement
 from .mapdata import MapData
 
+CARRIAGE = (C.MEDIUM_ASPHALT, C.DARKEST_ASPHALT, C.DARK_POTHOLE, C.LIGHT_POTHOLE)
+RAIL = 8                 # street_context._road_weight's railway
 SCALE_SLACK = 0.01       # the rules count a square as a metre
 
 
@@ -23,6 +32,8 @@ class Layout:
         self.data = data
         self.heights = heights
         self.outlines = data.outlines()
+        self.placed = None       # placement.Placed
+        self.rail = None         # where the railway is, with the square round it
 
     def bng(self, poly):
         """A shape in the real map's tiles, in British National Grid metres."""
@@ -59,7 +70,17 @@ def start(out_dir: str, map_name: str, info: dict, geo: dict, proj, settings,
     geo, counted = storeys(layout, geo)
     print("British layout        : on, " + (f"{counted} buildings' storeys from the LiDAR"
                                             if layout.heights else "no LiDAR here"))
+    ground = read_rgb(_ground(out_dir, map_name), crop=(proj.height, proj.width))
+    carriage = np.any([same_colour(ground, c) for c in CARRIAGE], axis=0)
+    layout.rail = _road_weight(out_dir, map_name, proj) >= RAIL
+    geo, layout.placed = placement.place(layout, geo, carriage | layout.rail)
     return layout, geo
+
+
+def _ground(out_dir: str, map_name: str) -> str:
+    """The ground as Generate drew it, before any Build painted paths on it."""
+    base = os.path.join(out_dir, f"{map_name}_ground_base.bmp")
+    return base if os.path.exists(base) else os.path.join(out_dir, f"{map_name}.bmp")
 
 
 def storeys(layout: Layout, geo: dict) -> tuple[dict, int]:
