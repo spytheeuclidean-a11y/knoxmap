@@ -87,6 +87,13 @@ CEMETERY_BENCH_W = (
     "furniture_seating_outdoor_01_009",
     "furniture_seating_outdoor_01_008",
 )
+# graveyard_loz (Project Russia Tiles): each sprite is a whole plot, bed and stone or
+# cross in one tile. Even numbers face east and odd south, which is the order the
+# vanilla sheet's N and W headstones come in. Read off the sheet, not decoded.
+RUS_STONES = (0, 2, 6, 12, 14, 28, 30)
+RUS_CROSSES = (4, 8, 10, 16, 18, 22, 24, 26, 34, 36, 38)
+RUS_CROSS_SHARE = 0.45
+PLOT_FENCE = "black_metal"     # the small iron railing round a plot (knoxbuild/fences.py)
 CROSS_SHARE = 0.10         # of the graves, a wooden cross instead of a stone
 MONUMENT_SHARE = 0.05      # paved 2x2 family plot with statue or twin stones
 MOUND_SHARE = 0.65         # filled earth mound in front of the headstone
@@ -194,6 +201,8 @@ def _place_cemetery(
     put_layer,
     rng: random.Random,
     point_cls,
+    rus: bool = False,
+    plots: list | None = None,
 ) -> int:
     """Lay out one cemetery with paved paths, a focal plaza, and neat grave rows."""
     minx, miny, maxx, maxy = (int(v) for v in poly.bounds)
@@ -272,6 +281,8 @@ def _place_cemetery(
 
     def place_family_monument(gx: int, gy: int) -> bool:
         """A paved 2x2 family plot with an angel statue or twin tall stones."""
+        if rus:
+            return False
         footprint = [(gx, gy), (gx + 1, gy), (gx, gy + 1), (gx + 1, gy + 1)]
         if not all(can_use(px, py) for px, py in footprint):
             return False
@@ -301,6 +312,14 @@ def _place_cemetery(
         fx, fy = (gx, gy + 1) if orient_n else (gx + 1, gy)
         if not (can_use(gx, gy) and can_use(fx, fy)):
             return False
+        if rus:
+            n = rng.choice(RUS_CROSSES if rng.random() < RUS_CROSS_SHARE else RUS_STONES)
+            put_layer(gx, gy, LAYER, f"graveyard_loz_{n + (0 if orient_n else 1):03d}",
+                      block=True)
+            put_layer(fx, fy, "", "", block=True)
+            if plots is not None:
+                plots.append((gx, gy, 1 if orient_n else 2, 2 if orient_n else 1))
+            return True
         stone = rng.choice(crosses if rng.random() < CROSS_SHARE else headstones)
         if rng.random() < MOUND_SHARE:
             put_layer(gx, gy, "FloorFurniture", mound[0], block=False)
@@ -392,8 +411,13 @@ def _place_supply_dumps(polys: list, gap: int, min_m2: float, cap: int,
 
 def place_props(out_dir: str, map_name: str, bdir: str, occupied: np.ndarray,
                 areas, metres_per_tile: float,
-                seed: int = 0x6FADE) -> tuple[list, dict]:
+                seed: int = 0x6FADE, rus: bool = False,
+                plot_fences: list | None = None) -> tuple[list, dict]:
     """Headstones in the cemeteries and stores on the army bases.
+
+    `rus` lays Project Russia's graves (whole plots, stones and wooden crosses) and
+    appends a ring of iron railing round each to `plot_fences`, as knoxbuild/fences.py
+    takes them; the fence pass leaves out any that meet a mapped fence.
 
     Returns (placements, counts). Tiles already taken by a building, a road or
     water are left alone, and anything put down is cleared of trees so a
@@ -444,14 +468,19 @@ def place_props(out_dir: str, map_name: str, bdir: str, occupied: np.ndarray,
 
     across = max(2, step(GRAVE_SPACING_M))
     row_pitch = max(3, step(GRAVE_ROW_M))
+    plots: list | None = [] if rus else None
     for poly in cemeteries:
         if counts["graves"] >= MAX_GRAVES:
             break
         counts["graves"] += _place_cemetery(
             poly, width, height, across, row_pitch,
             MAX_GRAVES - counts["graves"],
-            blocked, put_layer, rng, Point,
+            blocked, put_layer, rng, Point, rus=rus, plots=plots,
         )
+
+    if plots and plot_fences is not None:
+        plot_fences.extend(([(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)], PLOT_FENCE)
+                           for x, y, w, h in plots)
 
     counts["dumps"] = _place_supply_dumps(
         bases, step(DUMP_EVERY_M), DUMP_MIN_M2, MAX_DUMPS,
