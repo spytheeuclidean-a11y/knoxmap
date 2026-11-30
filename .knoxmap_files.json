@@ -122,6 +122,7 @@
     "knoxbuild/data/catalog_tables.json.gz",
     "knoxbuild/data/melos_catalog.json.gz",
     "knoxbuild/data/project_russia_catalog.json.gz",
+    "knoxbuild/dachas.py",
     "knoxbuild/designer.py",
     "knoxbuild/entrances.py",
     "knoxbuild/fences.py",
