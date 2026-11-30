@@ -1449,7 +1449,8 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                 lights: list | None = None,
                 fronts: set | None = None,
                 structures: list | None = None,
-                region: str | None = None) -> tuple[int, list]:
+                region: str | None = None,
+                dachas: list | None = None) -> tuple[int, list]:
     """Dress houses and connect mapped garages. Return houses dressed and fences.
 
     Each drive's parking space, (x, y, width, height) at its house end, is
@@ -2153,6 +2154,17 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
             xs, ys = [point[0] for point in near_garage], [point[1] for point in near_garage]
             drives.append((min(xs), min(ys), max(xs) - min(xs) + 1,
                            max(ys) - min(ys) + 1))
+
+    # Dacha plots on allotment land (Russian maps; `dachas` is its polygons, in tiles).
+    if dachas and veg is not None and structures is not None:
+        from .dachas import dress_dachas, mod_woodpiles
+        from .layout import _project_russia_ready
+
+        def setveg(x, y, colour):
+            veg[y, x] = colour
+
+        dress_dachas(dachas, free, paint, setveg, fences, structures, lights,
+                     mod_woodpiles(), bool(_project_russia_ready()))
 
     # The works: a tarmac yard round each, and what stands in it.
     from types import SimpleNamespace

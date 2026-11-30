@@ -96,6 +96,12 @@ class AreaIndex:
                     items.append((part, props))
         return cls(items)
 
+    def dacha_shapes(self) -> list:
+        """Polygons mapped landuse=allotments or garden: the ground a dacha settlement stands on."""
+        return [shape for shape, props in self._items
+                if props.get("landuse") in ("allotments", "garden")
+                or props.get("leisure") == "garden"]
+
     def around(self, x: float, y: float) -> dict | None:
         """The most specific area containing a point: the smallest one.
 
