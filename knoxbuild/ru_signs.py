@@ -73,9 +73,10 @@ PLATE = ("RUS_namesigns_03", 46, 47)      # blank white plate on a post, two fac
 BOARD = ("RUS_SignCity", 57, 58)          # blank blue board on a post, two facings
 SHOP_REACH = 4
 MAX_SHOP_SIGNS = 3000
-MAX_PLATES = 400
-JUNCTION_CELL = 16
+MAX_PLATES = 150
+JUNCTION_CELL = 32
 EDGE_BAND = 3
+MAX_BOARDS = 12
 
 
 def word_for(tags: dict) -> str | None:
@@ -222,7 +223,7 @@ def _entrances(g: _Grid) -> int:
             continue
         groups = np.split(idx, np.nonzero(np.diff(idx) > 1)[0] + 1)
         for grp in groups:
-            if len(grp) < 4:
+            if len(grp) < 5 or n >= MAX_BOARDS:
                 continue
             x, y = at(int(grp[0]))       # the near kerb of the road
             spot = g.spot(x, y, 2)
