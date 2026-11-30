@@ -316,6 +316,8 @@ def entrance_dressing(storey, rng) -> tuple[dict, list]:
     return awnings, steps
 
 
+METAL_DOOR_SHARE = 0.9    # of a Russian block's buildings: fixtures_doors_02 red and black metal
+METAL_DOORS = (("fixtures_doors_02", 8), ("fixtures_doors_02", 12))
 MOSAIC_SHARE = 0.25       # of the Russian blocks that can carry one
 MOSAIC_WIDE = 6           # a mural is six tiles across; RUS_MOSAICS holds two per edge
 
@@ -512,6 +514,7 @@ def render_tbx(plan: Plan | Building, name: str,
     roof30 = False
     # A second exterior wall over some storeys: a Russian block's colour bands.
     band_idx, band_levels = 0, frozenset()
+    metal_door = 0          # a Russian block's street doors are almost always metal
 
     if style:
         C._complete_window_cutouts(style["exterior"])
@@ -538,6 +541,11 @@ def render_tbx(plan: Plan | Building, name: str,
         trim_idx = _add(entries, style.get("trim"))
         shutters_idx = _add(entries, style.get("shutters"))
         grime_idx = _add(entries, style.get("grime"))
+        if style.get("entrance") and random.Random(f"{name}:metaldoor").random() < METAL_DOOR_SHARE:
+            sheet, first = random.Random(f"{name}:metaldoor2").choice(METAL_DOORS)
+            metal_door = _add(entries, {"category": "doors", "tiles": {
+                k: f"{sheet}_{first + i:03d}" for i, k in
+                enumerate(("West", "North", "WestOpen", "NorthOpen"))}})
         if style.get("band"):
             from .regional import ru_band_levels
             band_idx = _add(entries, style["band"]["exterior"])
@@ -960,6 +968,7 @@ def render_tbx(plan: Plan | Building, name: str,
         garage_tiles = sorted(getattr(storey, "garage_door_tiles", ()),
                               key=lambda edge: edge[0] if edge[2] == "N" else -edge[1])
 
+        outside = set(_outside_faces(storey.grid)) if metal_door else ()
         for x, y, direction in storey.doors:
             # In the shop glass: a glass door, framed by the glass wall itself.
             shop_door = level == 0 and (x, y, direction) in glazed
@@ -979,7 +988,9 @@ def render_tbx(plan: Plan | Building, name: str,
             else:
                 attrs = [("type", "door"), ("FrameTile", 0 if shop_door else C.DOOR_FRAME),
                          ("x", x), ("y", y), ("dir", direction),
-                         ("Tile", store_door if shop_door else C.DOOR)]
+                         ("Tile", store_door if shop_door else
+                          metal_door if metal_door and level == 0 and (x, y, direction) in outside
+                          else C.DOOR)]
             out.append(f"  <object{_attrs(attrs)}/>")
         # The railing round the hole in this floor, one run per edge. A wall
         # object overrides what the room adjacency would have drawn, which is

@@ -137,6 +137,10 @@ class Entrances(unittest.TestCase):
         # the canopy is no painted awning but a slab laid outside (ru_balconies), so the step is
         # all the building file itself carries
         self.assertNotIn("walls_decoration_01_069", text)
+        # nearly every block has metal street doors
+        metal = sum("fixtures_doors_02_0" in _plain(lambda n=n: render_tbx(b, f"b{n}", style=style))
+                    for n in range(40))
+        self.assertGreaterEqual(metal, 30)
 
 
 class Loggias(unittest.TestCase):

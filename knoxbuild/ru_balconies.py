@@ -118,6 +118,18 @@ def _objects(floor: str, kind: str):
         yield int(m.group(1)), int(m.group(2)), m.group(3)
 
 
+def _roof_tile(path: str) -> str | None:
+    """The flat-roof tile a building file lays on its roof, so a balcony's ceiling matches it."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    top = re.search(r'RoofTop="(\d+)"', text)
+    entries = re.findall(r'<tile_entry category="[^"]+">(.*?)</tile_entry>', text, re.S)
+    if not top or int(top.group(1)) > len(entries):
+        return None
+    found = re.search(r'enum="West1" tile="([^"]+)"', entries[int(top.group(1)) - 1])
+    return found.group(1) if found else None
+
+
 def _clear_doorways(text: str, doors: list) -> str:
     """Take away the furniture standing on the two squares inside each balcony door, so a
     player can walk out. A piece is dropped whole, however many squares it covers."""
@@ -206,6 +218,7 @@ def place_ru_balconies(bdir: str, map_name: str, rows: list[dict], width: int, h
         look = _front(rng)
         door_set = rng.randrange(len(DOORS))
         floor_tile = catalog.EXTRA_FLOORS[rng.choice(FLOORS)]
+        roof_tile = _roof_tile(path) or floor_tile
         for face, edge, step in (("S", "N", (1, 0)), ("E", "W", (0, 1))):
             # the street-facing windows of the first storey above the ground
             spots = sorted((x, y) for x, y, d in _objects(floors[1], "window") if d == edge
@@ -268,7 +281,7 @@ def place_ru_balconies(bdir: str, map_name: str, rows: list[dict], width: int, h
                     # an enclosed balcony has a ceiling: a slab over its top deck
                     top = max(m[0] for m in doors_made[-column:]) + 1
                     for a, b in deck:
-                        tiles.append((tx + a, ty + b, top, "Floor", floor_tile))
+                        tiles.append((tx + a, ty + b, top, "Floor", roof_tile))
                 if column:
                     counts["balconies"] += 1
                 else:
