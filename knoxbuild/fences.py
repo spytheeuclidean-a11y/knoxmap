@@ -114,16 +114,68 @@ def _tile(n: int) -> str:
     return f"fencing_01_{n:03d}"
 
 
+# A Russian private plot's fence is one of these, picked per plot (docs/RUSSIA_OVERHAUL_PLAN.md,
+# step 3). With Project Russia Tiles it is a row of the mod's village fences (a colour each,
+# C.RUS_FENCES); without, the game's own tall and low fences stand in. Only a ru build asks
+# for them, and only yards.py's two boards ("tall_wooden", "short_wooden") are swapped.
+RU_PLOT_TALL = 8
+RU_PLOT_LOW = 4
+_RU_VANILLA_TALL = ("tall_wooden", "tall_wooden", "tall_corrugated", "tall_corrugated",
+                    "tall_concrete", "tall_chainlink", "tall_wooden", "tall_corrugated")
+_RU_VANILLA_LOW = ("short_wooden", "short_picket", "short_chainlink", "short_wooden")
+
+
+def _ru_plot_styles(styles: dict, gates: dict, mod_rows: bool) -> None:
+    """Add `ru_tall_0..` and `ru_low_0..` to a palette, in place."""
+    rows = {"high": [], "small": []}
+    if mod_rows:
+        for name, row in sorted(C.RUS_FENCES.items()):
+            if "_fence_high_" in name:
+                rows["high"].append(row)
+            elif "_fence_small_" in name:
+                rows["small"].append(row)
+    for tag, count, base, vanilla in (("tall", RU_PLOT_TALL, "tall_wooden", _RU_VANILLA_TALL),
+                                      ("low", RU_PLOT_LOW, "short_wooden", _RU_VANILLA_LOW)):
+        mine = rows["high" if tag == "tall" else "small"]
+        for i in range(count):
+            name = f"ru_{tag}_{i}"
+            if mine:
+                # Spread over the sheet's rows, so eight plots are eight colours.
+                row = mine[(i * len(mine)) // count]
+                styles[name] = {role: tile for role, tile in row.items()}
+                gates[name] = GATES[base]       # the game's gate; the mod's are not catalogued
+            else:
+                styles[name] = styles[vanilla[i % len(vanilla)]]
+                if vanilla[i % len(vanilla)] in GATES:
+                    gates[name] = GATES[vanilla[i % len(vanilla)]]
+
+
+def ru_plot_style(style: str, pts) -> str:
+    """The Russian plot fence for a yards.py board at these points, stable per place."""
+    if style not in ("tall_wooden", "short_wooden"):
+        return style
+    x, y = pts[0]
+    pick = ((int(x) * 73856093) ^ (int(y) * 19349663) ^ 0x5BD1E995) >> 4
+    return (f"ru_tall_{pick % RU_PLOT_TALL}" if style == "tall_wooden"
+            else f"ru_low_{pick % RU_PLOT_LOW}")
+
+
 FENCE_TILE_PROFILE = "fence_tiles.json"
 FENCE_TILE_DEPENDENCIES = "fence_tile_dependencies.json"
 TILE_ROLES = {"west1", "west2", "north1", "north2", "nw"}
 
 
-def _palette(out_dir: str, allow_mod_tiles: bool) -> tuple[dict, dict, str | None, set[str]]:
-    """Read a project's optional replacement tiles for individual fence styles."""
+def _palette(out_dir: str, allow_mod_tiles: bool,
+             russia: bool | None = None) -> tuple[dict, dict, str | None, set[str]]:
+    """Read a project's optional replacement tiles for individual fence styles.
+
+    `russia` is None for any map but a Russian one; True or False says whether
+    Project Russia Tiles may be used, and adds the Russian plot fences."""
     styles = {style: {role: _tile(number) for role, number in tiles.items()}
               for style, tiles in STYLES.items()}
     gates = dict(GATES)
+    if russia is not None:
+        _ru_plot_styles(styles, gates, russia)
     path = os.path.join(out_dir, FENCE_TILE_PROFILE)
     if not allow_mod_tiles or not os.path.isfile(path):
         return styles, gates, None, set()
@@ -146,7 +198,8 @@ def _palette(out_dir: str, allow_mod_tiles: bool) -> tuple[dict, dict, str | Non
         if ("gate_w" in tiles) != ("gate_n" in tiles):
             raise knoxfiles.Damaged(f"{path}: {style} needs both gate_w and gate_n or neither.")
         for role, tile in tiles.items():
-            prefix = "fixtures_doors_fences_" if role.startswith("gate_") else "fencing_"
+            prefix = ("fixtures_doors_fences_" if role.startswith("gate_")
+                      else "(?:fencing_|MV_RUS_village_fence_)")
             if not isinstance(tile, str) or not re.fullmatch(prefix + r"\w+_[0-9]+", tile):
                 raise knoxfiles.Damaged(f"{path}: invalid {role} tile for {style}: {tile!r}.")
         styles[style] = {role: tile for role, tile in tiles.items() if not role.startswith("gate_")}
@@ -422,7 +475,8 @@ def build_fences(out_dir: str, map_name: str, proj, occupied, areas,
                  bdir: str, extra: list | None = None,
                  keep_clear: set | None = None, *, mapped_lines=None,
                  core: tuple[int, int, int, int] | None = None,
-                 allow_mod_tiles: bool = True, road_hierarchy=None) -> tuple[list, int]:
+                 allow_mod_tiles: bool = True, road_hierarchy=None,
+                 russia: bool | None = None) -> tuple[list, int]:
     """Write one fence .tbx per map cell that has fences. Returns placements.
 
     `keep_clear` is a set of (x, y) tiles - the ground in front of each door - that no fence
@@ -439,7 +493,7 @@ def build_fences(out_dir: str, map_name: str, proj, occupied, areas,
             knoxfiles.write(dependencies, {})
         return [], 0
 
-    styles, gate_tiles, mod_id, custom_tiles = _palette(out_dir, allow_mod_tiles)
+    styles, gate_tiles, mod_id, custom_tiles = _palette(out_dir, allow_mod_tiles, russia)
     map_h, map_w = occupied.shape
 
     def building_at(x: int, y: int) -> bool:
@@ -495,6 +549,8 @@ def build_fences(out_dir: str, map_name: str, proj, occupied, areas,
     drawn = _mapped_lines([pts for pts, _style, _real in todo])
     for item in extra or ():
         pts, style = item[0], item[1]
+        if russia is not None:
+            style = ru_plot_style(style, pts)
         if _crosses(pts, drawn):
             continue
         for gx, gy in (item[2] if len(item) > 2 else ()):

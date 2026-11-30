@@ -261,6 +261,33 @@ RU_BASES = {"apartment": ("panel", "panel", "brick", "brick", "painted"),
 RU_MOD_WALLS = {"apartment": ("panel", "brick"),
                 "house": ("timber", "brick", "plaster")}
 
+# Project Russia's walls in the pool, by what is being built and how often (repeats
+# in the pool are weights). Read off the sprites, not the groups' names: every
+# entry is a wall, but the panel group's dark charcoal and dark green sets and its
+# half-open "020" window pieces read wrong on a block, so they are left out. The
+# panels are the pastel `RUS_Walls_house_08` sets (cream 000, mint 032, blue 048,
+# beige 064, peach 080), the grey concrete `podjezd` 004 pieces and the two-tone
+# `house_09` ones; silicate (white) brick is `house_04_000` and `podjezd_2_000`.
+# By decade: the 1950s-60s five-storey series in pale panel and silicate brick, the
+# 1970s-80s nine-storey in pastel and grey panel, the later towers in two-tone
+# panel and red brick. About 60-65% of the pool is the mod's when it is on, the
+# rest the game's own styles, where it was 86-89% with every wall in once.
+_P8, _P9, _PJ = "RUS_Walls_house_08_", "RUS_Walls_house_09_", "podjezd_walls_outside_"
+RU_MOD_WEIGHTS = {
+    "khrushchyovka": (_P8 + "000", _P8 + "032", _P8 + "064", "RUS_Walls_house_04_000",
+                      _PJ + "2_000", "walls_extr_loz_016"),
+    "brezhnevka": (_P8 + "000", _P8 + "048", _P8 + "080", _PJ + "1_004", _PJ + "2_004",
+                   _P9 + "016", _P8 + "032"),
+    "tower": (_P9 + "016", _P9 + "056", _PJ + "1_004", _PJ + "2_004", _PJ + "1_064",
+              "more_walls_ddd_01_024"),
+    "apartment": (_P8 + "000", _P8 + "048", _P8 + "064", _PJ + "1_004", "RUS_Walls_house_04_000",
+                  _PJ + "1_064", "walls_extr_loz_016", _PJ + "2_000"),
+    "house": ("RUS_Exterior_Walls_22_000", "RUS_Exterior_Walls_22_064",
+              "RUS_Exterior_Walls_22_112", "walls_ext6r_loz_000", "more_walls_ddd_01_072",
+              "walls_wood_extr_loz_016", "walls_extr_loz_016", "more_walls_ddd_01_024",
+              "RUS_Rybinsk01_024", "RUS_Rybinsk02_090"),
+}
+
 _RU_STYLES: dict = {}
 
 
@@ -321,6 +348,35 @@ def _banded(style: dict, series: str, by_name: dict) -> dict:
     return {**style, "band": {"exterior": entry, "rule": rule}}
 
 
+def _roof_kits(by_name: dict, mods: bool) -> list[dict]:
+    """The pitched roofs a private house may wear: the catalog's own kits, and with
+    Project Russia Tiles its slate and sheet slopes on the same caps."""
+    from . import catalog as C
+
+    kits, seen = [], set()
+    for style in C.HOUSE_STYLES:
+        roof = style.get("roof") or {}
+        key = ((roof.get("slopes") or {}).get("tiles") or {}).get("SlopeS1")
+        if key and key not in seen and roof.get("peaked", True):
+            seen.add(key)
+            kits.append(roof)
+    caps = (by_name.get("timber") or C.HOUSE_STYLES[0])["roof"].get("caps")
+    for item in (getattr(C, "RUS_ROOFS", []) or []) if mods else ():
+        kits.append({"slopes": item["entry"]["slopes"], "tops": item["entry"]["tops"],
+                     "peaked": True, "caps": caps})
+    return kits
+
+
+def _roofed(pool: list[dict], kits: list[dict]) -> list[dict]:
+    """Each private-house style under three roofs, so a street is not one roof."""
+    out = []
+    for i, style in enumerate(pool):
+        for j in range(3):
+            kit = kits[(i + j * 5) % len(kits)]
+            out.append({**style, "name": f"{style['name']}_r{i}{j}", "roof": kit})
+    return out
+
+
 def ru_house_styles(kind: str | None, levels: int | None = None) -> list[dict]:
     """The styles a Russian building of this kind is built from: "apartment" for
     a block, anything else a house. With Project Russia Tiles in use its walls
@@ -343,7 +399,9 @@ def ru_house_styles(kind: str | None, levels: int | None = None) -> list[dict]:
             donor = by_name.get("panel" if block else "timber") or by_name[RU_BASES[kind][0]]
             inside = getattr(C, "RUS_INTERIOR_WALLS", []) or []
             groups = getattr(C, "RUS_EXTERIOR_WALLS", {}) or {}
-            walls = [(g, w) for g in RU_MOD_WALLS[kind] for w in groups.get(g, ())]
+            wanted = RU_MOD_WEIGHTS[series or kind]
+            by_wall = {w["name"]: (g, w) for g in RU_MOD_WALLS[kind] for w in groups.get(g, ())}
+            walls = [by_wall[n] for n in wanted if n in by_wall]
             for i, (group, wall) in enumerate(walls):
                 style = _russian(donor, block)
                 if group != "timber":
@@ -355,6 +413,8 @@ def ru_house_styles(kind: str | None, levels: int | None = None) -> list[dict]:
                 pool.append(_banded(style, series, by_name) if series else style)
         if mods and block:      # a share of these get a Soviet mosaic (tbx.mosaic_dressing)
             pool = [{**s, "mosaic": True} for s in pool]
+        if not block and pool:
+            pool = _roofed(pool, _roof_kits(by_name, mods))
         _RU_STYLES[(kind, mods, series)] = pool
     return _RU_STYLES[(kind, mods, series)]
 
