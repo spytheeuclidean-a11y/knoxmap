@@ -118,6 +118,31 @@ def _objects(floor: str, kind: str):
         yield int(m.group(1)), int(m.group(2)), m.group(3)
 
 
+def _clear_doorways(text: str, doors: list) -> str:
+    """Take away the furniture standing on the two squares inside each balcony door, so a
+    player can walk out. A piece is dropped whole, however many squares it covers."""
+    from .buildtiles import parse_tbx
+    b = parse_tbx(text)
+    parts = text.split("<floor>")
+    for z, x, y, d, _k in doors:
+        step = (0, -1) if d == "N" else (-1, 0)
+        want = {(x + step[0] * i, y + step[1] * i) for i in (1, 2)}
+        for o in b.floors[z].objects:
+            if o.get("type") != "furniture":
+                continue
+            idx = int(o.get("FurnitureTiles", -1))
+            if not 0 <= idx < len(b.furniture) or b.furniture[idx]["layer"].startswith(("Wall", "Roof")):
+                continue
+            cells = {(int(o["x"]) + dx, int(o["y"]) + dy)
+                     for dx, dy, _n in b.furniture[idx]["orients"].get(o.get("orient", "N"), [])}
+            if cells & want:
+                parts[z + 1] = re.sub(
+                    r'\s*<object type="furniture"[^>]*? x="%s" y="%s"[^>]*FurnitureTiles="%d"[^>]*/>|'
+                    r'\s*<object type="furniture"[^>]*FurnitureTiles="%d"[^>]*? x="%s" y="%s"[^>]*/>'
+                    % (o["x"], o["y"], idx, idx, o["x"], o["y"]), "", parts[z + 1], count=1)
+    return "<floor>".join(parts)
+
+
 def _glass_doors(path: str, doors: list) -> None:
     """Make each (floor, x, y, dir, door set) window of the building file a glass door."""
     with open(path, encoding="utf-8") as f:
@@ -137,6 +162,8 @@ def _glass_doors(path: str, doors: list) -> None:
             f'<object type="door" FrameTile="{catalog.DOOR_FRAME}" x="{x}" y="{y}" '
             f'dir="{d}" Tile="{first + sets.index(k)}"/>', parts[z + 1], count=1)
     text = "<floor>".join(parts)
+    text = _clear_doorways(text, doors)
+    last = text.rindex("</tile_entry>") + len("</tile_entry>" + nl)
     text = text[:last] + entries + text[last:]
     used = "".join(f" {first + i}" for i in range(len(sets)))
     text = re.sub(r"(<used_tiles>[^<]*)(</used_tiles>)", lambda m: m.group(1) + used + m.group(2),
@@ -175,6 +202,10 @@ def place_ru_balconies(bdir: str, map_name: str, rows: list[dict], width: int, h
         doors = {(x, y, d) for x, y, d in _objects(floors[0], "door")}
         doors_made: list = []
         rng = random.Random(seed ^ (tx * 2246822519) ^ (ty * 3266489917))
+        # one look, door and floor for the whole building, as a block's balconies are alike
+        look = _front(rng)
+        door_set = rng.randrange(len(DOORS))
+        floor_tile = catalog.EXTRA_FLOORS[rng.choice(FLOORS)]
         for face, edge, step in (("S", "N", (1, 0)), ("E", "W", (0, 1))):
             # the street-facing windows of the first storey above the ground
             spots = sorted((x, y) for x, y, d in _objects(floors[1], "window") if d == edge
@@ -207,9 +238,6 @@ def place_ru_balconies(bdir: str, map_name: str, rows: list[dict], width: int, h
                     continue
                 last = along
                 (a0, b0), (a1, b1) = deck[0], deck[-1]
-                look = _front(rng)
-                door_set = rng.randrange(len(DOORS))
-                floor_tile = catalog.EXTRA_FLOORS[rng.choice(FLOORS)]
                 column = 0
                 for z in range(1, min(levels, len(floors))):
                     # a flat opens onto its balcony through its window, which becomes a door
@@ -257,17 +285,32 @@ def place_ru_balconies(bdir: str, map_name: str, rows: list[dict], width: int, h
             outside = _outside_doors(os.path.join(bdir, row["file"]))
         except OSError:
             continue
+        # the squares outside each street door, a pair of doors being one run of squares
+        runs: dict = {}
         for ox, oy, ix, iy in outside:
-            if (ox - ix, oy - iy) not in ((0, 1), (1, 0)):
-                continue                  # only a south or east door is seen from the street
-            along = (1, 0) if oy > iy else (0, 1)
-            slab = [(tx + ox + along[0] * k, ty + oy + along[1] * k) for k in (-1, 0, 1)]
-            if any(not (0 <= a < width and 0 <= b < height) or taken[b, a] or (a, b) in deck_all
-                   for a, b in slab):
-                continue
-            tiles += [(a, b, 1, "Floor", CANOPY) for a, b in slab]
-            deck_all.update(slab)
-            counts["canopies"] = counts.get("canopies", 0) + 1
+            if (ox - ix, oy - iy) in ((0, 1), (1, 0)):       # a south or east door only
+                south = oy > iy
+                runs.setdefault((south, oy if south else ox), []).append(ox if south else oy)
+        for (south, fixed), along in runs.items():
+            along = sorted(set(along))
+            groups, run = [], [along[0]]
+            for t in along[1:]:
+                if t == run[-1] + 1:
+                    run.append(t)
+                else:
+                    groups.append(run)
+                    run = [t]
+            groups.append(run + [])
+            for run in groups:
+                if len(run) == 1:
+                    run = [run[0], run[0] + 1]          # a canopy is never narrower than two
+                slab = [(tx + t, ty + fixed) if south else (tx + fixed, ty + t) for t in run]
+                if any(not (0 <= a < width and 0 <= b < height) or taken[b, a] or (a, b) in deck_all
+                       for a, b in slab):
+                    continue
+                tiles += [(a, b, 1, "Floor", CANOPY) for a, b in slab]
+                deck_all.update(slab)
+                counts["canopies"] = counts.get("canopies", 0) + 1
     if not tiles:
         return [], counts
     return _write_lots(bdir, map_name, "rubalconies", tiles), counts

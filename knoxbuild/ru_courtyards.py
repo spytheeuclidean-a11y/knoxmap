@@ -27,7 +27,6 @@ from PIL import Image
 
 from generator import pz_colors as C
 
-from . import catalog
 from .bitmaps import read_rgb, same_colour
 from .props import _write_lots
 from .structures import pack_loose
@@ -77,11 +76,6 @@ GARDEN_MIN = 4
 GARDEN_MAX = 7
 GARDEN_SHARE = 0.9
 DOOR_ROOM = 3                    # lateral tiles either side of a door left clear of a garden
-
-
-def _mailbox(face: str) -> str | None:
-    one = (catalog.RUS_FURNITURE.get("rus_mailboxes_blue") or {}).get(face)
-    return next(iter(one.values())) if one else None
 
 
 def ground_windows(tbx_path: str) -> list[tuple[int, int, str]]:
@@ -243,12 +237,7 @@ def place_ru_courtyards(out_dir: str, map_name: str, bdir: str, rows: list[dict]
                 if ok(*p, paving=True):
                     put(*p, VANILLA_BENCH[face])
                     counts["benches"] += 1
-            if use_mod:
-                box = _mailbox(face)
-                p = at(-s * 2)
-                if box and ok(*p, paving=True):
-                    put(*p, box)
-                    counts["mailboxes"] += 1
+            # no mailbox: its sprite is a tall blue box that read as a cabinet floating by the door
             if rng.random() < ENTRANCE_BIN_SHARE:
                 p = at(s * 5)
                 if ok(*p):

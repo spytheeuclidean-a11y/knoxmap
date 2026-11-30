@@ -236,6 +236,18 @@ class StandingBalconies(unittest.TestCase):
         self.assertRegex(open(os.path.join(d, "blk.tbx"), encoding="utf-8").read(),
                          r"fixtures_doors_0[12]_0(04|16|20)")
         from knoxbuild.buildtiles import parse_tbx
-        parse_tbx(open(os.path.join(d, "blk.tbx"), encoding="utf-8").read())      # still reads
+        built = parse_tbx(open(os.path.join(d, "blk.tbx"), encoding="utf-8").read())   # still reads
+        # nothing stands on the two squares inside a balcony door
+        for z, floor in enumerate(built.floors):
+            for o in floor.objects:
+                if o.get("type") != "door" or o.get("Tile") in ("2", 2):
+                    continue
+                x, y = int(o["x"]), int(o["y"])
+                inside = {(x, y - 1), (x, y - 2)} if o["dir"] == "N" else {(x - 1, y), (x - 2, y)}
+                for f in floor.objects:
+                    if f.get("type") == "furniture" and not built.furniture[int(f["FurnitureTiles"])]["layer"].startswith(("Wall", "Roof")):
+                        cells = {(int(f["x"]) + dx, int(f["y"]) + dy) for dx, dy, _n in
+                                 built.furniture[int(f["FurnitureTiles"])]["orients"].get(f.get("orient", "N"), [])}
+                        self.assertFalse(cells & inside, (z, x, y))
         self.assertEqual(ru_balconies.place_ru_balconies(
             d, "m", [{**row, "levels": 9}], 100, 100)[1]["balconies"], 0)
