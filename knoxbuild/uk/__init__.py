@@ -23,7 +23,7 @@ from ..bitmaps import read_rgb, same_colour
 from ..fences import mapped_fence_lines
 from ..street_context import _road_weight
 from ..structures import pack_loose
-from . import gardens, lidar, placement, plots
+from . import gardens, lidar, placement, plots, rooms
 from .mapdata import MapData
 
 CARRIAGE = (C.MEDIUM_ASPHALT, C.DARKEST_ASPHALT, C.DARK_POTHOLE, C.LIGHT_POTHOLE)
@@ -41,6 +41,7 @@ class Layout:
         self.placed = None       # placement.Placed
         self.rail = None         # where the railway is, with the square round it
         self.plots = None        # plots.Plots
+        self.job_feature: list[int] = []     # each of Build's jobs' building in the geojson
 
     def bng(self, poly):
         """A shape in the real map's tiles, in British National Grid metres."""
@@ -84,6 +85,14 @@ def start(out_dir: str, map_name: str, info: dict, geo: dict, proj, settings,
     layout.plots = plots.Plots(layout, geo, ground, hierarchy, AreaIndex.load(out_dir, map_name, proj))
     print(f"  garden plots        : {int(layout.plots.homes.sum())} homes'")
     return layout, geo
+
+
+def plan_rooms(layout: Layout, geo: dict, jobs: list, sites) -> list:
+    """Build's jobs, the shops and pubs among them marked for their own plans."""
+    jobs, businesses = rooms.mark(layout, geo, jobs, sites)
+    jobs, planned = rooms.plan(jobs)
+    print(f"  businesses          : {businesses} shops and pubs, {planned} planned by the room solver")
+    return jobs
 
 
 def finish(layout: Layout, out_dir: str, map_name: str, bdir: str, rows: list, occupied,

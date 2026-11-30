@@ -1146,6 +1146,9 @@ def _make_one(job: tuple, room_limit: int | None = None) -> tuple:
                 plan = room_solver.plan_for_job(job)
             except Exception:  # noqa: BLE001 - that house keeps Build's own layout
                 plan = None
+        if style and "plan" in style.get("uk_rooms", ()):
+            from .uk import rooms
+            plan = rooms.plan_for_job(job)
         if style and style.get("superstore"):
             from . import grocery_stores
             plan = grocery_stores.plan_for_job(job)
@@ -1251,12 +1254,13 @@ def _code_fingerprint() -> str:
             h.update(name.encode())
             with open(os.path.join(here, name), "rb") as f:
                 h.update(f.read())
-    layout_dir = os.path.join(here, "layout")
-    for name in sorted(os.listdir(layout_dir)):
-        if name.endswith(".py"):
-            h.update(("layout/" + name).encode())
-            with open(os.path.join(layout_dir, name), "rb") as f:
-                h.update(f.read())
+    for package in ("layout", "uk"):
+        folder = os.path.join(here, package)
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+            if name.endswith(".py"):
+                h.update(f"{package}/{name}".encode())
+                with open(os.path.join(folder, name), "rb") as f:
+                    h.update(f.read())
     h.update(b"erika" if _erika_ready() else b"vanilla")
     h.update(b"melos" if _melos_ready() else b"no_melos")
     h.update(b"russia" if _project_russia_ready() else b"no_russia")
@@ -2184,6 +2188,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               else:
                   outline = px if len(units) == 1 else [
                       (ux0, uy0), (ux0 + uw, uy0), (ux0 + uw, uy0 + uh), (ux0, uy0 + uh)]
+              if british:
+                  british.job_feature.append(i)
               decided.append((fname, label, ux0, uy0, uw, uh, unit, outline, special,
                               measured, commercial, style, umask,
                               real_name if n == 0 else ""))
@@ -2223,6 +2229,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             jobs[j] = (jobs[j][:PROFILE_FIELD] + (replace(job_profile, garage_share=0.0),)
                        + jobs[j][PROFILE_FIELD + 1:])
         jobs[j] = jobs[j] + (party,)
+    if british:
+        jobs = uk.plan_rooms(british, geo, jobs, apartment_sites)
 
     mapped_fences = None
     if apartment_sites:
