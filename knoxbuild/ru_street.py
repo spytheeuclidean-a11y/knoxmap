@@ -88,7 +88,10 @@ class _Grid:
 
     def __init__(self, ground: np.ndarray, occupied: np.ndarray):
         self.h, self.w = ground.shape[:2]
-        self.blocked = _blocked_mask(ground) | occupied[:self.h, :self.w]
+        # A pavement is somewhere to stand a shelter or a sign; only the
+        # carriageway and water are refused (props.ROAD lumps them together).
+        self.blocked = ((_blocked_mask(ground) & ~same_colour(ground, C.PALE_CONCRETE))
+                        | occupied[:self.h, :self.w])
         self.road = np.zeros((self.h, self.w), dtype=bool)
         for colour in ASPHALT:
             self.road |= same_colour(ground, colour)
