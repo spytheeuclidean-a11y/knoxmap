@@ -2466,6 +2466,18 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                                      porch_lights, fronts=fronts,
                                      structures=yard_structures, region=region,
                                      dachas=areas.dacha_shapes() if region == "ru" and areas else None)
+    ru_court_placements: list = []
+    if region == "ru":
+        # Benches, mailboxes and gardens by the stairs, a playground in the yard.
+        from .layout import _project_russia_ready
+        from .ru_courtyards import place_ru_courtyards
+        ru_court_placements, ru_fences, ru_court_counts = place_ru_courtyards(
+            out_dir, map_name, bdir, rows, occupied, fronts,
+            use_mod=not settings.vanilla_tiles and bool(_project_russia_ready()),
+            metres_per_tile=metres_per_tile, seed=seed + 11)
+        yard_fences = list(yard_fences) + ru_fences
+        print("ru courtyards         : "
+              + ", ".join(f"{n} {k}" for k, n in ru_court_counts.items() if n))
     # The lights stand outside the houses, past the edge of their own .tbx.
     from .structures import pack_loose, pack_roofed_structures
     light_placements = pack_loose(bdir, map_name, "lights", porch_lights,
@@ -2624,7 +2636,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                   pump_placements + prop_placements + landmark_placements
                   + vignette_placements + light_placements
                   + yard_structure_placements + escalator_placements
-                  + ru_street_placements)
+                  + ru_street_placements
+                  + ru_court_placements)
 
     if _stitch_out is not None:
         _stitch_out.update({
