@@ -1199,6 +1199,12 @@ CACHE_FILE = "build_cache.json"   # in the map folder, not buildings/: that is a
 CACHE_EVERY_S = 120
 
 
+def _ru_fence_tiles() -> bool:
+    """Whether a Russian map's plot fences may be Project Russia Tiles rows."""
+    from .layout import _project_russia_ready
+    return bool(_project_russia_ready())
+
+
 def project_russia_wanted(setting: str, region: str | None, vanilla_tiles: int) -> bool:
     """Whether this map is built with Project Russia Tiles (when it is installed).
 
@@ -2562,7 +2568,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                                  areas, bdir, extra=yard_fences, keep_clear=fence_clear,
                                  mapped_lines=mapped_fences,
                                  core=_fence_core, allow_mod_tiles=not settings.vanilla_tiles,
-                                 road_hierarchy=road_hierarchy)
+                                 road_hierarchy=road_hierarchy,
+                                 russia=_ru_fence_tiles() if region == "ru" else None)
         job_spawn = pool.submit(make_spawn_map) if _stitch_out is None else None
         job_paper = pool.submit(worldmap.write, out_dir, map_name, proj, info,
                                 outlines) if _stitch_out is None else None
