@@ -22,7 +22,8 @@ from ..areas import AreaIndex
 from ..bitmaps import read_rgb, same_colour
 from ..fences import mapped_fence_lines
 from ..street_context import _road_weight
-from . import lidar, placement, plots
+from ..structures import pack_loose
+from . import gardens, lidar, placement, plots
 from .mapdata import MapData
 
 CARRIAGE = (C.MEDIUM_ASPHALT, C.DARKEST_ASPHALT, C.DARK_POTHOLE, C.LIGHT_POTHOLE)
@@ -85,20 +86,33 @@ def start(out_dir: str, map_name: str, info: dict, geo: dict, proj, settings,
     return layout, geo
 
 
-def finish(layout: Layout, out_dir: str, map_name: str, pitches=None) -> tuple[list, list]:
-    """After Build's paths, drives and sports pitches: the boundaries, laid on them. The fences as
-    build_fences takes them, (the mapped ones left, ours)."""
+def finish(layout: Layout, out_dir: str, map_name: str, bdir: str, rows: list, occupied,
+           structures: list, pitches=None, should_stop=None) -> tuple[list, list, list]:
+    """After Build's paths, drives and sports pitches: the gardens and the boundaries, laid on them.
+    (the mapped fences left, ours as build_fences takes them, the lots of loose tiles)"""
     bmp, veg_bmp = (os.path.join(out_dir, f"{map_name}{s}.bmp") for s in ("", "_veg"))
     ground, veg = read_rgb(bmp).copy(), read_rgb(veg_bmp).copy()
     if pitches:                                   # no garden, nor a garden's fence, on one
         layout.plots.plot[pitches.mask] = 0
         layout.plots.closed |= pitches.mask
-    ours, hedged = plots.lay(layout.plots, ground, veg)
+    placements = []
+    taken = np.zeros(occupied.shape, bool)        # squares with a loose piece on them already
+    for x, y, w, h, *_rest in structures:         # a porch, a carport
+        taken[max(0, y):y + h, max(0, x):x + w] = True
+    before = ground.copy()
+    if gardens.ready():
+        tiles, kinds = gardens.lay(layout.plots, rows, out_dir, occupied, ground, veg, taken, should_stop)
+        placements += pack_loose(bdir, map_name, "gardens", tiles)
+        print(f"gardens               : {sum(kinds.values())} laid out ("
+              + ", ".join(f"{n} {k}" for k, n in kinds.most_common()) + ")")
+    else:
+        print("gardens               : lawn, OR-Tools is not installed")
+    ours, hedged = plots.lay(layout.plots, before, veg)      # (a patio is no way through a fence)
     print(f"garden boundaries     : {len(ours)} runs of fence, {hedged} squares of hedge")
     knoxfiles.save(Image.fromarray(ground), bmp, format="BMP")
     knoxfiles.save(Image.fromarray(veg), veg_bmp, format="BMP")
     mapped = plots.mapped_lines(layout.plots, mapped_fence_lines(out_dir, map_name, layout.data.proj))
-    return mapped, ours
+    return mapped, ours, placements
 
 
 def _ground(out_dir: str, map_name: str) -> str:

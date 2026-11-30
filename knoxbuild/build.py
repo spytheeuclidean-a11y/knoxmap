@@ -2552,8 +2552,10 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               + ", ".join(f"{n} {k}" for k, n in ru_court_counts.items() if n))
     if pitches:
         pitches.paint(out_dir, map_name)
+    british_placements: list = []
     if british:
-        mapped_fences, garden_fences = uk.finish(british, out_dir, map_name, pitches)
+        mapped_fences, garden_fences, british_placements = uk.finish(
+            british, out_dir, map_name, bdir, rows, occupied, yard_structures, pitches, should_stop)
         yard_fences = yard_fences + garden_fences
     # The lights stand outside the houses, past the edge of their own .tbx.
     from .structures import pack_loose, pack_roofed_structures
@@ -2730,7 +2732,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                   + vignette_placements + light_placements
                   + yard_structure_placements + escalator_placements + pitch_placements
                   + ru_street_placements
-                  + ru_court_placements)
+                  + ru_court_placements + british_placements)
 
     if _stitch_out is not None:
         _stitch_out.update({
