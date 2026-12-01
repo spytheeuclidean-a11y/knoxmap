@@ -24,6 +24,16 @@ MIN_LEVELS = 3
 LOGGIA_FROM = 9           # nine storeys and up have the layout's own loggias instead
 COLUMN_APART = 4          # tiles between the centres of two columns
 DECK_WIDE = 3
+# What a lived-in balcony holds: about half of them hold one or two things, on
+# the two side tiles (the middle one is the door's). Boxes, chairs and little
+# tables are common, a bin or a battered box rarer, a barbecue the odd one.
+PROP_SHARE = 0.5
+PROP_BOXES = ("trashcontainers_01_024", "trashcontainers_01_026", "furniture_storage_02_017")
+PROP_TABLE = "furniture_tables_high_01_014"
+PROP_TRASH = ("trashcontainers_01_20", "trashcontainers_01_026")
+PROP_GRILL = "appliances_cooking_01_035"
+# garden chairs by the way they face: furniture_seating_outdoor_01_016 E, _017 S
+PROP_CHAIR = {"S": "furniture_seating_outdoor_01_017", "E": "furniture_seating_outdoor_01_016"}
 RAIL_W, RAIL_N = "fencing_01_002", "fencing_01_001"
 # Fronts: (weight, low wall W/N tiles, glass W/N tiles on top of it or None). The low walls
 # are walls_exterior_house_low_01 (rust red, blue-grey); the glass is the tall white window.
@@ -179,6 +189,27 @@ def _glass_doors(path: str, doors: list) -> None:
         f.write(text)
 
 
+def balcony_props(rng: random.Random, face: str) -> list[tuple[int, str]]:
+    """(side, tile) for what stands on one balcony deck: side 0 or 2 of its three tiles. Often
+    nothing; never the middle tile, which is the door's."""
+    if rng.random() >= PROP_SHARE:
+        return []
+    sides = rng.sample((0, 2), 2)
+    roll = rng.random()
+    if roll < 0.03:
+        return [(sides[0], PROP_GRILL)]
+    if roll < 0.20:
+        return [(sides[0], rng.choice(PROP_TRASH))]
+    kinds = ["box", "chair", "table"]
+    first = rng.choice(kinds)
+    tile = {"box": lambda: rng.choice(PROP_BOXES), "chair": lambda: PROP_CHAIR[face],
+            "table": lambda: PROP_TABLE}
+    out = [(sides[0], tile[first]())]
+    if rng.random() < 0.35:
+        out.append((sides[1], PROP_CHAIR[face] if first == "table" else tile[rng.choice(kinds)]()))
+    return out
+
+
 def place_ru_balconies(bdir: str, map_name: str, rows: list[dict], width: int, height: int,
                        seed: int = 0, edit: bool = True) -> tuple[list, dict]:
     """(lot placements, counts). Needs no mod: the tiles are the game's own. With `edit` the
@@ -256,6 +287,11 @@ def place_ru_balconies(bdir: str, map_name: str, rows: list[dict], width: int, h
                     doors_made.append((z, x, y, edge, door_set))
                     for a, b in deck:
                         tiles.append((tx + a, ty + b, z, "Floor", floor_tile))
+                    # its own dice, so the looks and doors above draw what they always drew
+                    stuff = random.Random(f"{seed}:{tx}:{ty}:{x}:{y}:{z}:props")
+                    for side, prop in balcony_props(stuff, face):
+                        tiles.append((tx + deck[side][0], ty + deck[side][1], z, "Furniture", prop))
+                        counts["props"] = counts.get("props", 0) + 1
                     # on a south face the front is the north-edge piece and the sides the west-edge
                     # ones; on an east face the other way round
                     fi, si = (1, 0) if face == "S" else (0, 1)

@@ -217,6 +217,43 @@ class PlainFront(unittest.TestCase):
             self.assertEqual(bool(style.get("plain_front")), want, region)
 
 
+class BalconyProps(unittest.TestCase):
+    def test_half_the_balconies_hold_a_thing_or_two_and_never_the_door_tile(self):
+        from knoxbuild import ru_balconies as B
+        n = 4000
+        draws = [B.balcony_props(random.Random(i), "S") for i in range(n)]
+        full = [d for d in draws if d]
+        self.assertAlmostEqual(len(full) / n, 0.5, delta=0.04)
+        for d in full:
+            self.assertIn(len(d), (1, 2))
+            sides = [side for side, _tile in d]
+            self.assertTrue(set(sides) <= {0, 2} and len(set(sides)) == len(sides), d)
+        tiles = [t for d in full for _s, t in d]
+        self.assertGreater(tiles.count(B.PROP_GRILL), 0)
+        self.assertLess(tiles.count(B.PROP_GRILL) / len(full), 0.06)
+        self.assertGreater(sum(t in B.PROP_BOXES for t in tiles), tiles.count(B.PROP_GRILL) * 5)
+        self.assertTrue({B.PROP_TABLE, B.PROP_CHAIR["S"]} <= set(tiles))
+        for face in ("S", "E"):
+            self.assertTrue(all(t for _s, t in sum((B.balcony_props(random.Random(i), face)
+                                                    for i in range(300)), [])))
+
+    def test_a_placed_block_gets_its_props(self):
+        import os
+        import tempfile
+
+        from knoxbuild import ru_balconies
+        d = tempfile.mkdtemp()
+        b = build_building(24, 10, levels=5, kind="apartment", seed=4, street="S",
+                           profile=_profile(5))
+        with open(os.path.join(d, "blk.tbx"), "w", encoding="utf-8") as f:
+            f.write(_plain(lambda: render_tbx(b, "blk", style=None)))
+        row = {"file": "blk.tbx", "kind": "apartment", "tile_x": 20, "tile_y": 20,
+               "width": 24, "height": 10, "levels": 5}
+        counts = ru_balconies.place_ru_balconies(d, "m", [row], 100, 100, seed=1, edit=False)[1]
+        self.assertGreater(counts["props"], 0)
+        self.assertLess(counts["props"], 2 * counts["balconies"] * 4)
+
+
 class StandingBalconies(unittest.TestCase):
     def test_slab_balconies_stand_outside_a_low_block(self):
         import os
