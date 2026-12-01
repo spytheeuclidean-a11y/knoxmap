@@ -484,6 +484,10 @@ def plan_basement(parent, spec: BasementSpec, seed: int, settings) -> Basement |
     if door is not None:
         sq = _well(sx, sy, d, lane)
         clear = _wall_off(ground, sq, door)
+        # A wall piece two or three squares long with one end in the new hall
+        # would hang across its wall, in two rooms.
+        ground.furniture = [f for f in ground.furniture if not _is_wall_piece(f[0])
+                            or len({c in sq for c in _cells_for(f[0], f[1], f[2], f[3])}) == 1]
         # Keep a 1-tile walkable ring around the stairwell free of floor
         # furniture so a middle-of-room stairwell never has its side halls
         # choked by armchairs or sofas.

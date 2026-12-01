@@ -579,6 +579,22 @@ class NoGhostRooms(unittest.TestCase):
 
 
 class ReviewFixes(unittest.TestCase):
+    def test_no_wall_piece_hangs_across_the_stair_halls_wall(self):
+        from knoxbuild.layout import _cells_for, _is_wall_piece
+
+        def split(ground):
+            return [f for f in ground.furniture if _is_wall_piece(f[0]) and len(
+                {ground.grid[y][x] for x, y in _cells_for(*f)
+                 if 0 <= y < len(ground.grid) and 0 <= x < len(ground.grid[0])}) > 1]
+        for seed in (12, *range(8)):          # (12: a whiteboard, half of it in the hall)
+            parent = build_building(22, 16, kind="school", seed=seed, commercial=True)
+            ground = parent.storeys[0]
+            self.assertEqual(split(ground), [], seed)
+            mask = _inside(np.array([[bool(v) for v in row] for row in ground.grid]))
+            self.assertIsNotNone(plan_basement(
+                parent, BasementSpec("large", "school", 1, 0, 0, mask), seed, Settings()))
+            self.assertEqual(split(ground), [], seed)
+
     def test_depth_zero_turns_every_basement_off(self):
         rows = [row("house", 10, 10, 12, 10), row("school", 40, 10, 20, 20),
                 row("military", 80, 10, 20, 20)]
