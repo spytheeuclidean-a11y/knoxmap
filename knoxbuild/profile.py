@@ -82,6 +82,9 @@ class BuildingProfile:
     # Russian block): a building that layout cannot plan is built as classic
     # rather than left out.
     classic_fallback: bool = False
+    # Russian interiors: a ru_interiors.InteriorProfile for a building in the
+    # Russian region, None everywhere else.
+    interior: object | None = None
 
     @classmethod
     def infer(cls, tags: dict, kind: str | None, density: float,

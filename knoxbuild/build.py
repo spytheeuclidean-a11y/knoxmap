@@ -1994,6 +1994,11 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                   profile = (replace(profile, apartment_balconies=True, street_balconies=True)
                              if levels >= regional.RU_LOGGIA_FROM_LEVELS
                              else replace(profile, apartment_balconies=False))
+          if region == "ru":
+              from . import ru_interiors
+              from .layout import _project_russia_ready
+              profile = ru_interiors.attach_interior(profile, region,
+                                                     bool(_project_russia_ready()))
           # Hotels are dressed as the city's big buildings, army bases as works,
           # and the public buildings that have no walls of their own as civic.
           style = pick_style(STYLE_AS.get("civic" if hotel else special, special),
