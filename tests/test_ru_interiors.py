@@ -433,6 +433,23 @@ class FlatPlanTests(unittest.TestCase):
         self.assertGreater(total, 30)
         self.assertGreaterEqual(good / total, 0.8, (good, total))
 
+    def test_a_tiny_flat_keeps_a_bedroom_and_a_kitchen(self):
+        # Too small for a living room, a flat is a hall, a bathroom, a kitchen and a
+        # bedroom, not a one-room studio with no kitchen.
+        tiny = 0
+        plans = [plan for _, building in _ru_blocks(5) for plan in building.storeys]
+        for plan in plans:
+            for unit in {r.unit for r in plan.rooms if r.unit}:
+                kitchens, _wcs, baths, beds = _flat_tiles(plan, unit)
+                size = sum(1 for row in plan.grid for i in row
+                           if i and plan.rooms[i - 1].unit == unit)
+                if size < 30:
+                    tiny += 1
+                    self.assertEqual(len(kitchens), 1, (unit, size))
+                    self.assertTrue(beds, (unit, size))
+                    self.assertEqual(len(baths), 1, (unit, size))
+        self.assertGreater(tiny, 2)
+
     def test_series_rules_shape_the_flats(self):
         ru = ru_interiors.validate(ru_interiors.ru_interior(False))
         for levels, series in ((9, "brezhnevka"), (14, "tower")):
@@ -460,7 +477,7 @@ class FlatPlanTests(unittest.TestCase):
                         self.assertEqual(members, seen, (key, unit))
         self.assertGreater(flats, 150)
 
-    def test_a_one_room_flat_falls_back_to_the_current_plan(self):
+    def test_a_thirty_tile_flat_is_a_hall_bathroom_kitchen_and_bedroom(self):
         from knoxbuild.layout import Plan, Room
         from knoxbuild.layout.flat_planning import replan_flats
 
@@ -476,10 +493,10 @@ class FlatPlanTests(unittest.TestCase):
         old, new = thirty(), thirty()
         replan_flats(old, set())
         replan_flats(new, set(), rules=rules)
-        self.assertEqual((new.grid, new.doors, sorted(new.open_edge)),
-                         (old.grid, old.doors, sorted(old.open_edge)))
-        self.assertEqual([(r.kind, r.wc) for r in new.rooms],
-                         [(r.kind, False) for r in old.rooms])
+        self.assertNotIn("kitchen", [r.kind for r in old.rooms])
+        kinds = sorted(r.kind for r in new.rooms)
+        self.assertEqual(kinds, ["bathroom", "bedroom", "hall", "kitchen"])
+        self.assertFalse(any(r.wc for r in new.rooms))
         (members, seen), = _flat_reach(new).values()
         self.assertEqual(members, seen)
         self.assertGreater(len(members), 1)
