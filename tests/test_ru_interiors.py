@@ -467,6 +467,75 @@ class FlatPlanTests(unittest.TestCase):
         self.assertEqual(text(None, 9), text(InteriorProfile(), 9))
 
 
+def _room_roles(plan):
+    """{room index (1-based): roles furnishing put in it}."""
+    out = {}
+    for r, x, y, _o in plan.furniture:
+        out.setdefault(plan.grid[y][x], []).append(r)
+    return out
+
+
+class FlatBathroomTests(unittest.TestCase):
+    def test_a_wc_holds_the_toilet_and_the_bathroom_of_that_flat_holds_none(self):
+        wcs = baths = 0
+        for _, building in _ru_blocks(5):
+            for plan in building.storeys:
+                roles = _room_roles(plan)
+                for unit in {r.unit for r in plan.rooms if r.unit}:
+                    members = [(i, r) for i, r in enumerate(plan.rooms, 1) if r.unit == unit]
+                    if not any(r.wc for _, r in members):
+                        continue
+                    for i, r in members:
+                        if r.kind != "bathroom":
+                            continue
+                        has = "toilet" in roles.get(i, ())
+                        if r.wc:
+                            wcs += 1
+                            self.assertTrue(has, (unit, roles.get(i)))
+                        else:
+                            baths += 1
+                            self.assertFalse(has, (unit, roles.get(i)))
+        self.assertGreater(wcs, 50)
+        self.assertGreater(baths, 50)
+
+    def test_a_flat_without_a_wc_keeps_the_toilet_in_its_bathroom(self):
+        toilets = rooms = 0
+        for _, building in _ru_blocks(14):         # towers: one combined bathroom
+            for plan in building.storeys:
+                roles = _room_roles(plan)
+                for i, r in enumerate(plan.rooms, 1):
+                    if r.kind == "bathroom" and r.unit and not r.wc:
+                        rooms += 1
+                        toilets += "toilet" in roles.get(i, ())
+        self.assertGreater(rooms, 50)
+        self.assertGreaterEqual(toilets / rooms, 0.8, (toilets, rooms))
+
+    def test_a_khrushchyovka_bedroom_opens_off_the_living_room(self):
+        from knoxbuild.layout.access import door_sides
+        from knoxbuild.layout.openings import _room_at
+
+        through = flats = 0
+        for _, building in _ru_blocks(5):
+            for plan in building.storeys:
+                links = {}
+                for edge in (*plan.doors, *plan.open_edge):
+                    a, b = (_room_at(plan, *p) or None for p in door_sides(edge))
+                    if a and b:
+                        links.setdefault(a, set()).add(b)
+                        links.setdefault(b, set()).add(a)
+                for unit in {r.unit for r in plan.rooms if r.unit}:
+                    members = {i: r for i, r in enumerate(plan.rooms, 1) if r.unit == unit}
+                    beds = [i for i, r in members.items() if r.kind in ("bedroom", "kidsbedroom")]
+                    if not beds:
+                        continue
+                    flats += 1
+                    through += any(links.get(i) and all(
+                        members[j].kind == "livingroom" for j in links[i] if j in members)
+                        for i in beds)
+        self.assertGreater(flats, 30)
+        self.assertGreaterEqual(through / flats, 0.9, (through, flats))
+
+
 class SurveyTests(unittest.TestCase):
     def test_survey_finds_a_known_role(self):
         r = survey(["stove", "zzz_nothing"])

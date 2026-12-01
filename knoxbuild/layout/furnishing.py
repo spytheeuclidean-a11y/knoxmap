@@ -2024,6 +2024,9 @@ def _furnish(plan: Plan, storey_rng: random.Random,
         elif r.kind == "bathroom":
             public = plan.kind not in HOUSE_LIKE_KINDS | {"apartment"}
             base = ["toilet", "sink"] if r.wc else _bathroom_wishlist(r.area, public)
+            if r.unit and not r.wc and any(o.wc and o.unit == r.unit for o in plan.rooms):
+                # the flat's toilet is in its WC room (Room.wc is Russian plans only)
+                base = [role for role in base if role != "toilet"]
             if public and r.area >= 9:
                 # The toilet occupies the cubicle; its front stays clear for the door.
                 fitted = 0
