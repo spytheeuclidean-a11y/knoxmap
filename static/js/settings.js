@@ -175,6 +175,7 @@ function followRegion() {
     if (mine !== regionRequest || region === settingRegion) return;
     settingRegion = region;
     showRegionSettings();
+    showUkNote();
   }, 250);
 }
 
@@ -200,6 +201,15 @@ function autoUkLayout() {
 }
 document.getElementById('advanced-body').addEventListener('change', e => {
   if (e.isTrusted && e.target.dataset?.key === 'uk_layout') ukLayoutByHand = true;
+});
+
+// The note that KnoxMap UK exists: shown whenever the area comes into Great Britain.
+// Dismissing it hides it until the area leaves and comes back, or the page reloads.
+function showUkNote() {
+  document.getElementById('ukNote').hidden = settingRegion !== 'gb';
+}
+document.getElementById('ukNoteClose')?.addEventListener('click', () => {
+  document.getElementById('ukNote').hidden = true;
 });
 
 function groupKeys(group) {

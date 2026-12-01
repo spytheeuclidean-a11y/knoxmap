@@ -149,6 +149,8 @@ input[readonly] { background: var(--bg); color: var(--muted); }
   background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 8px 28px 8px 10px;
   font-size: 13px; color: var(--muted); box-shadow: var(--shadow);
 }
+.hint.uk-note { position: relative; padding-right: 24px; font-weight: 700; color: #4da3ff; }
+.hint.uk-note a { color: #4da3ff; text-decoration: underline; }
 .hint-close {
   position: absolute; top: 2px; right: 4px; background: none; border: 0;
   font-size: 18px; color: var(--faint); cursor: pointer;

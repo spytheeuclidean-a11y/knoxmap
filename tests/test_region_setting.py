@@ -107,6 +107,17 @@ class Panel(unittest.TestCase):
     def test_the_search_passes_over_what_is_out_of_the_region(self):
         self.assertIn("!el.classList.contains('out-of-region')", JS["app.js"])
 
+    def test_the_knoxmap_uk_note_is_for_great_britain(self):
+        page = (Path(__file__).resolve().parent.parent / "templates" / "index.html").read_text(encoding="utf-8")
+        note = page.split('<p id="ukNote"', 1)[1].split("</p>", 1)[0]
+        self.assertIn(" hidden>", note.splitlines()[0])
+        self.assertEqual(re.findall(r'href="([^"]*)"', note), ["https://github.com/hamurabi11/knoxmap_UK"])
+        js = JS["settings.js"]
+        self.assertIn("showUkNote();", js.split("settingRegion = region;", 1)[1][:80])
+        body = js.split("function showUkNote()", 1)[1]
+        self.assertIn("hidden = settingRegion !== 'gb';", body[:body.index("\n}")])
+        self.assertNotIn("localStorage", body[:body.index("\n\nfunction ")])
+
     def test_an_area_in_great_britain_switches_the_british_layout_on(self):
         js = JS["settings.js"]
         shown = js.split("function showRegionSettings()", 1)[1]
