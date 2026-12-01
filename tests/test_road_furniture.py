@@ -197,6 +197,19 @@ class RoadsideProps(unittest.TestCase):
         self.assertLessEqual(max(xs) - min(xs), 60 + 2 * furniture.NEAR_BUILDING_TILES,
                              f"props out on open road at {sorted(set(xs))}")
 
+    def test_no_hydrants_when_asked_to_leave_them_out(self):
+        for hydrants in (True, False):
+            vegetation, ground = self.long_road()
+            mask = self.buildings_near(ground.size, (10, 0, 60, 24))
+            with mock.patch.object(furniture, "_mod_tiles_ready", return_value=False):
+                counts = renderer._paint_street_furniture(vegetation, ground, None, mask,
+                                                          hydrants=hydrants)
+            found = sum(vegetation.getpixel((x, y)) == C.HYDRANT
+                        for x in range(ground.width) for y in range(ground.height))
+            self.assertEqual(bool(found), hydrants)
+            self.assertEqual(bool(counts.get("hydrant", 0)), hydrants)
+            self.assertTrue(counts.get("bin", 0) or counts.get("mailbox", 0))
+
     def test_props_stand_beside_the_sidewalk_and_not_on_it(self):
         vegetation, ground = self.long_road()
         mask = self.buildings_near(ground.size, (10, 0, 60, 24))

@@ -926,7 +926,8 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
     # Where the buildings are, so a hydrant, a bin or a mailbox only stands
     # where it has something to serve.
     _paint_street_furniture(vegetation, landscape, hierarchy_image, building_mask,
-                            airstrip=_strips_mask(buckets, proj, None))
+                            airstrip=_strips_mask(buckets, proj, None),
+                            hydrants=(country or "").upper() not in ("RU", "BY", "KZ"))
     t_details = time.perf_counter()
     if render_progress:
         render_progress(0.90, "Saving bitmaps")
