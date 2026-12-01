@@ -98,6 +98,40 @@ RU_WISHLISTS = {
         "openplan": {"add": [], "drop": [], "swap": {}},
     },
 }
+# Shops, schools, clinics, offices and garages: keyed by Plan.kind, as for homes,
+# then by room kind. These are applied by the paths that furnish them
+# (layout/furnishing.py, interiors.furnish_store and furnish_office), never by
+# a home's for_household. A shop's spec lists (wall, back, front) go through the
+# same table: a Russian shop has shelves behind the counter and no vending
+# machine or open cooler. The survey found no blackboard, workbench, tyre,
+# scale, queue rail or bench role: a portrait is a poster, a bench a chair, and
+# school_desk is a wall clock, not a desk.
+_RU_SHOP = {"add": [], "drop": ["vending", "vending_snacks"],
+            "swap": {"shop_fridge": "shop_shelf", "shop_freezer": "shop_shelf_white"}}
+RU_WISHLISTS["shop"] = {r: _RU_SHOP for r in (
+    "grocery", "conveniencestore", "generalstore", "liquorstore")}
+RU_WISHLISTS["retail"] = RU_WISHLISTS["shop"]
+RU_WISHLISTS["school"] = {
+    "classroom": {"add": [("poster_0", 1.0), ("clock", 0.6)], "drop": [], "swap": {}},
+}
+RU_WISHLISTS["medical"] = {
+    "lobby": {"add": [("chair", 1.0), ("chair", 1.0), ("chair", 0.7)], "drop": [], "swap": {}},
+    "hall": {"add": [("chair", 1.0), ("chair", 0.8)], "drop": [], "swap": {}},
+    "clinic": {"add": [("chair", 1.0), ("chair", 0.7)], "drop": [], "swap": {}},
+    "medical": {"add": [("chair", 1.0), ("chair", 0.7)], "drop": [], "swap": {}},
+}
+RU_WISHLISTS["civic"] = {
+    "office": {"add": [("filing_cabinet", 1.0), ("filing_cabinet", 0.6), ("poster_1", 0.8),
+                       ("plant", 0.6)],
+               "drop": [], "swap": {}},
+    # not a room: the desks furnish_office picks from, heavy ones only
+    "office_desks": {"add": [], "drop": ["desk", "desk_long_pale"], "swap": {}},
+}
+RU_WISHLISTS["garage"] = {
+    "garage": {"add": [("shelf", 1.0), ("crate", 0.8), ("box_battered", 0.8),
+                       ("metal_rack", 0.6)],
+               "drop": ["filing_cabinet"], "swap": {}},
+}
 # The mod's iron stove in the main room or the kitchen, and the woodpile beside
 # it: (house room, role, chance). Named only when Project Russia is installed.
 RU_MOD_ADDS = (

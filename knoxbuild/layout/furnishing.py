@@ -2083,6 +2083,11 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                 for role in base]
         if household:
             base = [HOME_STORE.get(role, role) for role in base]
+        elif plan.kind not in HOME_KINDS:
+            # A Russian shop, school, clinic, office or garage (ru_interiors); a
+            # no-op with no profile, or no table for this building and room kind.
+            base = ru_interiors.apply_wishlist(
+                getattr(plan.profile, "interior", None), plan.kind, r.kind, base, rng)
         # A mansion dresses every room past its wishlist: the pictures, rugs and
         # bookcases a house with money has. Before the art is drawn from the
         # game's own tiles, so a mansion hangs a different print in each room.

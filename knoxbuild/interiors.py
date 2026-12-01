@@ -591,6 +591,10 @@ def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
     """Fit out a shop's sales floor. False if the room is too small to."""
     kind = room.kind
     spec = STORES[kind]
+    interior = getattr(plan.profile, "interior", None)
+    if interior:
+        spec = {k: ru_interiors.apply_wishlist(interior, plan.kind, kind, v, rng)
+                if isinstance(v, list) else v for k, v in spec.items()}
     cells = _cells(plan, idx, room)
     if len(cells) < (12 if kind == "gunstore" else MIN_SALES_FLOOR):
         return False
@@ -919,7 +923,8 @@ def furnish_office(plan, idx: int, room, rng: random.Random, occupied: set,
     was fitted out (a room too small for a desk in the open is not, and is
     furnished from its walls like any other)."""
     L = _layout()
-    desk = rng.choice(OFFICE_DESKS)
+    desk = rng.choice(ru_interiors.apply_wishlist(
+        getattr(plan.profile, "interior", None), plan.kind, "office_desks", OFFICE_DESKS, rng))
     long_desk = len(C.FURNITURE[desk]["N"]) == 3
     group = [(desk, 0, 1, "S"), ("office_chair", 1 if long_desk else 0, 0, "N")]
     cabinet = rng.choice(["filing_cabinet", "filing_cabinet_pale"])

@@ -61,6 +61,9 @@ def build_building(width: int, height: int, levels: int = 1,
     staircase has to line up, and it does because the shaft is reserved first.
     """
     levels = max(1, levels)
+    if hotel and getattr(profile, "interior", None):
+        # A hotel is not a Russian flat: its rooms build as before.
+        profile = replace(profile, interior=None)
     if kind == "garage" and mask is None:
         # Ensure rectangular exterior garages are large enough inside for a car
         # (>= 5x5), and keep the shorter span odd for the 30-degree roof.

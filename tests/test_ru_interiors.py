@@ -477,3 +477,109 @@ class SurveyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _furnished(kind, room_kind, w, h, interior, seed=1):
+    """The roles furnishing puts in one room of a building of `kind`."""
+    room = layout.Room(0, 0, w - 1, h - 1, kind=room_kind)
+    profile = replace(BuildingProfile.infer({}, kind, 0.3, 300.0, 1, 5), interior=interior)
+    plan = layout.Plan(w, h, rooms=[room], grid=[[1] * w for _ in range(h)], kind=kind,
+                       profile=profile)
+    layout._furnish(plan, random.Random(seed))
+    return [f[0] for f in plan.furniture]
+
+
+def _over_seeds(kind, room_kind, w, h, interior, seeds=range(1, 7)):
+    return [_furnished(kind, room_kind, w, h, interior, s) for s in seeds]
+
+
+# The roles the table for each type is allowed to name, by the survey's
+# "Interiors" section. No blackboard, workbench, tyre, scale, queue rail or
+# bench role exists, and school_desk is a wall clock.
+_NOT_FOUND = {"blackboard", "workbench", "tyres", "tires", "scale", "bench", "school_desk",
+              "radio", "sofa_bed", "samovar"}
+
+
+class ShopSchoolClinicOfficeGarageTests(unittest.TestCase):
+    ru = ru_interiors.validate(ru_interiors.ru_interior(False))
+
+    def test_no_not_found_role_is_named(self):
+        for building in ("shop", "retail", "school", "medical", "civic", "garage"):
+            for wish in self.ru.wishlists[building].values():
+                named = {r for r, _c in wish["add"]} | set(wish["drop"]) | set(wish["swap"].values())
+                self.assertFalse(named & _NOT_FOUND, (building, named))
+
+    def test_russian_shop_has_a_counter_shelves_and_no_vending_machine(self):
+        for building in ("shop", "retail"):
+            for room_kind in ("conveniencestore", "grocery"):
+                base = _furnished(building, room_kind, 14, 10, None)
+                ru = _furnished(building, room_kind, 14, 10, self.ru)
+                self.assertTrue({"vending", "vending_snacks"} & set(base) or room_kind == "grocery")
+                self.assertFalse({"vending", "vending_snacks"} & set(ru), (building, room_kind))
+                self.assertTrue([r for r in ru if r.startswith("shop_counter")], ru)
+                self.assertTrue([r for r in ru if r.startswith("shop_shelf")], ru)
+                self.assertFalse([r for r in ru if r.startswith("shop_fridge")], ru)
+
+    def test_russian_classroom_has_desks_a_board_and_a_portrait(self):
+        base = _furnished("school", "classroom", 8, 6, None)
+        ru = _furnished("school", "classroom", 8, 6, self.ru)
+        self.assertGreaterEqual(ru.count("dining_table"), 2)      # the two-seat desks
+        self.assertGreaterEqual(ru.count("chair"), 4)
+        self.assertIn("whiteboard", ru)                             # the only board there is
+        self.assertTrue([r for r in ru if r.startswith("poster_")], ru)
+        self.assertFalse([r for r in base if r.startswith("poster_")], base)
+        self.assertIn("clock", ru)
+        self.assertNotIn("school_desk", ru)
+
+    def test_russian_clinic_waiting_areas_have_chairs_along_the_walls(self):
+        for room_kind, w, h in (("lobby", 6, 5), ("hall", 8, 3), ("clinic", 7, 6)):
+            base = sum(r.count("chair") for r in _over_seeds("medical", room_kind, w, h, None))
+            ru = sum(r.count("chair") for r in _over_seeds("medical", room_kind, w, h, self.ru))
+            self.assertGreater(ru, base, room_kind)
+        # the reception counter the lobby has anyway
+        for roles in _over_seeds("medical", "lobby", 6, 5, self.ru):
+            self.assertIn("shop_counter", roles)
+
+    def test_russian_office_has_heavy_desks_cabinets_a_wall_item_and_a_plant(self):
+        light = {"desk", "desk_long_pale"}
+        base = _over_seeds("civic", "office", 8, 6, None)
+        ru = _over_seeds("civic", "office", 8, 6, self.ru)
+        self.assertTrue(any(light & set(roles) for roles in base))
+        for roles in ru:
+            self.assertFalse(light & set(roles), roles)
+            self.assertTrue({"desk_dark", "desk_long"} & set(roles), roles)
+        self.assertGreater(sum(r.count("filing_cabinet") + r.count("filing_cabinet_pale")
+                               for r in ru),
+                           sum(r.count("filing_cabinet") + r.count("filing_cabinet_pale")
+                               for r in base))
+        self.assertTrue(any(r.startswith("poster_") for roles in ru for r in roles))
+        self.assertTrue(all("plant" in roles for roles in ru))
+
+    def test_russian_garage_has_shelves_and_crates_and_no_filing_cabinets(self):
+        base = _over_seeds("garage", "garage", 4, 5, None)
+        ru = _over_seeds("garage", "garage", 4, 5, self.ru)
+        self.assertTrue(any("filing_cabinet" in roles for roles in base))
+        for roles in ru:
+            self.assertNotIn("filing_cabinet", roles)
+        flat = {r for roles in ru for r in roles}
+        self.assertTrue({"shelf", "metal_rack"} <= flat, flat)
+        self.assertTrue({"crate", "box_battered"} & flat, flat)
+
+    def test_unlisted_ru_kinds_build_as_before(self):
+        # A hotel is a block of flats with hotel rooms, a church a church: neither
+        # has a table, so the profile changes nothing in either.
+        ru = ru_interiors.ru_interior(False)
+        for kind, w, h, levels, extra in (("church", 14, 12, 1, {}),
+                                          ("apartment", 24, 10, 3, {"hotel": True})):
+            profile = replace(BuildingProfile.infer({}, kind, 0.3, 300.0, levels, 5))
+            texts = [render_tbx(build_building(w, h, levels=levels, kind=kind, seed=4, street="S",
+                                               profile=replace(profile, interior=i), **extra), "t")
+                     for i in (None, ru)]
+            self.assertEqual(texts[0], texts[1], kind)
+
+    def test_other_regions_keep_their_own_furnishing(self):
+        # No profile, or an empty one, changes no bytes in any of the five types.
+        for kind, w, h, levels in (("shop", 14, 10, 1), ("school", 24, 16, 2), ("medical", 20, 14, 1),
+                                   ("civic", 20, 12, 2), ("garage", 6, 7, 1)):
+            self.assertEqual(_built(kind, w, h, levels, None),
+                             _built(kind, w, h, levels, InteriorProfile()), kind)
