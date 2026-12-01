@@ -16,7 +16,7 @@ import zlib
 from xml.sax.saxutils import quoteattr
 
 from . import catalog as C
-from .ru_interiors import floor_for
+from .ru_interiors import floor_for, wall_for
 from .layout import (ROOM_STYLE, STAIR_RUN, Building, Plan, _erika_ready, _melos_ready,
                      _project_russia_ready, roof_rects)
 
@@ -808,6 +808,11 @@ def render_tbx(plan: Plan | Building, name: str,
         room_wall[kind] = (palette[i % len(palette)] if want >= len(kinds_here)
                            else pick_rng.choice(palette))
 
+    if ru_floors_here:
+        for kind in kinds_here:
+            room_wall[kind] = (_add(entries, wall_for(interior, kind, f"{name}"))
+                               or room_wall[kind])
+
     flat_floors, flat_walls = {}, {}
     apartment_floors = KIND_FLOOR_CHOICES.get("apartment", {})
     for storey in storeys:
@@ -819,6 +824,9 @@ def render_tbx(plan: Plan | Building, name: str,
             seed = f"{storey.flat_furnishing_seed}:{room.unit}"
             # Two rooms of the same kind share a finish within a flat.
             flat_walls[id(room)] = random.Random(f"{seed}:walls").choice(palette)
+            if ru_floors_here:
+                flat_walls[id(room)] = (_add(entries, wall_for(interior, room.kind, seed))
+                                        or flat_walls[id(room)])
             options = floor_options(room.kind, apartment_floors)
             if ru_floor(room.kind):
                 flat_floors[id(room)] = ru_floor(room.kind)

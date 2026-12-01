@@ -742,5 +742,39 @@ class ShopSchoolClinicOfficeGarageTests(unittest.TestCase):
                              _built(kind, w, h, levels, InteriorProfile()), kind)
 
 
+class WallTests(unittest.TestCase):
+    def _walls(self, text, room):
+        """The West tile of the interior wall set each `room` kind is finished in."""
+        entries = re.findall(r'<tile_entry category="[^"]*">(.*?)</tile_entry>', text, re.S)
+        west = [re.search(r'enum="West" tile="([^"]*)"', e) for e in entries]
+        return {west[int(i) - 1].group(1) if west[int(i) - 1] else None
+                for i in re.findall(rf'<room Name="{room}" [^>]*?InteriorWall="(\d+)"', text)}
+
+    def test_wall_for_is_none_without_a_profile_or_a_kind(self):
+        self.assertIsNone(ru_interiors.wall_for(None, "kitchen", "s"))
+        self.assertIsNone(ru_interiors.wall_for(ru_interiors.ru_interior(False), "bathroom", "s"))
+
+    def test_wall_for_is_stable_and_shared_by_a_prefix(self):
+        ru = ru_interiors.ru_interior(False)
+        self.assertEqual(ru_interiors.wall_for(ru, "bedroom", "f1"),
+                         ru_interiors.wall_for(ru, "livingroom", "f1"))
+        self.assertEqual(ru_interiors.wall_for(ru, "kitchen", "f1"),
+                         ru_interiors.wall_for(ru, "hall", "f1"))
+
+    def test_flats_get_wallpaper_and_a_panelled_kitchen(self):
+        text = _built("apartment", 24, 12, 5, ru_interiors.ru_interior(False))
+        self.assertTrue(self._walls(text, "kitchen"), text[:200])
+        for tile in self._walls(text, "kitchen"):
+            self.assertTrue(tile.startswith("podjezd_walls_loz"), tile)
+        for tile in self._walls(text, "bedroom"):
+            self.assertTrue(tile.startswith("RUS_Interior_Walls_2"), tile)
+
+    def test_bathroom_walls_are_left_as_they_were(self):
+        ru, base = (_built("apartment", 24, 12, 5, i)
+                    for i in (ru_interiors.ru_interior(False), None))
+        for tile in self._walls(ru, "bathroom"):
+            self.assertFalse(str(tile).startswith(("podjezd", "RUS_Interior")), tile)
+
+
 if __name__ == "__main__":
     unittest.main()

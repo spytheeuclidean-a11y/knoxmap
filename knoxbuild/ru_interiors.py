@@ -25,6 +25,8 @@ class InteriorProfile:
     wishlists: dict[str, dict[str, dict]] = field(default_factory=dict)
     plan_rules: dict = field(default_factory=dict)
     placement: dict = field(default_factory=dict)
+    # room kind -> name prefix of the RUS_INTERIOR_WALLS sets it is finished in
+    walls: dict[str, str] = field(default_factory=dict)
 
 
 def ru_interior(has_mod: bool) -> InteriorProfile:
@@ -35,7 +37,7 @@ def ru_interior(has_mod: bool) -> InteriorProfile:
     if has_mod:
         for room, role, chance in RU_MOD_ADDS:
             wishlists["house"][room]["add"].append((role, chance))
-    return InteriorProfile(floors=dict(RU_FLOORS), wishlists=wishlists,
+    return InteriorProfile(floors=dict(RU_FLOORS), wishlists=wishlists, walls=dict(RU_WALLS),
                            plan_rules={s: dict(r) for s, r in RU_PLAN_RULES.items()},
                            placement={r: dict(v) for r, v in RU_PLACEMENT.items()
                                       if has_mod or not r.startswith("rus_")})
@@ -65,6 +67,15 @@ RU_FLOORS = {
     "kidsbedroom": catalog.FLOOR_WOOD,
     "bathroom": catalog.FLOOR_TILE_PALE,
 }
+
+
+# Wallpaper in the rooms, a painted shoulder-height panel in the kitchen and the
+# hall; the bathroom keeps its wall (RUS_Walls_house_03, the ceramic tile, is a
+# loose sheet with no door or window pieces). Matched by set-name prefix against
+# catalog.RUS_INTERIOR_WALLS, so without the mod no room gets one.
+_PAPER, _PANEL = "RUS_Interior_Walls_2", "podjezd_walls_loz"
+RU_WALLS = {"livingroom": _PAPER, "bedroom": _PAPER, "kidsbedroom": _PAPER,
+            "openplan": _PAPER, "kitchen": _PANEL, "hall": _PANEL}
 
 
 # Wishlists: what a Russian home asks for beyond the generic one (the shape
@@ -193,6 +204,15 @@ def floor_for(profile: object | None, kind: str, default: int) -> int:
     """The profile's floor for a room kind, or `default`. The values are
     catalog.FLOOR_* constants, which are tile-table indexes in every .tbx."""
     return default if profile is None else profile.floors.get(kind, default)
+
+
+def wall_for(profile: object | None, kind: str, seed: object) -> dict | None:
+    """The interior wall entry the profile finishes a room kind in, or None.
+    Kinds with the same prefix draw the same set for one `seed`, so a flat's
+    living room and bedroom are papered alike."""
+    prefix = getattr(profile, "walls", {}).get(kind)
+    pool = [e["entry"] for e in catalog.RUS_INTERIOR_WALLS if prefix and e["name"].startswith(prefix)]
+    return random.Random(f"{seed}:{prefix}").choice(pool) if pool else None
 
 
 def attach_interior(profile, region: str | None, has_mod: bool):
