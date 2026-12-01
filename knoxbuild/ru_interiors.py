@@ -87,8 +87,7 @@ RU_WISHLISTS = {
     "apartment": {
         "livingroom": {"add": [("wardrobe_oak", 1.0), ("clock", 0.4), ("rug_wide", 0.3)],
                        "drop": [], "swap": {"sofa": "sofa_6", "shag_rug": "rug"}},
-        "kitchen": {"add": [("table", 0.9), ("bar_stool", 0.9), ("bar_stool", 0.7),
-                            ("sofa_6", 0.6), ("wall_cabinet", 1.0), ("clock", 0.3)],
+        "kitchen": {"add": [("sofa_6", 0.6), ("wall_cabinet", 1.0), ("clock", 0.3)],
                     "drop": [], "swap": {}},
         "bathroom": {"add": [("hamper", 0.4)], "drop": [], "swap": {"shower": "bath"}},
         "hall": {"add": [("coat_rack", 1.0), ("shelf", 0.5)], "drop": ["plant"], "swap": {}},
@@ -169,6 +168,8 @@ RU_PLACEMENT = {
     "table": {"wall": "any"},
     "bar_stool": {"wall": "any"},
     "sofa_6": {"wall": "any"},
+    "round_table": {"wall": "any"},
+    "chair": {"wall": "any"},
 }
 # The room kinds each kind of wall applies to; the same role elsewhere (a
 # persona's oak wardrobe in a bedroom) keeps the furnisher's own choice.

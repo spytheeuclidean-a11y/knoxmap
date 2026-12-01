@@ -1448,6 +1448,48 @@ def _kitchen_corner(plan: Plan, idx: int, slots, occupied: set, no_go: set,
     return True
 
 
+def _kitchen_table(plan: Plan, idx: int, occupied: set, no_go: set, keeps_open=None) -> bool:
+    """A small table near the middle of the kitchen with a chair on each of two
+    opposite sides, both facing it; with room for one chair only, the table and
+    that. A Russian flat's kitchen is a few metres across, so the centre group's
+    aisle all round never fits and this takes only the three tiles in a line."""
+    if any(role not in C.FURNITURE for role in ("round_table", "chair")):
+        return False
+    room = plan.rooms[idx - 1]
+    near_door = _door_tiles(plan)
+    mid = ((room.x0 + room.x1) / 2, (room.y0 + room.y1) / 2)
+
+    def free(c) -> bool:
+        return (_room_at(plan, *c) == idx and c not in occupied and c not in no_go
+                and c not in near_door)
+
+    best = None
+    for y in range(room.y0, room.y1 + 1):
+        for x in range(room.x0, room.x1 + 1):
+            if not free((x, y)):
+                continue
+            for pair in ((((-1, 0), "W"), ((1, 0), "E")), (((0, -1), "N"), ((0, 1), "S"))):
+                chairs = [((x + dx, y + dy), side) for (dx, dy), side in pair
+                          if free((x + dx, y + dy))]
+                if not chairs:
+                    continue
+                cells = {(x, y)} | {c for c, _ in chairs}
+                if keeps_open and not keeps_open(cells):
+                    continue
+                score = (-len(chairs), abs(x - mid[0]) + abs(y - mid[1]))
+                if best is None or score < best[0]:
+                    best = score, (x, y), chairs
+    if best is None:
+        return False
+    _score, (x, y), chairs = best
+    plan.furniture.append(("round_table", x, y, _facing("round_table", "W")))
+    occupied.add((x, y))
+    for c, side in chairs:
+        plan.furniture.append(("chair", c[0], c[1], _facing("chair", side)))
+        occupied.add(c)
+    return True
+
+
 def _pair_up(plan: Plan, idx: int, occupied: set, no_go: set, keeps_open=None) -> None:
     """What goes with a piece, where the room laid the piece out on its own:
     a coffee table a step in front of a sofa, chairs round a dining table, a
@@ -2483,6 +2525,8 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                                 keeps_open)
         if studio:
             interiors.bed_against_wall(plan, idx, r, slots, occupied, no_go,
+            if getattr(interior, "plan_rules", None) and r.kind == "kitchen":
+                _kitchen_table(plan, idx, occupied, no_go, keeps_open)
                                        pal.get("bed", "bed"), "nightstand", keeps_open, placement_rng)
         for role in [x for x in wishlist if FR.priority(x, r.kind) == FR.ESSENTIAL]:
             place(role)

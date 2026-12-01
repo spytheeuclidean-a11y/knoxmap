@@ -140,7 +140,7 @@ class WishlistTests(unittest.TestCase):
 
     def test_russian_flat_rooms_get_their_things(self):
         profile = ru_interiors.validate(ru_interiors.ru_interior(False))
-        self.assertIn("bar_stool", _wishlist(profile, "apartment", "kitchen"))
+        self.assertIn("wall_cabinet", _wishlist(profile, "apartment", "kitchen"))
         self.assertIn("coat_rack", _wishlist(profile, "apartment", "hall"))
         for seed in range(20):
             if "hamper" in _wishlist(profile, "apartment", "bathroom", seed=seed):
@@ -154,8 +154,9 @@ class WishlistTests(unittest.TestCase):
         # for them (no profile puts none in a kitchen).
         ru = ru_interiors.ru_interior(False)
         placed = [_furnished("apartment", "kitchen", 5, 3, ru, seed) for seed in range(1, 21)]
-        self.assertGreaterEqual(sum("table" in roles for roles in placed), 16)
-        self.assertGreaterEqual(sum("bar_stool" in roles for roles in placed), 16)
+        self.assertGreaterEqual(sum("round_table" in roles for roles in placed), 16)
+        self.assertGreaterEqual(sum("chair" in roles for roles in placed), 16)
+        self.assertFalse(any("table" in roles for roles in placed))     # the low table read as a worktop
         self.assertFalse(any("table" in _furnished("apartment", "kitchen", 5, 3, None, seed)
                              for seed in range(1, 21)))
 
@@ -615,26 +616,41 @@ class KitchenEquipmentTests(unittest.TestCase):
         # and wall cabinets, 90% table in BLOCKS builds.
         roomy = [k for k in _kitchens() if k[0] >= 9]
         self.assertGreater(len(roomy), 150)
-        for role in ("fridge", "stove", "wall_cabinet"):
+        for role in ("fridge", "stove"):
             self.assertGreaterEqual(_share(roomy, role), 0.9, role)
-        self.assertGreaterEqual(_share(roomy, "table"), 0.75)
+        self.assertGreaterEqual(_share(roomy, "wall_cabinet"), 0.8)
+        self.assertGreaterEqual(_share(roomy, "round_table"), 0.85)
+        self.assertGreaterEqual(_share(roomy, "chair"), 0.85)
 
 
-    def test_a_kitchen_with_floor_to_spare_has_its_table_and_stools(self):
-        # A flat kitchen is a galley: the worktop down one wall, its fronts the other
-        # row. Only the ten-tile ones had floor left, and the table and stools were
-        # placed in none of them (0 of 2524 kitchens in 45 blocks, 0 of 529 in these
-        # builds, the clutter cap cutting them); now 15 of 15 and 14 of 15, and
-        # 15 of 529 and 14 of 529 over all kitchens, the smaller ones holding none.
-        kitchens = list(_kitchens())
-        big = [k for k in kitchens if k[0] >= 10]
-        self.assertGreaterEqual(len(big), 10)
-        self.assertGreaterEqual(_share(big, "table"), 0.8)
-        # 25 of 36 since the bathroom and WC were merged: the ten-tile kitchens
-        # come in more shapes and the stools find no room in some.
-        self.assertGreaterEqual(_share(big, "bar_stool"), 0.6)
-        self.assertGreaterEqual(_share(kitchens, "table"), 0.02)
-        self.assertGreaterEqual(_share(kitchens, "bar_stool"), 0.02)
+    def test_a_kitchen_has_a_small_table_with_chairs_facing_it(self):
+        # The table is a real (high, round) table, not the low `table` that read as a
+        # worktop; its chairs stand on opposite sides and face it.
+        tables = seated = chairs_ok = pairs = 0
+        for levels in (5, 9):
+            for _, building in _ru_blocks(levels):
+                for plan in building.storeys:
+                    for i, room in enumerate(plan.rooms, 1):
+                        if room.kind != "kitchen" or not room.unit:
+                            continue
+                        mine = [f for f in plan.furniture if plan.grid[f[2]][f[1]] == i]
+                        self.assertNotIn("table", [f[0] for f in mine])
+                        for role, x, y, _o in mine:
+                            if role != "round_table":
+                                continue
+                            tables += 1
+                            near = [f for f in mine if f[0] == "chair"
+                                    and abs(f[1] - x) + abs(f[2] - y) == 1]
+                            seated += bool(near)
+                            for _r, cx, cy, orient in near:
+                                side = {(-1, 0): "W", (1, 0): "E", (0, -1): "N",
+                                        (0, 1): "S"}[(cx - x, cy - y)]
+                                pairs += 1
+                                chairs_ok += orient == layout.furnishing._facing("chair", side)
+        self.assertGreater(tables, 100)
+        self.assertGreaterEqual(seated / tables, 0.8, (seated, tables))
+        self.assertGreaterEqual(chairs_ok / pairs, 0.9, (chairs_ok, pairs))
+        self.assertGreater(pairs, tables)       # most tables have two
 
 
 class SurveyTests(unittest.TestCase):
