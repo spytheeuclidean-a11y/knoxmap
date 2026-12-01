@@ -169,6 +169,15 @@ class Homes(unittest.TestCase):
         _layout, feats, _g = place([self.row, shop] + self.numbers(32, 40, 48))
         self.assertEqual(len(feats), 1)
 
+    def test_nor_into_homes_too_big_to_be_one(self):
+        def cut(w, h, at):
+            return [int(m.sum()) for _x, _y, m in P.homes_of(np.ones((h, w), bool), [(x, h / 2) for x in at])]
+        most = P.HOME_MAX // 15
+        self.assertEqual(cut(30, most, (7, 23)), [P.HOME_MAX] * 2)
+        self.assertEqual(cut(30, most + 1, (7, 23)), [])
+        # an end of a row with no addresses of its own does not undo the rest
+        self.assertEqual(cut(40, 8, (4, 12, 20)), [64, 64, 192])
+
     def test_nor_without_addresses(self):
         _layout, feats, _g = place([self.row])
         self.assertEqual(len(feats), 1)

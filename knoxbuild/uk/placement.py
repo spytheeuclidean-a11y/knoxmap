@@ -73,6 +73,8 @@ STREET_MIN_M = 40      # a street shorter than this carries nothing
 STREET_ROWS = 3        # ...nor one with fewer rows (blocks of ROW_MIN or more buildings) along it
 ROW_MIN = 3
 HOME_MIN = 4           # a home cut from a row is at least this many squares wide
+HOME_MAX = 150         # ...and the middle one of a row no more ground than this: an address or two in a
+                       # block are not its homes (terraced ones are 35 to 110)
 HOME_TAGS = {"yes", "house", "terrace", "terraced", "semidetached_house", "residential"}
 
 Road = namedtuple("Road", "name real drawn half pave minor under")
@@ -701,7 +703,7 @@ def homes_of(mask, places) -> list:
         if b - a < HOME_MIN or piece.sum() < MIN_TILES or min(piece.shape) < MIN_SIDE or label(piece)[1] != 1:
             return []
         out.append((x, y, piece))
-    return out
+    return out if np.median([m.sum() for _x, _y, m in out]) <= HOME_MAX else []
 
 
 # ---- the map ----------------------------------------------------------------------------
