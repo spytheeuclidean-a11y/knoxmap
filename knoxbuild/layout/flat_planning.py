@@ -150,8 +150,14 @@ def _rectangles(cells: Cells, anchors: set[Tile], sizes):
                         yield rect
 
 
+def _roomy_box(cells: Cells) -> bool:
+    """A rectangle at least three tiles each way: a table fits beside the run."""
+    x0, y0, x1, y1 = _bounds(cells)
+    return (x1 - x0 + 1) * (y1 - y0 + 1) == len(cells) and min(x1 - x0, y1 - y0) >= 2
+
+
 def _body_cuts(body: Cells, entry: Cells, kind: str, axis: Axis | None = None,
-               span: tuple[int, int] | None = None, rest_min: int = 12):
+               span: tuple[int, int] | None = None, rest_min: int = 12, loose: bool = False):
     """Cut off one room while keeping a connected, accessible living area of at
     least `rest_min` tiles. `span` limits the room to that many tiles, from the
     first to the last."""
@@ -163,6 +169,9 @@ def _body_cuts(body: Cells, entry: Cells, kind: str, axis: Axis | None = None,
     minimum = 6 if kind == "kitchen" else 9
     seen = set()
     for room in chain(_rectangles(body, corners, sizes), _strip_cuts(body, axis)):
+        # A kitchen of a set size is a plain rectangle: odd shapes took no furniture.
+        if span and kind == "kitchen" and not loose and not _roomy_box(room):
+            continue
         if (room in seen or len(room) < minimum or len(body) - len(room) < rest_min
                 or (span and not span[0] <= len(room) <= span[1])):
             continue
@@ -174,8 +183,8 @@ def _body_cuts(body: Cells, entry: Cells, kind: str, axis: Axis | None = None,
 
 @lru_cache(maxsize=2048)
 def _kitchen_cuts(body: Cells, entry: Cells, axis: Axis | None, span: tuple[int, int],
-                  rest_min: int = 12):
-    return tuple(_body_cuts(body, entry, "kitchen", axis, span, rest_min))
+                  rest_min: int = 12, loose: bool = False):
+    return tuple(_body_cuts(body, entry, "kitchen", axis, span, rest_min, loose))
 
 
 def _strip_cuts(cells: Cells, axis: Axis | None):
@@ -452,7 +461,8 @@ def _variants(shell: Cells, first: Tile, front: Edge, bedrooms: int, kitchen: bo
                 if hall and (kitchen or rules) and len(living) >= (
                         body_min + rules["kitchen_tiles"][0] if rules else 26):
                     separate = (_kitchen_cuts(living, hall, axis, rules["kitchen_tiles"],
-                                              TINY_BEDROOM_MIN if tiny else 12) if rules
+                                              TINY_BEDROOM_MIN if tiny else 12,
+                                              bool(rules.get("loose") or tiny)) if rules
                                 else _body_cuts(living, hall or frozenset({first}), "kitchen", axis))
                     choices = sorted(separate, key=lambda pair: _room_cost("kitchen", pair[0], axis)
                                      + _room_cost("livingroom", pair[1], axis)
@@ -656,7 +666,15 @@ def replan_flats(plan: Plan, merged_units: set[int],
         current = _quality(rooms, routes, bedrooms, kitchen, front, axis) + shape(rooms)
         keep_current = (unit not in merged_units and len(routes) == len(rooms)
                         and all(valid(cells) for _, cells in rooms))
-        meets_now = not rules or _meets(rooms, _walks(rooms, routes), rules)
+        # Too small for the series' plan, a flat still gets a bedroom and a kitchen
+        # (and a smaller bathroom) before it falls back to a studio.
+        tiny = {**rules, "tiny": True, "rooms": (1, 1), "walkthrough": False,
+                "kitchen_tiles": (5, 6)} if rules else None
+        # A flat that cannot spare a roomy kitchen takes the series' old, smaller one.
+        small = ({**rules, "kitchen_tiles": rules["kitchen_fallback"], "loose": True}
+                 if rules and "kitchen_fallback" in rules else rules)
+        meets_now = not rules or any(_meets(rooms, _walks(rooms, routes), tier)
+                                     for tier in (rules, small, tiny))
         if keep_current and current < 4 and not decks and meets_now:
             continue
         # `rules` is not in the key: the cache lives for one build_building call
@@ -665,11 +683,11 @@ def replan_flats(plan: Plan, merged_units: set[int],
         if variant_cache is not None and key in variant_cache:
             best = variant_cache[key]
         else:
-            # Too small for the series' plan, a flat still gets a bedroom and a kitchen
-            # (and a smaller bathroom) before it falls back to a studio.
-            tiny = {**rules, "tiny": True, "rooms": (1, 1), "walkthrough": False,
-                    "kitchen_tiles": (5, 6)} if rules else None
-            for active in (rules, tiny, None) if rules else (None,):
+            spare = None
+            for active in (rules, small, tiny, None) if rules else (None,):
+                if (active is None or active is tiny) and rules and spare is not None:
+                    best = spare            # a plain living room and kitchen beat an open plan
+                    break
                 def candidates(deck=None, programme=bedrooms, active=active):
                     programme = 0 if active and active.get("tiny") else programme
                     indoor = shell - deck.tiles if deck is not None else shell
@@ -695,7 +713,7 @@ def replan_flats(plan: Plan, merged_units: set[int],
                                default=None)
                 indoor_cost = best.cost + shape(best.rooms) if best is not None else float("inf")
                 has_foyer = best is not None and best.rooms[0][0] == "hall"
-                for pick in (active, None) if active else (None,):   # a loggia outranks the rules
+                for pick in (active,) if rules else (active, None) if active else (None,):
                     for deck in decks:
                         # Optional outdoor space must not remove a viable entrance hall.
                         options = (c for c in candidates(deck, active=pick)
@@ -708,14 +726,28 @@ def replan_flats(plan: Plan, merged_units: set[int],
                             break
                     if best is not None and best.balcony is not None:
                         break
+                if (active is rules and rules is not small and decks
+                        and (best is None or best.balcony is None)):
+                    # a roomy kitchen may not cost the flat its loggia: try the smaller one
+                    spare = spare or best
+                    best = None
+                    continue
+                if best is not None and bedrooms and active is not None and not any(
+                        kind in BEDROOMS for kind, _ in best.rooms):
+                    # A roomy kitchen must not cost the flat its bedroom: try a smaller one.
+                    spare = spare or best
+                    best = None
+                    continue
                 if best is not None:
                     break
+            else:
+                best = best or spare
             if variant_cache is not None:
                 variant_cache[key] = best
         if best is None and unit in merged_units and _connected(shell):
             best = _candidate((("openplan", shell),), front, bedrooms, kitchen, axis)
-        forced = (best is not None and not meets_now
-                  and bool(rules) and _meets(best.rooms, best.through, rules))
+        forced = (best is not None and not meets_now and bool(rules)
+                  and any(_meets(best.rooms, best.through, tier) for tier in (rules, small, tiny)))
         if best is None or (best.balcony is None and keep_current and not forced
                             and best.cost + shape(best.rooms) >= current):
             continue

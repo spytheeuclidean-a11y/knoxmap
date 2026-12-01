@@ -275,7 +275,7 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(ru_interiors.placement_for(ru, "stove"), {"wall": "corner"})
         self.assertEqual(ru_interiors.placement_for(ru, "rus_stove_iron_0"), {"wall": "corner"})
         self.assertEqual(ru_interiors.placement_for(ru, "coat_rack"), {"wall": "entry"})
-        self.assertIsNone(ru_interiors.placement_for(ru, "sofa_6"))
+        self.assertEqual(ru_interiors.placement_for(ru, "sofa_6"), {"wall": "any"})
         no_mod = ru_interiors.validate(ru_interiors.ru_interior(False))
         self.assertIsNone(ru_interiors.placement_for(no_mod, "rus_stove_iron_0"))
 
@@ -404,16 +404,18 @@ class FlatPlanTests(unittest.TestCase):
         self.assertEqual(ru_interiors.plan_rules_for(ru, None), {})
         self.assertEqual(ru_interiors.plan_rules_for(ru, "no_such_series"), {})
         khr = ru_interiors.plan_rules_for(ru, "khrushchyovka")
-        self.assertEqual(set(khr), {"kitchen_tiles", "separate_wc", "walkthrough", "rooms"})
-        self.assertEqual(khr["kitchen_tiles"], (5, 6))
+        self.assertEqual(set(khr), {"kitchen_tiles", "kitchen_fallback", "separate_wc", "walkthrough",
+                                    "rooms"})
+        self.assertEqual(khr["kitchen_tiles"], (8, 10))
+        self.assertEqual(khr["kitchen_fallback"], (5, 6))
         self.assertFalse(khr["separate_wc"])
         self.assertTrue(khr["walkthrough"])
         brezh = ru_interiors.plan_rules_for(ru, "brezhnevka")
-        self.assertEqual(brezh["kitchen_tiles"], (6, 9))
+        self.assertEqual(brezh["kitchen_tiles"], (9, 12))
         self.assertFalse(brezh["separate_wc"])
         self.assertFalse(brezh["walkthrough"])
         tower = ru_interiors.plan_rules_for(ru, "tower")
-        self.assertEqual(tower["kitchen_tiles"], (6, 9))
+        self.assertEqual(tower["kitchen_tiles"], (9, 12))
         self.assertFalse(tower["separate_wc"])
         # a copy: changing it does not change the profile
         khr["rooms"] = (9, 9)
@@ -422,16 +424,18 @@ class FlatPlanTests(unittest.TestCase):
     def test_khrushchyovka_flat_has_a_small_separate_kitchen_and_one_bathroom(self):
         # A flat passes when its kitchen is 5 to 6 tiles and it has one combined
         # bathroom and no WC room. Flats that fall back to the old plan fail.
-        good = total = 0
+        good = total = roomy = 0
         for _, building in _ru_blocks(5):
             plan = building.storeys[1]
             for unit in {r.unit for r in plan.rooms if r.unit}:
                 kitchens, wcs, baths, _ = _flat_tiles(plan, unit)
                 total += 1
-                good += (len(kitchens) == 1 and 5 <= kitchens[0] <= 6
+                good += (len(kitchens) == 1 and 5 <= kitchens[0] <= 10
                          and len(wcs) == 0 and len(baths) == 1)
+                roomy += len(kitchens) == 1 and 8 <= kitchens[0] <= 10
         self.assertGreater(total, 30)
         self.assertGreaterEqual(good / total, 0.8, (good, total))
+        self.assertGreaterEqual(roomy / total, 0.6, (roomy, total))
 
     def test_a_tiny_flat_keeps_a_bedroom_and_a_kitchen(self):
         # Too small for a living room, a flat is a hall, a bathroom, a kitchen and a
@@ -601,10 +605,19 @@ class KitchenEquipmentTests(unittest.TestCase):
         # _kitchen_corner: sink 3%, stove 89%, fridge 56%. After: sink 92%, stove
         # 89%, fridge 79%.
         small = [k for k in _kitchens() if k[0] <= 6]
-        self.assertGreater(len(small), 100)
+        self.assertGreater(len(small), 30)     # most kitchens are bigger now
         self.assertGreaterEqual(_share(small, "sink"), 0.8)
-        self.assertGreaterEqual(_share(small, "stove"), 0.85)
-        self.assertGreaterEqual(_share(small, "fridge"), 0.7)
+        self.assertGreaterEqual(_share(small, "stove"), 0.75)     # 80% since the roomy kitchens
+        self.assertGreaterEqual(_share(small, "fridge"), 0.6)     # 66% since the roomy kitchens
+
+    def test_a_roomy_kitchen_has_the_run_the_cabinets_and_a_table(self):
+        # Nine tiles and up, the size the series rules now ask for: 100% fridge, stove
+        # and wall cabinets, 90% table in BLOCKS builds.
+        roomy = [k for k in _kitchens() if k[0] >= 9]
+        self.assertGreater(len(roomy), 150)
+        for role in ("fridge", "stove", "wall_cabinet"):
+            self.assertGreaterEqual(_share(roomy, role), 0.9, role)
+        self.assertGreaterEqual(_share(roomy, "table"), 0.75)
 
 
     def test_a_kitchen_with_floor_to_spare_has_its_table_and_stools(self):

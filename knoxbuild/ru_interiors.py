@@ -49,11 +49,11 @@ def ru_interior(has_mod: bool) -> InteriorProfile:
 # bathroom, else one combined room. walkthrough: a bedroom that opens off the
 # living room. rooms: habitable rooms (living room and bedrooms) per flat.
 RU_PLAN_RULES = {
-    "khrushchyovka": {"kitchen_tiles": (5, 6), "separate_wc": False,
+    "khrushchyovka": {"kitchen_tiles": (8, 10), "kitchen_fallback": (5, 6), "separate_wc": False,
                       "walkthrough": True, "rooms": (1, 3)},
-    "brezhnevka": {"kitchen_tiles": (6, 9), "separate_wc": False,
+    "brezhnevka": {"kitchen_tiles": (9, 12), "kitchen_fallback": (6, 9), "separate_wc": False,
                    "walkthrough": False, "rooms": (1, 4)},
-    "tower": {"kitchen_tiles": (6, 9), "separate_wc": False,
+    "tower": {"kitchen_tiles": (9, 12), "kitchen_fallback": (6, 9), "separate_wc": False,
               "walkthrough": False, "rooms": (1, 3)},
 }
 
@@ -88,7 +88,7 @@ RU_WISHLISTS = {
         "livingroom": {"add": [("wardrobe_oak", 1.0), ("clock", 0.4), ("rug_wide", 0.3)],
                        "drop": [], "swap": {"sofa": "sofa_6", "shag_rug": "rug"}},
         "kitchen": {"add": [("table", 0.9), ("bar_stool", 0.9), ("bar_stool", 0.7),
-                            ("wall_cabinet", 0.6), ("clock", 0.3)],
+                            ("sofa_6", 0.6), ("wall_cabinet", 1.0), ("clock", 0.3)],
                     "drop": [], "swap": {}},
         "bathroom": {"add": [("hamper", 0.4)], "drop": [], "swap": {"shower": "bath"}},
         "hall": {"add": [("coat_rack", 1.0), ("shelf", 0.5)], "drop": ["plant"], "swap": {}},
@@ -168,6 +168,7 @@ RU_PLACEMENT = {
     "coat_rack": {"wall": "entry"},
     "table": {"wall": "any"},
     "bar_stool": {"wall": "any"},
+    "sofa_6": {"wall": "any"},
 }
 # The room kinds each kind of wall applies to; the same role elsewhere (a
 # persona's oak wardrobe in a bedroom) keeps the furnisher's own choice.
