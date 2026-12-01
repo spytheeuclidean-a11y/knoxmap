@@ -2090,6 +2090,8 @@ def _furnish(plan: Plan, storey_rng: random.Random,
         trade = (TRADE_LAYOUTS.get(r.kind)
                  if (plan.kind not in HOME_KINDS or r.kind in HOME_TRADE_ROOMS)
                  and plan.kind != "apartment" else None)
+        if trade is None and r.kind in ("storage", "officestorage") and plan.kind == "industrial":
+            trade = "furnish_industrial_floor"      # shelving runs and crates, like a warehouse
         trade_fitted = False
         commercial_kitchen = r.kind in interiors.COMMERCIAL_KITCHENS
         if r.kind in ("garage", "mechanic", "firegarage") and interiors.furnish_service_bay(
@@ -2523,10 +2525,10 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                                 entry=entry) and getattr(interior, "plan_rules", None)                     and r.kind == "kitchen":
                 _kitchen_corner(plan, idx, slots, occupied, no_go, wishlist, side_rank,
                                 keeps_open)
-        if studio:
-            interiors.bed_against_wall(plan, idx, r, slots, occupied, no_go,
             if getattr(interior, "plan_rules", None) and r.kind == "kitchen":
                 _kitchen_table(plan, idx, occupied, no_go, keeps_open)
+        if studio:
+            interiors.bed_against_wall(plan, idx, r, slots, occupied, no_go,
                                        pal.get("bed", "bed"), "nightstand", keeps_open, placement_rng)
         for role in [x for x in wishlist if FR.priority(x, r.kind) == FR.ESSENTIAL]:
             place(role)
