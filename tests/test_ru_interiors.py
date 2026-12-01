@@ -170,6 +170,30 @@ class WishlistTests(unittest.TestCase):
             living |= set(_wishlist(profile, "house", "livingroom", seed=seed))
         self.assertTrue({"table", "chair", "rus_stove_iron_0"} <= living, living)
 
+    def test_russian_house_main_room_has_a_stove_when_the_mod_is_on(self):
+        # The main room is the living room, or the open-plan room a small house has.
+        def stoves(has_mod, room):
+            wish = ru_interiors.ru_interior(has_mod).wishlists["house"][room]
+            return {r for r, _c in wish["add"] if r.startswith("rus_stove_iron_")}
+        for room in ("livingroom", "openplan"):
+            self.assertTrue(stoves(True, room), room)
+            self.assertFalse(stoves(False, room), room)
+
+    def test_russian_house_entrance_hall_gets_a_coat_rack(self):
+        # No porch room kind exists: the hall by the front door is the vestibule.
+        # The survey found no bench role, so none is asked for.
+        ru = ru_interiors.validate(ru_interiors.ru_interior(True))
+        self.assertIn("coat_rack", _wishlist(ru, "house", "hall"))
+        self.assertFalse({r for r in _roles(ru) if "bench" in r})
+        racks = 0
+        for seed in range(1, 7):
+            b = _flats(seed, ru, kind="house", w=14, h=10, levels=2)
+            racks += len({id(r) for r, _w in _placed(b, "coat_rack", "hall")})
+        self.assertGreater(racks, 0)
+
+    def test_a_house_without_the_mod_names_no_mod_role(self):
+        self.assertNotIn("rus_", _built("house", 14, 10, 2, ru_interiors.ru_interior(False)))
+
     def test_a_room_too_small_for_a_piece_still_builds(self):
         wish = {"add": [(r, 1.0) for r in ("sofa", "table", "bar_stool", "fridge", "bath",
                                            "wardrobe_oak", "double_bed")] * 6}

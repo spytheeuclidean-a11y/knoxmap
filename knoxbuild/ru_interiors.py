@@ -94,6 +94,8 @@ RU_WISHLISTS = {
         "bedroom": {"add": [("nightstand", 0.5), ("rug", 0.5)],
                     "drop": [], "swap": {"double_bed": "bed_plain"}},
         "hall": {"add": [("coat_rack", 1.0), ("shelf", 0.5)], "drop": [], "swap": {}},
+        # a small house's main room is one open-plan room; only the mod adds to it
+        "openplan": {"add": [], "drop": [], "swap": {}},
     },
 }
 # The mod's iron stove in the main room or the kitchen, and the woodpile beside
@@ -101,6 +103,8 @@ RU_WISHLISTS = {
 RU_MOD_ADDS = (
     ("livingroom", "rus_stove_iron_0", 0.5),
     ("livingroom", "rus_woodpile_0", 0.35),
+    ("openplan", "rus_stove_iron_0", 0.5),
+    ("openplan", "rus_woodpile_0", 0.35),
     ("kitchen", "rus_stove_iron_1", 0.3),
     ("kitchen", "rus_woodpile_1", 0.25),
 )
