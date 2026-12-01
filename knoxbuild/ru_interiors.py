@@ -36,8 +36,24 @@ def ru_interior(has_mod: bool) -> InteriorProfile:
         for room, role, chance in RU_MOD_ADDS:
             wishlists["house"][room]["add"].append((role, chance))
     return InteriorProfile(floors=dict(RU_FLOORS), wishlists=wishlists,
+                           plan_rules={s: dict(r) for s, r in RU_PLAN_RULES.items()},
                            placement={r: dict(v) for r, v in RU_PLACEMENT.items()
                                       if has_mod or not r.startswith("rus_")})
+
+
+# Flat plans by series (regional.ru_series). kitchen_tiles: the separate
+# kitchen's size in tiles, a tile being a metre, so m2: about 6 in the first
+# series, up to 9 in the later ones. separate_wc: a WC room apart from the
+# bathroom, else one combined room. walkthrough: a bedroom that opens off the
+# living room. rooms: habitable rooms (living room and bedrooms) per flat.
+RU_PLAN_RULES = {
+    "khrushchyovka": {"kitchen_tiles": (5, 6), "separate_wc": True,
+                      "walkthrough": True, "rooms": (1, 3)},
+    "brezhnevka": {"kitchen_tiles": (6, 9), "separate_wc": True,
+                   "walkthrough": False, "rooms": (1, 4)},
+    "tower": {"kitchen_tiles": (6, 9), "separate_wc": False,
+              "walkthrough": False, "rooms": (1, 3)},
+}
 
 
 # Lino in the working rooms, parquet in the rooms, small tile in the bathroom.
@@ -105,6 +121,13 @@ RU_PLACEMENT = {
 # persona's oak wardrobe in a bedroom) keeps the furnisher's own choice.
 PLACEMENT_ROOMS = {"long": ("livingroom",), "corner": ("kitchen", "livingroom"),
                    "entry": ("hall",)}
+
+
+def plan_rules_for(profile: object | None, series: str | None) -> dict:
+    """The flat plan rules of a series (see RU_PLAN_RULES), as a copy, or {}
+    with no profile, no series or no table for it."""
+    rules = getattr(profile, "plan_rules", {}).get(series) if series else None
+    return dict(rules) if rules else {}
 
 
 def placement_for(profile: object | None, role: str) -> dict | None:
