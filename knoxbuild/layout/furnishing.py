@@ -1390,14 +1390,17 @@ def _kitchen_run(plan: Plan, idx: int, slots, occupied: set, no_go: set,
     return False
 
 
+CORNER_SPOTS = 14      # wall spots tried per appliance by _kitchen_corner
+
+
 def _kitchen_corner(plan: Plan, idx: int, slots, occupied: set, no_go: set,
                     wishlist: list, side_rank: dict, keeps_open=None) -> bool:
     """Sink, stove and fridge on any wall tiles, for a kitchen too small for
     _kitchen_run's run of worktop (a Russian kitchen is about six square
-    metres, and the doorway takes a row of it). Sink first, then stove, then
-    fridge; each may stand with its front on the walkway or on the front of
-    another, so they can share the one free tile. Leaves the room as it was
-    when no three tiles will do."""
+    metres, and the doorway takes a row of it). Fronts may be shared, so the
+    three can stand round one free tile; of the ways they fit, the one that
+    takes the least floor wins, so a table may still fit, then the stove
+    beside the sink. Leaves the room as it was when no three tiles will do."""
     want = {"sink": next((w for w in wishlist if _is_sink(w)), None),
             "stove": next((w for w in wishlist if w.startswith("stove")), None),
             "fridge": next((w for w in wishlist if w.startswith("fridge")), None)}
@@ -1419,7 +1422,7 @@ def _kitchen_corner(plan: Plan, idx: int, slots, occupied: set, no_go: set,
     def beside(p, q):
         return min(abs(i - k) + abs(j - m) for i, j in p[3] for k, m in q[3]) == 1
 
-    sinks, stoves, fridges = (list(spots(k)) for k in ("sink", "stove", "fridge"))
+    sinks, stoves, fridges = (list(spots(k))[:CORNER_SPOTS] for k in ("sink", "stove", "fridge"))
     best = None
     for a in sinks:
         for b in stoves:
@@ -1429,15 +1432,12 @@ def _kitchen_corner(plan: Plan, idx: int, slots, occupied: set, no_go: set,
                 taken = a[3] | b[3] | c[3]
                 if len(taken) < len(a[3]) + len(b[3]) + len(c[3]) or (a[4] | b[4] | c[4]) & taken:
                     continue
-                # Beside the sink is the best place for the stove; next to the
-                # fridge, the worst.
-                score = (beside(b, c), not beside(a, b))
-                if best is None or score < best[0]:
-                    if keeps_open and not keeps_open(taken):
-                        continue
+                # The least floor taken, so a table may still fit; then the
+                # stove beside the sink rather than the fridge.
+                score = (len(taken | a[4] | b[4] | c[4]), beside(b, c), not beside(a, b))
+                if (best is None or score < best[0]) and not (
+                        keeps_open and not keeps_open(taken)):
                     best = score, (a, b, c)
-        if best and best[0] == (False, False):
-            break
     if best is None:
         return False
     for key, (x, y, facing, cells, front) in zip(("sink", "stove", "fridge"), best[1]):
@@ -2303,14 +2303,21 @@ def _furnish(plan: Plan, storey_rng: random.Random,
 
         interior = getattr(plan.profile, "interior", None)
 
+        def ruled_wall(role):
+            """The wall the profile wants this role on in this room, or None."""
+            rule = ru_interiors.placement_for(interior, role) if interior else None
+            wall = rule and rule.get("wall")
+            return wall if r.kind in ru_interiors.PLACEMENT_ROOMS.get(wall, ()) else None
+
         def spot_rank(role):
             """A sort key for the wall the profile wants this role on (a stable
             sort, so the spots keep their order within a rank); None when it has
             no rule for it in this room, which leaves the order alone."""
-            rule = ru_interiors.placement_for(interior, role) if interior else None
-            wall = rule and rule.get("wall")
-            if r.kind not in ru_interiors.PLACEMENT_ROOMS.get(wall, ()):
+            wall = ruled_wall(role)
+            if wall is None:
                 return None
+            if wall == "any":
+                return lambda s: 0
             if wall == "long":
                 long_sides = ("N", "S") if r.w >= r.h else ("W", "E")
                 return lambda s: s[2] not in long_sides
@@ -2429,7 +2436,8 @@ def _furnish(plan: Plan, storey_rng: random.Random,
         # What the profile places by rule goes in before the rest, or in a small
         # room the late pieces lose out to the centre group (essentials already
         # come first). A no-op without a profile table.
-        for role in [x for x in wishlist if spot_rank(x) and FR.priority(x, r.kind) != FR.ESSENTIAL]:
+        for role in [x for x in wishlist if spot_rank(x) and ruled_wall(x) != "any"
+                     and FR.priority(x, r.kind) != FR.ESSENTIAL]:
             place(role)
             wishlist.remove(role)
         centre_first = any(
@@ -3784,6 +3792,13 @@ CLUTTER_CAP = {"hall": 0.36, "bedroom": 0.5, "kidsbedroom": 0.5,
                "dining": 0.5}
 
 
+def _kept_by_profile(interior, role: str, room_kind: str) -> bool:
+    """Whether the profile keeps this piece wherever it stands (an "any" rule,
+    see ru_interiors.RU_PLACEMENT)."""
+    rule = ru_interiors.placement_for(interior, role)
+    return bool(rule) and rule.get("wall") == "any" and room_kind in ru_interiors.PLACEMENT_ROOMS["any"]
+
+
 def _thin_clutter(building: "Building") -> int:
     """Take the decoration, then the secondary pieces, out of a room that is
     more furniture than floor. Essentials stay whatever the room."""
@@ -3811,7 +3826,10 @@ def _thin_clutter(building: "Building") -> int:
             fill = sum(t for _i, _r, t in pieces)
             # A piece the profile places by rule (the coat rack, the wall unit)
             # goes last, or the 1-tile decoration among them is the first to go.
-            order = sorted((p for p in pieces if FR.priority(p[1], room.kind) != FR.ESSENTIAL),
+            # The kitchen table and its stools are not cut at all: a Russian
+            # kitchen is mostly its worktop and still has them.
+            order = sorted((p for p in pieces if FR.priority(p[1], room.kind) != FR.ESSENTIAL
+                            and not _kept_by_profile(interior, p[1], room.kind)),
                            key=lambda p: (ru_interiors.placement_for(interior, p[1]) is not None,
                                           -FR.priority(p[1], room.kind), p[2], p[0]))
             for i, _role, tiles in order:

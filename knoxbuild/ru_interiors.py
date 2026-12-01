@@ -79,7 +79,7 @@ RU_WISHLISTS = {
         "kitchen": {"add": [("table", 0.9), ("bar_stool", 0.9), ("bar_stool", 0.7),
                             ("wall_cabinet", 0.6), ("clock", 0.3)],
                     "drop": [], "swap": {}},
-        "bathroom": {"add": [("washer", 0.5), ("hamper", 0.4)], "drop": [], "swap": {}},
+        "bathroom": {"add": [("hamper", 0.4)], "drop": [], "swap": {}},
         "hall": {"add": [("coat_rack", 1.0), ("shelf", 0.5)], "drop": ["plant"], "swap": {}},
         "bedroom": {"add": [("nightstand", 0.7), ("clock", 0.4), ("rug", 0.4)],
                     "drop": [], "swap": {}},
@@ -146,7 +146,8 @@ RU_MOD_ADDS = (
 
 # Where a piece goes: the wall unit stand-in on the long wall of the living
 # room, the stove in a corner of the kitchen or main room, the coat rack by the
-# hall's way in. Roles not in catalog.FURNITURE are dropped by validate().
+# hall's way in, the kitchen's table and stools wherever the floor has room.
+# Roles not in catalog.FURNITURE are dropped by validate().
 RU_PLACEMENT = {
     "wardrobe_oak": {"wall": "long"},
     "stove": {"wall": "corner"},
@@ -154,11 +155,15 @@ RU_PLACEMENT = {
     "rus_stove_iron_1": {"wall": "corner"},
     "rus_stove_iron_2": {"wall": "corner"},
     "coat_rack": {"wall": "entry"},
+    "table": {"wall": "any"},
+    "bar_stool": {"wall": "any"},
 }
 # The room kinds each kind of wall applies to; the same role elsewhere (a
 # persona's oak wardrobe in a bedroom) keeps the furnisher's own choice.
+# "any" is a piece with no wall of its own that may stand in the walkway's
+# sleeve, which in a six-tile kitchen is all of the floor the stove leaves.
 PLACEMENT_ROOMS = {"long": ("livingroom",), "corner": ("kitchen", "livingroom"),
-                   "entry": ("hall",)}
+                   "entry": ("hall",), "any": ("kitchen",)}
 
 
 def plan_rules_for(profile: object | None, series: str | None) -> dict:

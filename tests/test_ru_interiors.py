@@ -143,10 +143,21 @@ class WishlistTests(unittest.TestCase):
         self.assertIn("bar_stool", _wishlist(profile, "apartment", "kitchen"))
         self.assertIn("coat_rack", _wishlist(profile, "apartment", "hall"))
         for seed in range(20):
-            if "washer" in _wishlist(profile, "apartment", "bathroom", seed=seed):
+            if "hamper" in _wishlist(profile, "apartment", "bathroom", seed=seed):
                 break
         else:
-            self.fail("no flat bathroom ever asks for a washer")
+            self.fail("no flat bathroom ever asks for a hamper")
+        # A washer asked for in a flat's bathroom never landed (0 of 525), so none is asked for.
+        self.assertFalse(any("washer" in _wishlist(profile, "apartment", "bathroom", seed=seed)
+                             for seed in range(20)))
+        # And the table and stools are placed, not only asked for: in a room with floor
+        # for them (no profile puts none in a kitchen).
+        ru = ru_interiors.ru_interior(False)
+        placed = [_furnished("apartment", "kitchen", 5, 3, ru, seed) for seed in range(1, 21)]
+        self.assertGreaterEqual(sum("table" in roles for roles in placed), 16)
+        self.assertGreaterEqual(sum("bar_stool" in roles for roles in placed), 16)
+        self.assertFalse(any("table" in _furnished("apartment", "kitchen", 5, 3, None, seed)
+                             for seed in range(1, 21)))
 
     def test_no_mod_flat_wishlist_uses_only_catalog_roles(self):
         profile = ru_interiors.ru_interior(False)
@@ -178,6 +189,17 @@ class WishlistTests(unittest.TestCase):
         for room in ("livingroom", "openplan"):
             self.assertTrue(stoves(True, room), room)
             self.assertFalse(stoves(False, room), room)
+
+    def test_the_iron_stove_stands_in_a_corner_of_a_house(self):
+        ru = ru_interiors.validate(ru_interiors.ru_interior(True))
+        stoves = 0
+        for seed in range(1, 9):
+            b = _flats(seed, ru, kind="house", w=14, h=10, levels=2)
+            for room_kind in ("livingroom", "kitchen", "openplan"):
+                for room, walls in _placed(b, "rus_stove_iron", room_kind):
+                    stoves += 1
+                    self.assertGreaterEqual(len(walls), 2, (room_kind, walls))
+        self.assertGreater(stoves, 3)
 
     def test_russian_house_entrance_hall_gets_a_coat_rack(self):
         # No porch room kind exists: the hall by the front door is the vestibule.
@@ -568,6 +590,21 @@ class KitchenEquipmentTests(unittest.TestCase):
         self.assertGreaterEqual(_share(small, "fridge"), 0.7)
 
 
+    def test_a_kitchen_with_floor_to_spare_has_its_table_and_stools(self):
+        # A flat kitchen is a galley: the worktop down one wall, its fronts the other
+        # row. Only the ten-tile ones had floor left, and the table and stools were
+        # placed in none of them (0 of 2524 kitchens in 45 blocks, 0 of 529 in these
+        # builds, the clutter cap cutting them); now 15 of 15 and 14 of 15, and
+        # 15 of 529 and 14 of 529 over all kitchens, the smaller ones holding none.
+        kitchens = list(_kitchens())
+        big = [k for k in kitchens if k[0] >= 10]
+        self.assertGreaterEqual(len(big), 10)
+        self.assertGreaterEqual(_share(big, "table"), 0.8)
+        self.assertGreaterEqual(_share(big, "bar_stool"), 0.8)
+        self.assertGreaterEqual(_share(kitchens, "table"), 0.02)
+        self.assertGreaterEqual(_share(kitchens, "bar_stool"), 0.02)
+
+
 class SurveyTests(unittest.TestCase):
     def test_survey_finds_a_known_role(self):
         r = survey(["stove", "zzz_nothing"])
@@ -702,3 +739,4 @@ class ShopSchoolClinicOfficeGarageTests(unittest.TestCase):
                                    ("civic", 20, 12, 2), ("garage", 6, 7, 1)):
             self.assertEqual(_built(kind, w, h, levels, None),
                              _built(kind, w, h, levels, InteriorProfile()), kind)
+
