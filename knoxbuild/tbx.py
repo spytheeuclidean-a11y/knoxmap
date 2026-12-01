@@ -16,6 +16,7 @@ import zlib
 from xml.sax.saxutils import quoteattr
 
 from . import catalog as C
+from .ru_interiors import floor_for
 from .layout import (ROOM_STYLE, STAIR_RUN, Building, Plan, _erika_ready, _melos_ready,
                      _project_russia_ready, roof_rects)
 
@@ -738,10 +739,21 @@ def render_tbx(plan: Plan | Building, name: str,
     trimmed = {k for k in sorted({r.kind for r in building.rooms})
                if trim_rng.random() < TRIM_SHARE}
     room_floor: dict[str, int] = {}
+    # A national interior profile (Russia) fixes the floor of its room kinds:
+    # a catalog.FLOOR_* constant is already a tile-table index, so no entry is
+    # added. 0 means the profile has no say and the draws below stay as before.
+    interior = getattr(building.profile, "interior", None)
+
+    def ru_floor(kind: str) -> int:
+        return floor_for(interior, kind, 0)
+
     pick_rng = random.Random(
         _stable_seed(name, len(building.rooms), building.width,
                      building.height))
     for kind in sorted({r.kind for r in building.rooms}):
+        if ru_floor(kind):
+            room_floor[kind] = ru_floor(kind)
+            continue
         options = floor_options(kind, of_kind, getattr(building, "grand", False))
         if not options:
             continue
@@ -802,7 +814,9 @@ def render_tbx(plan: Plan | Building, name: str,
             # Two rooms of the same kind share a finish within a flat.
             flat_walls[id(room)] = random.Random(f"{seed}:walls").choice(palette)
             options = floor_options(room.kind, apartment_floors)
-            if options:
+            if ru_floor(room.kind):
+                flat_floors[id(room)] = ru_floor(room.kind)
+            elif options:
                 floor_rng = random.Random(f"{seed}:{room.kind}:floor")
                 if building.profile:
                     chosen = floor_rng.choices(options, weights=[

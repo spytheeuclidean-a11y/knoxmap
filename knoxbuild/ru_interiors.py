@@ -27,7 +27,24 @@ class InteriorProfile:
 def ru_interior(has_mod: bool) -> InteriorProfile:
     """The Russian interior profile; roles of the Project Russia mod (rus_*)
     are named only when has_mod."""
-    return InteriorProfile()
+    return InteriorProfile(floors=dict(RU_FLOORS))
+
+
+# Lino in the working rooms, parquet in the rooms, small tile in the bathroom.
+RU_FLOORS = {
+    "kitchen": catalog.FLOOR_LINO,
+    "hall": catalog.FLOOR_LINO,
+    "livingroom": catalog.FLOOR_WOOD,
+    "bedroom": catalog.FLOOR_WOOD,
+    "kidsbedroom": catalog.FLOOR_WOOD,
+    "bathroom": catalog.FLOOR_TILE_PALE,
+}
+
+
+def floor_for(profile: object | None, kind: str, default: int) -> int:
+    """The profile's floor for a room kind, or `default`. The values are
+    catalog.FLOOR_* constants, which are tile-table indexes in every .tbx."""
+    return default if profile is None else profile.floors.get(kind, default)
 
 
 def attach_interior(profile, region: str | None, has_mod: bool):

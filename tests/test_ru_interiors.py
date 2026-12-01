@@ -1,9 +1,14 @@
 """The Russian interior profile channel (knoxbuild/ru_interiors.py)."""
+import re
 import unittest
+from dataclasses import replace
 
-from knoxbuild import ru_interiors
+from knoxbuild import catalog, ru_interiors
+from knoxbuild.layout import build_building
+from knoxbuild.layout.core import ROOM_STYLE
 from knoxbuild.profile import BuildingProfile
 from knoxbuild.ru_interiors import InteriorProfile
+from knoxbuild.tbx import render_tbx
 from tools.survey_interior_roles import survey
 
 
@@ -58,6 +63,45 @@ class RuInteriorsTests(unittest.TestCase):
             got = ru_interiors.attach_interior(profile, "ru", has_mod)
             self.assertIsInstance(got.interior, InteriorProfile)
         self.assertIsNone(profile.interior)
+
+
+def _kitchen_floors(text):
+    return set(re.findall(r'<room Name="kitchen"[^>]*? Floor="(\d+)"', text))
+
+
+def _built(kind, w, h, levels, interior, **fields):
+    profile = replace(BuildingProfile.infer({}, kind, 0.3, 300.0, levels, 5),
+                      interior=interior, **fields)
+    b = build_building(w, h, levels=levels, kind=kind, seed=4, street="S",
+                       profile=profile)
+    return render_tbx(b, "t")
+
+
+class FloorTests(unittest.TestCase):
+    def test_floor_for_returns_default_without_a_profile(self):
+        self.assertEqual(ru_interiors.floor_for(None, "kitchen", 99), 99)
+        self.assertEqual(ru_interiors.floor_for(InteriorProfile(), "kitchen", 99), 99)
+
+    def test_russian_kitchen_and_hall_get_lino(self):
+        profile = ru_interiors.ru_interior(False)
+        for kind in ("kitchen", "hall"):
+            self.assertEqual(ru_interiors.floor_for(profile, kind, 99), catalog.FLOOR_LINO)
+        for kind in ("livingroom", "bedroom", "kidsbedroom"):
+            self.assertEqual(ru_interiors.floor_for(profile, kind, 99), catalog.FLOOR_WOOD)
+        self.assertEqual(ru_interiors.floor_for(profile, "bathroom", 99),
+                         catalog.FLOOR_TILE_PALE)
+
+    def test_floor_keys_are_room_kinds(self):
+        self.assertLessEqual(set(ru_interiors.ru_interior(True).floors), set(ROOM_STYLE))
+
+    def test_empty_or_absent_interior_profile_changes_no_bytes(self):
+        for kind, w, h, levels in (("apartment", 24, 10, 3), ("house", 14, 10, 2)):
+            none = _built(kind, w, h, levels, None)
+            self.assertEqual(none, _built(kind, w, h, levels, InteriorProfile()))
+            ru = _built(kind, w, h, levels, ru_interiors.ru_interior(False))
+            self.assertNotEqual(none, ru)
+            self.assertEqual(_kitchen_floors(ru), {str(catalog.FLOOR_LINO)})
+            self.assertNotEqual(_kitchen_floors(none), _kitchen_floors(ru))
 
 
 class SurveyTests(unittest.TestCase):
