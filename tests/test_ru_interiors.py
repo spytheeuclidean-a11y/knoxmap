@@ -1,9 +1,10 @@
 """The Russian interior profile channel (knoxbuild/ru_interiors.py)."""
+import random
 import re
 import unittest
 from dataclasses import replace
 
-from knoxbuild import catalog, ru_interiors
+from knoxbuild import catalog, layout, ru_interiors
 from knoxbuild.layout import build_building
 from knoxbuild.layout.core import ROOM_STYLE
 from knoxbuild.profile import BuildingProfile
@@ -102,6 +103,95 @@ class FloorTests(unittest.TestCase):
             self.assertNotEqual(none, ru)
             self.assertEqual(_kitchen_floors(ru), {str(catalog.FLOOR_LINO)})
             self.assertNotEqual(_kitchen_floors(none), _kitchen_floors(ru))
+
+
+def _wishlist(profile, building, room, pieces=None, seed=1):
+    pieces = list(layout.ROOM_STYLE[room][2] if pieces is None else pieces)
+    return ru_interiors.apply_wishlist(profile, building, room, pieces, random.Random(seed))
+
+
+class WishlistTests(unittest.TestCase):
+    def test_apply_wishlist_is_a_no_op_without_a_profile(self):
+        pieces = ["sofa", "shag_rug", "tv"]
+        # no profile, an empty one, or no table for the building or room kind
+        for profile, building, room in (
+                (None, "apartment", "livingroom"),
+                (InteriorProfile(), "apartment", "livingroom"),
+                (ru_interiors.ru_interior(False), "garage", "livingroom"),
+                (ru_interiors.ru_interior(False), "apartment", "no_such_room")):
+            rng = random.Random(1)
+            before = rng.getstate()
+            out = ru_interiors.apply_wishlist(profile, building, room, pieces, rng)
+            self.assertIs(out, pieces)
+            self.assertEqual(out, ["sofa", "shag_rug", "tv"])
+            self.assertEqual(rng.getstate(), before)
+
+    def test_russian_flat_living_room_asks_for_a_wall_unit_and_sofa_bed(self):
+        # The survey has no sofa_bed and no wall unit: sofa_6 (the old-fashioned
+        # sofa) and a wardrobe stand in for them.
+        profile = ru_interiors.validate(ru_interiors.ru_interior(False))
+        out = _wishlist(profile, "apartment", "livingroom")
+        self.assertIn("wardrobe_oak", out)
+        self.assertIn("sofa_6", out)
+        self.assertNotIn("sofa", out)
+        self.assertNotIn("shag_rug", out)
+        self.assertEqual(out, _wishlist(profile, "apartment", "livingroom"))
+
+    def test_russian_flat_rooms_get_their_things(self):
+        profile = ru_interiors.validate(ru_interiors.ru_interior(False))
+        self.assertIn("bar_stool", _wishlist(profile, "apartment", "kitchen"))
+        self.assertIn("coat_rack", _wishlist(profile, "apartment", "hall"))
+        for seed in range(20):
+            if "washer" in _wishlist(profile, "apartment", "bathroom", seed=seed):
+                break
+        else:
+            self.fail("no flat bathroom ever asks for a washer")
+
+    def test_no_mod_flat_wishlist_uses_only_catalog_roles(self):
+        profile = ru_interiors.ru_interior(False)
+        self.assertTrue(profile.wishlists["apartment"])
+        self.assertLessEqual(_roles(profile), set(catalog.FURNITURE))
+
+    def test_the_iron_stove_needs_the_mod(self):
+        stoves = {"rus_stove_iron_0", "rus_stove_iron_1", "rus_stove_iron_2"}
+        self.assertFalse(_roles(ru_interiors.ru_interior(False)) & stoves)
+        with_mod = ru_interiors.ru_interior(True)
+        self.assertTrue(_roles(with_mod) & stoves)
+        self.assertLessEqual(_roles(with_mod), set(catalog.FURNITURE))
+        self.assertFalse(_roles(replace(with_mod, wishlists={
+            "apartment": with_mod.wishlists["apartment"]})) & stoves)
+
+    def test_a_house_has_a_bed_a_table_and_chairs(self):
+        profile = ru_interiors.validate(ru_interiors.ru_interior(True))
+        self.assertIn("bed_plain", _wishlist(profile, "house", "bedroom"))
+        living = set()
+        for seed in range(20):
+            living |= set(_wishlist(profile, "house", "livingroom", seed=seed))
+        self.assertTrue({"table", "chair", "rus_stove_iron_0"} <= living, living)
+
+    def test_a_room_too_small_for_a_piece_still_builds(self):
+        wish = {"add": [(r, 1.0) for r in ("sofa", "table", "bar_stool", "fridge", "bath",
+                                           "wardrobe_oak", "double_bed")] * 6}
+        profile = InteriorProfile(wishlists={k: {r: wish for r in ("kitchen", "livingroom", "hall")}
+                                             for k in ("apartment", "house")})
+        room = layout.Room(0, 0, 1, 1, kind="kitchen", unit=1)      # four tiles
+        plan = layout.Plan(3, 3, rooms=[room], grid=[[1] * 3 for _ in range(3)],
+                           kind="apartment",
+                           profile=replace(BuildingProfile.infer({}, "apartment", 0.3, 300.0, 1, 5),
+                                           interior=profile))
+        layout._furnish(plan, random.Random(1))
+        self.assertTrue(plan.furniture)
+        for kind, w, h in (("apartment", 8, 6), ("house", 8, 6)):
+            self.assertIn("<", _built(kind, w, h, 1, profile))
+
+
+    def test_wishlists_change_a_russian_build_and_only_a_russian_one(self):
+        for kind, w, h, levels in (("apartment", 24, 10, 3), ("house", 14, 10, 2)):
+            ru = ru_interiors.ru_interior(False)
+            self.assertNotEqual(_built(kind, w, h, levels, ru),
+                                _built(kind, w, h, levels, replace(ru, wishlists={})))
+            self.assertEqual(_built(kind, w, h, levels, None),
+                             _built(kind, w, h, levels, InteriorProfile()))
 
 
 class SurveyTests(unittest.TestCase):

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import random
 
-from . import catalog as C, personas
+from . import catalog as C, personas, ru_interiors
 
 OPPOSITE = {"N": "S", "S": "N", "W": "E", "E": "W"}
 STEP = {"N": (0, -1), "S": (0, 1), "W": (-1, 0), "E": (1, 0)}
@@ -2483,7 +2483,15 @@ def household(rng: random.Random, plan) -> dict:
            "setting": getattr(profile, "setting", "suburban"), "age": age}
     home["persona"] = personas.pick(rng, who)
     home["persona2"] = personas.second(rng, who, home["persona"])
+    # The Russian wishlists (ru_interiors) are keyed by building kind; no draw.
+    home["building"] = plan.kind or "house"
+    home["interior"] = getattr(profile, "interior", None)
     return home
+
+
+def _russian(out: list[str], room_kind: str, home: dict, rng: random.Random) -> list[str]:
+    return ru_interiors.apply_wishlist(home.get("interior"), home.get("building", "house"),
+                                       room_kind, out, rng)
 
 
 def for_household(base: list[str], room, home: dict, kid_rooms: dict,
@@ -2491,10 +2499,10 @@ def for_household(base: list[str], room, home: dict, kid_rooms: dict,
     """The room's wishlist for who lives there, and how they live."""
     out = _for_family(base, room, home, kid_rooms, rng)
     if room.kind == "hall":
-        return out           # a hall's pieces are chosen by hall_pieces
+        return _russian(out, "hall", home, rng)   # a hall's pieces are chosen by hall_pieces
     for name in (home.get("persona"), home.get("persona2")):
         out = personas.apply(out, room.kind, name, rng)
-    return out
+    return _russian(out, room.kind, home, rng)
 
 
 def hall_pieces(pieces: tuple, home: dict, rng: random.Random) -> tuple:
@@ -2502,6 +2510,7 @@ def hall_pieces(pieces: tuple, home: dict, rng: random.Random) -> tuple:
     out = list(pieces)
     for name in (home.get("persona"), home.get("persona2")):
         out = personas.apply(out, "hall", name, rng)
+    out = _russian(out, "hall", home, rng)
     # A piece the hall already tries is not tried twice: more pieces than the
     # hall was sized for leave a pocket of floor no one can reach.
     return tuple(dict.fromkeys(out))

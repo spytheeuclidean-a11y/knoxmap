@@ -1,14 +1,17 @@
 """Russian interiors: the profile that rides on BuildingProfile.interior.
 
-Tables are filled by later tasks; every role named here must be a key of
-catalog.FURNITURE, and validate() drops the ones that are not.
+Every role named here must be a key of catalog.FURNITURE, and validate()
+drops the ones that are not. Wishlist keys are Plan.kind values ("apartment",
+"house") and room kinds; roles come from the "Interiors" survey in
+docs/RUSSIA_TILE_SURVEY.md, with stand-ins where it found none.
 """
 from __future__ import annotations
 
 import logging
+import random
 from dataclasses import dataclass, field, replace
 
-from . import catalog
+from . import catalog, personas
 
 log = logging.getLogger(__name__)
 
@@ -27,7 +30,12 @@ class InteriorProfile:
 def ru_interior(has_mod: bool) -> InteriorProfile:
     """The Russian interior profile; roles of the Project Russia mod (rus_*)
     are named only when has_mod."""
-    return InteriorProfile(floors=dict(RU_FLOORS))
+    wishlists = {b: {r: {k: v.copy() for k, v in wish.items()} for r, wish in rooms.items()}
+                 for b, rooms in RU_WISHLISTS.items()}
+    if has_mod:
+        for room, role, chance in RU_MOD_ADDS:
+            wishlists["house"][room]["add"].append((role, chance))
+    return InteriorProfile(floors=dict(RU_FLOORS), wishlists=wishlists)
 
 
 # Lino in the working rooms, parquet in the rooms, small tile in the bathroom.
@@ -39,6 +47,54 @@ RU_FLOORS = {
     "kidsbedroom": catalog.FLOOR_WOOD,
     "bathroom": catalog.FLOOR_TILE_PALE,
 }
+
+
+# Wishlists: what a Russian home asks for beyond the generic one (the shape
+# personas.py uses). The survey found no sofa-bed, wall unit, shoe rack or jar,
+# so sofa_6 (the old-fashioned sofa persona "classic" uses), a wardrobe, a plain
+# shelf and boxes stand in. A chance of 1.0 is certain. Not rendered: the
+# stand-ins are picked by name and by what the personas already use them for.
+RU_WISHLISTS = {
+    "apartment": {
+        "livingroom": {"add": [("wardrobe_oak", 1.0), ("clock", 0.4), ("rug_wide", 0.3)],
+                       "drop": [], "swap": {"sofa": "sofa_6", "shag_rug": "rug"}},
+        "kitchen": {"add": [("table", 0.9), ("bar_stool", 0.9), ("bar_stool", 0.7),
+                            ("wall_cabinet", 0.6), ("clock", 0.3)],
+                    "drop": [], "swap": {}},
+        "bathroom": {"add": [("washer", 0.5), ("hamper", 0.4)], "drop": [], "swap": {}},
+        "hall": {"add": [("coat_rack", 1.0), ("shelf", 0.5)], "drop": ["plant"], "swap": {}},
+        "bedroom": {"add": [("nightstand", 0.7), ("clock", 0.4), ("rug", 0.4)],
+                    "drop": [], "swap": {}},
+        "storage": {"add": [("box", 0.9), ("box_battered", 0.7), ("crate", 0.5),
+                            ("metal_rack", 0.4)], "drop": [], "swap": {}},
+    },
+    "house": {
+        "livingroom": {"add": [("table", 0.8), ("chair", 0.8), ("chair", 0.6)],
+                       "drop": [], "swap": {"shag_rug": "rug"}},
+        "kitchen": {"add": [("table", 0.7), ("chair", 0.7), ("chair", 0.5),
+                            ("shelf", 0.5)], "drop": [], "swap": {}},
+        "bedroom": {"add": [("nightstand", 0.5), ("rug", 0.5)],
+                    "drop": [], "swap": {"double_bed": "bed_plain"}},
+        "hall": {"add": [("coat_rack", 1.0), ("shelf", 0.5)], "drop": [], "swap": {}},
+    },
+}
+# The mod's iron stove in the main room or the kitchen, and the woodpile beside
+# it: (house room, role, chance). Named only when Project Russia is installed.
+RU_MOD_ADDS = (
+    ("livingroom", "rus_stove_iron_0", 0.5),
+    ("livingroom", "rus_woodpile_0", 0.35),
+    ("kitchen", "rus_stove_iron_1", 0.3),
+    ("kitchen", "rus_woodpile_1", 0.25),
+)
+
+
+def apply_wishlist(profile: object | None, building_kind: str, room_kind: str,
+                   pieces: list[str], rng: random.Random) -> list[str]:
+    """`pieces` as the profile asks for this building and room kind. Returns
+    `pieces` itself, with no draw from `rng`, when there is no profile or no
+    table for the kind, so every other build is unchanged."""
+    wish = getattr(profile, "wishlists", {}).get(building_kind, {}).get(room_kind)
+    return personas.apply_part(pieces, wish, rng) if wish else pieces
 
 
 def floor_for(profile: object | None, kind: str, default: int) -> int:

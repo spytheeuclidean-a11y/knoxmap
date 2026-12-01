@@ -283,10 +283,17 @@ def apply(base: list[str], room_kind: str, persona: str | None,
     if room_kind in SPARE_KINDS and "spare" in spec:
         parts.append(spec["spare"])
     for part in parts:
-        drop = set(part.get("drop", ()))
-        swap = part.get("swap", {})
-        out = [_swapped(r, swap) for r in out if r not in drop]
-        for role, chance in part.get("add", ()):
-            if role in C.FURNITURE and rng.random() < chance and _installed(role):
-                out.append(role)
+        out = apply_part(out, part, rng)
+    return out
+
+
+def apply_part(out: list[str], part: dict, rng: random.Random) -> list[str]:
+    """One {"add", "drop", "swap"} table applied to `out`: drop, then swap, then
+    each add in order with its own draw. Also used for the Russian wishlists."""
+    drop = set(part.get("drop", ()))
+    swap = part.get("swap", {})
+    out = [_swapped(r, swap) for r in out if r not in drop]
+    for role, chance in part.get("add", ()):
+        if role in C.FURNITURE and rng.random() < chance and _installed(role):
+            out.append(role)
     return out
