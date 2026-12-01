@@ -4,6 +4,8 @@ from __future__ import annotations
 from .. import catalog as C
 from ..entrances import closed_edges, closed_entrance, entrance_facade, ground_entrance
 from ..profile import apartment_access_rules
+from ..regional import ru_series
+from ..ru_interiors import plan_rules_for
 from ..settings import Settings
 from ..uses import FRONT_ROOMS
 import random
@@ -951,7 +953,8 @@ def _build_plan(width: int, height: int, commercial: bool = False,
         replan_flats(plan, merged_units, flat_variants, oriented.axis if oriented else None,
                      balcony_rng=random.Random(f"{seed}:balconies")
                      if not ground and flat_balconies else None,
-                     balcony_side=street if getattr(profile, "street_balconies", False) else None)
+                     balcony_side=street if getattr(profile, "street_balconies", False) else None,
+                     rules=plan_rules_for(getattr(profile, "interior", None), ru_series(levels)))
     if mix_kind == "mall":
         _mall_doors(plan, rng, ground)
     if ground and tower is not None:

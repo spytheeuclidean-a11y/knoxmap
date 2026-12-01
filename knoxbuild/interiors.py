@@ -2497,6 +2497,8 @@ def _russian(out: list[str], room_kind: str, home: dict, rng: random.Random) -> 
 def for_household(base: list[str], room, home: dict, kid_rooms: dict,
                   rng: random.Random) -> list[str]:
     """The room's wishlist for who lives there, and how they live."""
+    if room.wc:
+        return base      # a flat's WC holds a toilet and a basin, whoever lives there
     out = _for_family(base, room, home, kid_rooms, rng)
     if room.kind == "hall":
         return _russian(out, "hall", home, rng)   # a hall's pieces are chosen by hall_pieces

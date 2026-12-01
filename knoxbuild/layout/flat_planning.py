@@ -26,6 +26,9 @@ FOYER_RECTS = (((2, 3), (3, 2)), ((2, 4), (4, 2), (3, 3)),
 BEDROOM_RECTS = ((3, 4), (4, 3), (4, 4), (4, 5), (5, 4), (5, 5))
 KITCHEN_RECTS = ((2, 3), (3, 2), (3, 3), (3, 4), (4, 3), (4, 4))
 BATH_RECTS = ((3, 2), (2, 3), (3, 3), (2, 2))
+# A bathroom and a WC cut from one block. The game furnishes nothing in a room
+# one tile wide, so the WC is two by two at least.
+WET_RECTS = ((4, 2), (2, 4), (5, 2), (2, 5))
 STUDIO_LIVING_MIN = 16
 MIN_STUDIO_AREA = STUDIO_LIVING_MIN + 4  # A 2x2 bathroom at minimum.
 
@@ -145,20 +148,30 @@ def _rectangles(cells: Cells, anchors: set[Tile], sizes):
                         yield rect
 
 
-def _body_cuts(body: Cells, entry: Cells, kind: str, axis: Axis | None = None):
-    """Cut off one room while keeping a connected, accessible living area."""
+def _body_cuts(body: Cells, entry: Cells, kind: str, axis: Axis | None = None,
+               span: tuple[int, int] | None = None):
+    """Cut off one room while keeping a connected, accessible living area.
+    `span` limits the room to that many tiles, from the first to the last."""
     x0, y0, x1, y1 = _bounds(body)
     corners = {(x0, y0), (x1, y0), (x0, y1), (x1, y1)} & body
     sizes = KITCHEN_RECTS if kind == "kitchen" else BEDROOM_RECTS
+    if span:
+        sizes = [size for size in sizes if span[0] <= size[0] * size[1] <= span[1]]
     minimum = 6 if kind == "kitchen" else 9
     seen = set()
     for room in chain(_rectangles(body, corners, sizes), _strip_cuts(body, axis)):
-        if room in seen or len(room) < minimum or len(body) - len(room) < 12:
+        if (room in seen or len(room) < minimum or len(body) - len(room) < 12
+                or (span and not span[0] <= len(room) <= span[1])):
             continue
         seen.add(room)
         rest = body - room
         if (not entry or _touches(entry, rest)) and _connected(room) and _connected(rest):
             yield room, rest
+
+
+@lru_cache(maxsize=2048)
+def _kitchen_cuts(body: Cells, entry: Cells, axis: Axis | None, span: tuple[int, int]):
+    return tuple(_body_cuts(body, entry, "kitchen", axis, span))
 
 
 def _strip_cuts(cells: Cells, axis: Axis | None):
@@ -178,6 +191,7 @@ class _Layout:
     doors: tuple[Edge, ...]
     cost: float
     balcony: Balcony | None = None
+    through: bool = False   # a bedroom opens off the living room
 
 
 VariantCache = dict[tuple[Cells, Tile, Edge, int, bool, Axis | None, Cells, Cells,
@@ -225,23 +239,46 @@ def _quality(rooms: Rooms, routes: dict[int, tuple[int, ...]], bedrooms: int,
         approach = [kinds[j] for j in path[:-1]]
         cost += max(0, len(path) - 3) * 4
         cost += sum(18 for kind in approach if kind in FLAT_END_ROOMS or kind == "storage")
-        if kinds[i] in FLAT_END_ROOMS:
+        if kinds[i] in FLAT_END_ROOMS or kinds[i] == "wc":
             cost += 14 * ("kitchen" in approach)
-            cost += (14 if kinds[i] == "bathroom" else 10) * any(
+            cost += (14 if kinds[i] in ("bathroom", "wc") else 10) * any(
                 kind in ("openplan", "livingroom") for kind in approach)
     return cost
 
 
+def _walks(rooms: Rooms, routes: dict[int, tuple[int, ...]]) -> bool:
+    kinds = [kind for kind, _ in rooms]
+    return any(kinds[i] in BEDROOMS and any(kinds[j] in ("livingroom", "openplan") for j in path[:-1])
+               for i, path in routes.items())
+
+
+def _meets(rooms: Rooms, through: bool, rules: dict) -> bool:
+    """Whether a plan keeps a series' rules (ru_interiors.RU_PLAN_RULES)."""
+    kinds = [kind for kind, _ in rooms]
+    kitchens = [len(cells) for kind, cells in rooms if kind == "kitchen"]
+    low, high = rules["rooms"]
+    return (len(kitchens) == 1 and rules["kitchen_tiles"][0] <= kitchens[0] <= rules["kitchen_tiles"][1]
+            and kinds.count("bathroom") == 1 and kinds.count("wc") == int(rules["separate_wc"])
+            and low <= sum(kind in HABITABLE for kind in kinds) <= high
+            and (through or not rules["walkthrough"] or not any(kind in BEDROOMS for kind in kinds)))
+
+
 def _candidate(rooms: Rooms, front: Edge, bedrooms: int, separate_kitchen: bool,
-               axis: Axis | None = None) -> _Layout | None:
+               axis: Axis | None = None, rules: dict | None = None) -> _Layout | None:
     occupied = {front[:2]}
     doors = [front]
     routes = {0: (0,)}
     # Route through circulation first, then through the shared living room
     # where necessary. Bedrooms, the bathroom and the kitchen are destinations.
     order = sorted(range(1, len(rooms)), key=lambda i: rooms[i][0] not in ("livingroom", "openplan"))
+    walk = bool(rules and rules["walkthrough"])
     for i in order:
-        for parent in routes:
+        parents = routes
+        if walk and rooms[i][0] in BEDROOMS:
+            # The first bedroom is entered from the living room, not the hall.
+            walk = False
+            parents = sorted(routes, key=lambda p: rooms[p][0] not in ("livingroom", "openplan"))
+        for parent in parents:
             if rooms[parent][0] in ("hall", "openplan", "livingroom"):
                 edge = _wall(rooms[parent][1], rooms[i][1], occupied)
                 if edge is not None:
@@ -251,7 +288,11 @@ def _candidate(rooms: Rooms, front: Edge, bedrooms: int, separate_kitchen: bool,
         occupied.add(edge[:2])
         doors.append(edge)
         routes[i] = (*routes[parent], i)
-    return _Layout(rooms, tuple(doors), _quality(rooms, routes, bedrooms, separate_kitchen, front, axis))
+    cost = _quality(rooms, routes, bedrooms, separate_kitchen, front, axis)
+    if rules and rooms[0][0] == "hall":
+        x0, y0, x1, y1 = _bounds(rooms[0][1])
+        cost += 6 * max(0, min(x1 - x0, y1 - y0) - 1)   # a narrow entrance hall
+    return _Layout(rooms, tuple(doors), cost, through=_walks(rooms, routes))
 
 
 def _habitable_wings(body: Cells, hall: Cells, bedrooms: int):
@@ -278,8 +319,13 @@ def _habitable_wings(body: Cells, hall: Cells, bedrooms: int):
 
 
 def _service_zones(shell: Cells, first: Tile, front: Edge, bedrooms: int,
-                   facade: Cells, axis: Axis | None):
-    """Try an entrance strip, then a hall running alongside the day rooms."""
+                   facade: Cells, axis: Axis | None, wet=None):
+    """Try an entrance strip, then a hall running alongside the day rooms.
+
+    `wet` is (rects, target, fits) when the bathroom block is to hold a WC as
+    well: the block's shapes, the size it aims for, and whether a hall and
+    block go together. Such a flat always has a hall."""
+    rects, target, fits = wet or (BATH_RECTS, 6, None)
     boundary = {p for p in shell if any(q not in shell for q in _neighbors(p))}
     strips = {band for band in _strip_cuts(shell, axis)
               if first in band and 8 <= len(band) <= (24 if bedrooms <= 1 else 30)}
@@ -289,10 +335,11 @@ def _service_zones(shell: Cells, first: Tile, front: Edge, bedrooms: int,
         body = shell - band
         if len(body) < STUDIO_LIVING_MIN:
             continue
-        baths = _rectangles(band - {first}, band & boundary, BATH_RECTS)
-        for bath in sorted(baths, key=lambda room: (len(room & facade), abs(len(room) - 6))):
+        baths = _rectangles(band - {first}, band & boundary, rects)
+        for bath in sorted(baths, key=lambda room: (len(room & facade), abs(len(room) - target))):
             hall = band - bath
             if (_tile_square(hall, 2) and _connected(hall) and not _wraps(hall, shell)
+                    and (fits is None or fits(hall, bath))
                     and (wings := _habitable_wings(body, hall, bedrooms))):
                 yield hall, bath, wings
                 break
@@ -313,10 +360,10 @@ def _service_zones(shell: Cells, first: Tile, front: Edge, bedrooms: int,
                        key=lambda hall: (len(hall & facade), -min(4, _entry_depth(hall, front))))
         for hall in halls:
             adjacent = {other for tile in hall for other in _neighbors(tile)} & (shell - hall)
-            baths = _rectangles(shell - hall, adjacent, BATH_RECTS)
-            for bath in sorted(baths, key=lambda bath: (len(bath & facade), abs(len(bath) - 6))):
+            baths = _rectangles(shell - hall, adjacent, rects)
+            for bath in sorted(baths, key=lambda bath: (len(bath & facade), abs(len(bath) - target))):
                 body = shell - hall - bath
-                if (len(body) >= STUDIO_LIVING_MIN
+                if (len(body) >= STUDIO_LIVING_MIN and (fits is None or fits(hall, bath))
                         and (wings := _habitable_wings(body, hall, bedrooms))):
                     yield hall, bath, wings
                     found += 1
@@ -325,7 +372,7 @@ def _service_zones(shell: Cells, first: Tile, front: Edge, bedrooms: int,
                 break
 
     # A compact studio can give the front door directly to the day room.
-    if bedrooms <= 1:
+    if bedrooms <= 1 and wet is None:
         baths = _rectangles(shell - {first}, boundary, BATH_RECTS)
         found = 0
         for bath in sorted(baths, key=lambda room: (
@@ -341,9 +388,41 @@ def _service_zones(shell: Cells, first: Tile, front: Edge, bedrooms: int,
                     break
 
 
+def _wc_splits(hall: Cells, block: Cells, valid) -> list[tuple[Cells, Cells]]:
+    """(bathroom, WC) cuts of a wet block: a two by two WC and the rest, both
+    opening off the hall."""
+    cuts = []
+    for x, y in sorted(block):
+        wc = frozenset(((x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)))
+        bath = block - wc
+        if (wc <= block and len(bath) >= 4 and _connected(bath) and _tile_square(bath, 2)
+                and _touches(hall, bath) and _touches(hall, wc) and valid(bath) and valid(wc)):
+            cuts.append((bath, wc))
+    return cuts
+
+
+def _flat_zones(zones, rules: dict | None, valid, facade: Cells):
+    """The service zones as (hall, bath, wings, wc). Under a series' rules a
+    flat has a hall, and its WC is cut from the bathroom block when it has
+    one; otherwise the zones pass as they are."""
+    for hall, bath, wings in zones:
+        if not rules:
+            yield hall, bath, wings, None
+        elif hall and not rules["separate_wc"]:
+            yield hall, bath, wings, None
+        elif hall:
+            for bath, wc in sorted(_wc_splits(hall, bath, valid), key=lambda cut: len(cut[1] & facade))[:2]:
+                yield hall, bath, wings, wc
+
+
 def _variants(shell: Cells, first: Tile, front: Edge, bedrooms: int, kitchen: bool,
-              facade: Cells, axis: Axis | None, valid, required_living: Cells = frozenset()):
-    for hall, bath, wings in _service_zones(shell, first, front, bedrooms, facade, axis):
+              facade: Cells, axis: Axis | None, valid, required_living: Cells = frozenset(),
+              rules: dict | None = None):
+    wet = ((WET_RECTS, 8, lambda hall, block: bool(_wc_splits(hall, block, valid)))
+           if rules and rules["separate_wc"] else None)
+    zones = _flat_zones(_service_zones(shell, first, front, bedrooms, facade, axis, wet),
+                        rules, valid, facade)
+    for hall, bath, wings, wc in zones:
         if hall and not valid(hall):
             continue
         cuts = []
@@ -356,9 +435,12 @@ def _variants(shell: Cells, first: Tile, front: Edge, bedrooms: int, kitchen: bo
         for count in range(len(wings) - 1, bedrooms + 1):
             next_cuts = []
             for living, beds in cuts:
-                entries = [(living, frozenset())]
-                if hall and kitchen and len(living) >= 26:
-                    separate = _body_cuts(living, hall or frozenset({first}), "kitchen", axis)
+                # A Soviet flat always has its kitchen apart, of the series' size.
+                entries = [] if rules else [(living, frozenset())]
+                if hall and (kitchen or rules) and len(living) >= (
+                        STUDIO_LIVING_MIN + rules["kitchen_tiles"][0] if rules else 26):
+                    separate = (_kitchen_cuts(living, hall, axis, rules["kitchen_tiles"]) if rules
+                                else _body_cuts(living, hall or frozenset({first}), "kitchen", axis))
                     choices = sorted(separate, key=lambda pair: _room_cost("kitchen", pair[0], axis)
                                      + _room_cost("livingroom", pair[1], axis)
                                      + _window_cost(pair[1], facade))
@@ -368,7 +450,8 @@ def _variants(shell: Cells, first: Tile, front: Edge, bedrooms: int, kitchen: bo
                         continue
                     kind = "livingroom" if cooking else "openplan"
                     if hall:
-                        rooms = (("hall", hall), ("bathroom", bath), (kind, rest))
+                        rooms = (("hall", hall), ("bathroom", bath),
+                                 *((("wc", wc),) if wc else ()), (kind, rest))
                     else:
                         if first not in rest:
                             continue
@@ -378,7 +461,7 @@ def _variants(shell: Cells, first: Tile, front: Edge, bedrooms: int, kitchen: bo
                     rooms += extras
                     if not all(valid(cells) for _, cells in rooms):
                         continue
-                    if candidate := _candidate(rooms, front, bedrooms, kitchen, axis):
+                    if candidate := _candidate(rooms, front, bedrooms, kitchen, axis, rules):
                         yield candidate
                 if count == bedrooms:
                     continue
@@ -457,12 +540,14 @@ def _open_living_passages(plan: Plan) -> None:
 
 def replan_flats(plan: Plan, merged_units: set[int],
                  variant_cache: VariantCache | None = None, axis: Axis | None = None,
-                 *, balcony_rng=None, balcony_side: str | None = None) -> None:
+                 *, balcony_rng=None, balcony_side: str | None = None,
+                 rules: dict | None = None) -> None:
     """Choose a connected, non-wrapping partition of each final dwelling shell.
 
     `balcony_side` keeps balconies to that side of the building (a facade
     direction, as `balcony_strips` names them), for blocks whose loggias face
-    the street."""
+    the street. `rules` are a series' flat plan rules (ru_interiors.plan_rules_for):
+    a unit is planned to them when some plan can be, and otherwise as without."""
     groups: dict[int, dict[int, set[Tile]]] = defaultdict(lambda: defaultdict(set))
     for y, row in enumerate(plan.grid):
         for x, index in enumerate(row):
@@ -506,6 +591,8 @@ def replan_flats(plan: Plan, merged_units: set[int],
         previous_bedrooms = sum(kind in BEDROOMS for kind, _ in rooms)
         affordable = max(0, (len(shell) - 28) // 14)
         bedrooms = min(3, max(min(previous_bedrooms, affordable), (len(shell) - 28) // 26))
+        if rules:
+            bedrooms = min(max(bedrooms, rules["rooms"][0] - 1), rules["rooms"][1] - 1)
         kitchen = any(kind == "kitchen" for kind, _ in rooms)
         routes = {entry: (entry,)}
         queue = deque([entry])
@@ -539,7 +626,7 @@ def replan_flats(plan: Plan, merged_units: set[int],
             noise = 0
             if against_shaft:
                 noise = sum((9 if kind in BEDROOMS else 2) * len(cells & against_shaft)
-                            for kind, cells in rooms if kind not in {"bathroom", "hall", "closet", "storage"})
+                            for kind, cells in rooms if kind not in {"bathroom", "wc", "hall", "closet", "storage"})
             daylight = sum(_daylight_shape(cells, windows, axis)
                            for kind, cells in rooms if kind in HABITABLE)
             return noise + daylight + (_compact_cost(rooms, bedrooms) if compact else 0)
@@ -547,53 +634,65 @@ def replan_flats(plan: Plan, merged_units: set[int],
         current = _quality(rooms, routes, bedrooms, kitchen, front, axis) + shape(rooms)
         keep_current = (unit not in merged_units and len(routes) == len(rooms)
                         and all(valid(cells) for _, cells in rooms))
-        if keep_current and current < 4 and not decks:
+        meets_now = not rules or _meets(rooms, _walks(rooms, routes), rules)
+        if keep_current and current < 4 and not decks and meets_now:
             continue
         key = shell, first, front, bedrooms, kitchen, axis, windows, against_shaft, decks
         if variant_cache is not None and key in variant_cache:
             best = variant_cache[key]
         else:
-            def candidates(deck=None, programme=bedrooms):
-                indoor = shell - deck.tiles if deck is not None else shell
-                required = deck.frontage if deck is not None else frozenset()
-                for option in _variants(indoor, first, front, programme, kitchen,
-                                        windows & indoor, axis, valid, required):
-                    if deck is not None and not any(
-                        kind in ("openplan", "livingroom") and required <= cells
-                        and len(cells & windows) >= 2 and _tile_square(cells, 3)
-                        for kind, cells in option.rooms
-                    ):
-                        continue
-                    yield option
+            for active in (rules, None) if rules else (None,):
+                def candidates(deck=None, programme=bedrooms, active=active):
+                    indoor = shell - deck.tiles if deck is not None else shell
+                    required = deck.frontage if deck is not None else frozenset()
+                    for option in _variants(indoor, first, front, programme, kitchen,
+                                            windows & indoor, axis, valid, required, active):
+                        if active and not _meets(option.rooms, option.through, active):
+                            continue
+                        if deck is not None and not any(
+                            kind in ("openplan", "livingroom") and required <= cells
+                            and len(cells & windows) >= 2 and _tile_square(cells, 3)
+                            for kind, cells in option.rooms
+                        ):
+                            continue
+                        yield option
 
-            best = min(candidates(), key=lambda candidate: candidate.cost + shape(candidate.rooms),
-                       default=None)
-            if best is None and bedrooms > 1:
-                # Keep the bathroom and a usable living area when the
-                # requested bedrooms cannot be fitted around this entrance.
-                best = min(candidates(programme=1), key=lambda c: c.cost + shape(c.rooms),
+                best = min(candidates(), key=lambda candidate: candidate.cost + shape(candidate.rooms),
                            default=None)
-            indoor_cost = best.cost + shape(best.rooms) if best is not None else float("inf")
-            has_foyer = best is not None and best.rooms[0][0] == "hall"
-            for deck in decks:
-                # Optional outdoor space must not remove a viable entrance hall.
-                options = (c for c in candidates(deck) if not has_foyer or c.rooms[0][0] == "hall")
-                choice = min(options, key=lambda c: c.cost + shape(c.rooms), default=None)
-                # An inferred balcony must still leave a comparable indoor layout.
-                if choice is not None and (explicit_balcony or
-                                           choice.cost + shape(choice.rooms) <= indoor_cost + 12):
-                    best = replace(choice, balcony=deck)
+                if best is None and bedrooms > 1:
+                    # Keep the bathroom and a usable living area when the
+                    # requested bedrooms cannot be fitted around this entrance.
+                    best = min(candidates(programme=1), key=lambda c: c.cost + shape(c.rooms),
+                               default=None)
+                indoor_cost = best.cost + shape(best.rooms) if best is not None else float("inf")
+                has_foyer = best is not None and best.rooms[0][0] == "hall"
+                for pick in (active, None) if active else (None,):   # a loggia outranks the rules
+                    for deck in decks:
+                        # Optional outdoor space must not remove a viable entrance hall.
+                        options = (c for c in candidates(deck, active=pick)
+                                   if not has_foyer or c.rooms[0][0] == "hall")
+                        choice = min(options, key=lambda c: c.cost + shape(c.rooms), default=None)
+                        # An inferred balcony must still leave a comparable indoor layout.
+                        if choice is not None and (explicit_balcony or
+                                                   choice.cost + shape(choice.rooms) <= indoor_cost + 12):
+                            best = replace(choice, balcony=deck)
+                            break
+                    if best is not None and best.balcony is not None:
+                        break
+                if best is not None:
                     break
             if variant_cache is not None:
                 variant_cache[key] = best
         if best is None and unit in merged_units and _connected(shell):
             best = _candidate((("openplan", shell),), front, bedrooms, kitchen, axis)
-        if best is None or (best.balcony is None and keep_current
+        forced = (best is not None and not meets_now
+                  and bool(rules) and _meets(best.rooms, best.through, rules))
+        if best is None or (best.balcony is None and keep_current and not forced
                             and best.cost + shape(best.rooms) >= current):
             continue
         for i, (kind, cells) in enumerate(best.rooms):
-            plan.rooms.append(Room(*_bounds(cells), kind=kind, unit=unit, fixed=True,
-                                   apartment_entry=i == 0))
+            plan.rooms.append(Room(*_bounds(cells), kind="bathroom" if kind == "wc" else kind,
+                                   unit=unit, fixed=True, apartment_entry=i == 0, wc=kind == "wc"))
             for x, y in cells:
                 plan.grid[y][x] = len(plan.rooms)
         plan.doors = [edge for edge in plan.doors if edge not in old_edges]

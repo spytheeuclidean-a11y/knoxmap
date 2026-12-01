@@ -2023,7 +2023,7 @@ def _furnish(plan: Plan, storey_rng: random.Random,
             base = interiors.KITCHEN_KIT.get(r.kind, interiors.DEFAULT_KITCHEN_KIT)
         elif r.kind == "bathroom":
             public = plan.kind not in HOUSE_LIKE_KINDS | {"apartment"}
-            base = _bathroom_wishlist(r.area, public)
+            base = ["toilet", "sink"] if r.wc else _bathroom_wishlist(r.area, public)
             if public and r.area >= 9:
                 # The toilet occupies the cubicle; its front stays clear for the door.
                 fitted = 0

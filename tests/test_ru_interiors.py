@@ -8,6 +8,7 @@ from knoxbuild import catalog, layout, ru_interiors
 from knoxbuild.layout import build_building
 from knoxbuild.layout.core import ROOM_STYLE
 from knoxbuild.profile import BuildingProfile
+from knoxbuild.settings import Settings
 from knoxbuild.ru_interiors import InteriorProfile
 from knoxbuild.tbx import render_tbx
 from tools.survey_interior_roles import survey
@@ -268,6 +269,178 @@ class PlacementTests(unittest.TestCase):
             self.assertNotEqual(_built(kind, w, h, levels, ru), _built(kind, w, h, levels, bare))
         self.assertEqual(_built("apartment", 24, 10, 3, None),
                          _built("apartment", 24, 10, 3, InteriorProfile(placement={})))
+
+
+def _flat_reach(plan):
+    """{unit: (rooms of the flat, rooms the flood fill from its entrance reaches)}.
+    The entrance is a room of the flat with a door or open passage to a room
+    that is not part of it (the landing, or the outdoors); rooms join through
+    doors and open edges."""
+    from knoxbuild.layout.access import door_sides
+    from knoxbuild.layout.openings import _room_at
+
+    def at(p):
+        return _room_at(plan, *p) or None
+    links, outside = {}, {}
+    for edge in (*plan.doors, *plan.open_edge):
+        a, b = (at(p) for p in door_sides(edge))
+        for me, other in ((a, b), (b, a)):
+            if me and (not other or plan.rooms[other - 1].unit != plan.rooms[me - 1].unit):
+                outside.setdefault(plan.rooms[me - 1].unit, set()).add(me)
+            elif me and other:
+                links.setdefault(me, set()).add(other)
+    out = {}
+    for unit in {r.unit for r in plan.rooms if r.unit}:
+        members = {i for i, r in enumerate(plan.rooms, 1) if r.unit == unit}
+        seen, todo = set(), list(outside.get(unit, ()) & members)
+        while todo:
+            i = todo.pop()
+            if i not in seen:
+                seen.add(i)
+                todo.extend(links.get(i, ()))
+        out[unit] = (members, seen)
+    return out
+
+
+def _flat_tiles(plan, unit):
+    """(kitchen tile counts, WC rooms, other bathrooms, bedrooms) of a flat."""
+    tiles = {}
+    for row in plan.grid:
+        for i in row:
+            if i:
+                tiles[i] = tiles.get(i, 0) + 1
+    rooms = [(r, tiles.get(i, 0)) for i, r in enumerate(plan.rooms, 1) if r.unit == unit]
+    return ([n for r, n in rooms if r.kind == "kitchen"],
+            [r for r, _ in rooms if r.kind == "bathroom" and r.wc],
+            [r for r, _ in rooms if r.kind == "bathroom" and not r.wc],
+            [r for r, _ in rooms if r.kind in ("bedroom", "kidsbedroom")])
+
+
+def _block(seed, interior, w=24, h=10, levels=5):
+    """A block as build.py makes a Russian one: the sections layout, whose
+    flats replan_flats cuts, and loggias from nine storeys."""
+    tall = levels >= 9
+    profile = replace(BuildingProfile.infer({}, "apartment", 0.3, 300.0, levels, 5),
+                      interior=interior, apartment_balconies=tall, street_balconies=tall)
+    return build_building(w, h, levels=levels, kind="apartment", seed=seed, street="S",
+                          profile=profile, settings=Settings(apartment_layout="auto"))
+
+
+# The blocks the flat plan tests look at: (levels, footprints, seeds).
+BLOCKS = ((5, ((24, 10), (36, 12), (48, 12), (30, 14)), (1, 2)),
+          (9, ((36, 12), (48, 12)), (1,)), (14, ((36, 12), (48, 12)), (1,)))
+_RU_BLOCKS = {}
+
+
+def _ru_blocks(want):
+    """The Russian blocks of BLOCKS with `want` storeys, built once: (key, building)."""
+    ru = ru_interiors.validate(ru_interiors.ru_interior(False))
+    for levels, shapes, seeds in BLOCKS:
+        for (w, h), seed in ((s, n) for s in shapes for n in seeds):
+            if levels == want:
+                key = levels, w, h, seed
+                if key not in _RU_BLOCKS:
+                    _RU_BLOCKS[key] = _block(seed, ru, w, h, levels)
+                yield key, _RU_BLOCKS[key]
+
+
+class FlatPlanTests(unittest.TestCase):
+    def test_plan_rules_are_empty_without_a_profile(self):
+        for profile in (None, InteriorProfile()):
+            for series in (None, "khrushchyovka", "tower"):
+                self.assertEqual(ru_interiors.plan_rules_for(profile, series), {})
+        ru = ru_interiors.validate(ru_interiors.ru_interior(False))
+        self.assertEqual(ru_interiors.plan_rules_for(ru, None), {})
+        self.assertEqual(ru_interiors.plan_rules_for(ru, "no_such_series"), {})
+        khr = ru_interiors.plan_rules_for(ru, "khrushchyovka")
+        self.assertEqual(set(khr), {"kitchen_tiles", "separate_wc", "walkthrough", "rooms"})
+        self.assertEqual(khr["kitchen_tiles"], (5, 6))
+        self.assertTrue(khr["separate_wc"] and khr["walkthrough"])
+        brezh = ru_interiors.plan_rules_for(ru, "brezhnevka")
+        self.assertEqual(brezh["kitchen_tiles"], (6, 9))
+        self.assertTrue(brezh["separate_wc"])
+        self.assertFalse(brezh["walkthrough"])
+        tower = ru_interiors.plan_rules_for(ru, "tower")
+        self.assertEqual(tower["kitchen_tiles"], (6, 9))
+        self.assertFalse(tower["separate_wc"])
+        # a copy: changing it does not change the profile
+        khr["rooms"] = (9, 9)
+        self.assertNotEqual(ru_interiors.plan_rules_for(ru, "khrushchyovka")["rooms"], (9, 9))
+
+    def test_khrushchyovka_flat_has_a_small_separate_kitchen_and_wc(self):
+        # A flat passes when its kitchen is 5 to 6 tiles and it has a WC room
+        # (a small bathroom-kind room holding only a toilet and a sink) apart
+        # from a bathroom proper. Flats that fall back to the old plan fail.
+        good = total = 0
+        for _, building in _ru_blocks(5):
+            plan = building.storeys[1]
+            for unit in {r.unit for r in plan.rooms if r.unit}:
+                kitchens, wcs, baths, _ = _flat_tiles(plan, unit)
+                total += 1
+                good += (len(kitchens) == 1 and 5 <= kitchens[0] <= 6
+                         and len(wcs) == 1 and len(baths) == 1)
+        self.assertGreater(total, 30)
+        self.assertGreaterEqual(good / total, 0.8, (good, total))
+
+    def test_series_rules_shape_the_flats(self):
+        ru = ru_interiors.validate(ru_interiors.ru_interior(False))
+        for levels, series in ((9, "brezhnevka"), (14, "tower")):
+            rules = ru_interiors.plan_rules_for(ru, series)
+            lo, hi = rules["kitchen_tiles"]
+            seen = total = 0
+            for _, building in _ru_blocks(levels):
+                plan = building.storeys[1]
+                for unit in {r.unit for r in plan.rooms if r.unit}:
+                    kitchens, wcs, baths, _ = _flat_tiles(plan, unit)
+                    total += 1
+                    if len(kitchens) == 1 and lo <= kitchens[0] <= hi:
+                        seen += 1
+                        self.assertEqual(len(wcs), 1 if rules["separate_wc"] else 0)
+                        self.assertEqual(len(baths), 1)
+            self.assertGreaterEqual(seen / total, 0.7, (series, seen, total))
+
+    def test_every_room_of_every_flat_is_reachable(self):
+        flats = 0
+        for levels in (5, 9, 14):
+            for key, building in _ru_blocks(levels):
+                for plan in building.storeys:
+                    for unit, (members, seen) in _flat_reach(plan).items():
+                        flats += 1
+                        self.assertEqual(members, seen, (key, unit))
+        self.assertGreater(flats, 150)
+
+    def test_a_one_room_flat_falls_back_to_the_current_plan(self):
+        from knoxbuild.layout import Plan, Room
+        from knoxbuild.layout.flat_planning import replan_flats
+
+        def thirty():
+            plan = Plan(9, 8, rooms=[Room(1, 1, 6, 5, kind="openplan", unit=1)],
+                        doors=[(3, 1, "N")], private_flats=True)
+            plan.grid = [[int(1 <= x <= 6 and 1 <= y <= 5) for x in range(9)]
+                         for y in range(8)]
+            return plan
+
+        rules = ru_interiors.plan_rules_for(
+            ru_interiors.validate(ru_interiors.ru_interior(False)), "khrushchyovka")
+        old, new = thirty(), thirty()
+        replan_flats(old, set())
+        replan_flats(new, set(), rules=rules)
+        self.assertEqual((new.grid, new.doors, sorted(new.open_edge)),
+                         (old.grid, old.doors, sorted(old.open_edge)))
+        self.assertEqual([(r.kind, r.wc) for r in new.rooms],
+                         [(r.kind, False) for r in old.rooms])
+        (members, seen), = _flat_reach(new).values()
+        self.assertEqual(members, seen)
+        self.assertGreater(len(members), 1)
+
+    def test_no_plan_rules_change_no_bytes(self):
+        ru = ru_interiors.ru_interior(False)
+        bare = replace(ru, plan_rules={})
+        def text(interior, levels=5):
+            return render_tbx(_block(2, interior, 36, 12, levels), "t")
+        self.assertNotEqual(text(ru), text(bare))
+        self.assertEqual(text(None), text(InteriorProfile(plan_rules={})))
+        self.assertEqual(text(None, 9), text(InteriorProfile(), 9))
 
 
 class SurveyTests(unittest.TestCase):
