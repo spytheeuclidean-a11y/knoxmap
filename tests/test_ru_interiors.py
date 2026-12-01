@@ -4,6 +4,7 @@ import unittest
 from knoxbuild import ru_interiors
 from knoxbuild.profile import BuildingProfile
 from knoxbuild.ru_interiors import InteriorProfile
+from tools.survey_interior_roles import survey
 
 
 def _profile():
@@ -57,6 +58,14 @@ class RuInteriorsTests(unittest.TestCase):
             got = ru_interiors.attach_interior(profile, "ru", has_mod)
             self.assertIsInstance(got.interior, InteriorProfile)
         self.assertIsNone(profile.interior)
+
+
+class SurveyTests(unittest.TestCase):
+    def test_survey_finds_a_known_role(self):
+        r = survey(["stove", "zzz_nothing"])
+        self.assertIn("stove", r["stove"])
+        self.assertIn("rus_stove_iron_0", r["stove"])
+        self.assertEqual(r["zzz_nothing"], [])
 
 
 if __name__ == "__main__":
