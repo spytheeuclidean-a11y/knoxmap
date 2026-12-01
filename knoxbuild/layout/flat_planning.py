@@ -637,6 +637,8 @@ def replan_flats(plan: Plan, merged_units: set[int],
         meets_now = not rules or _meets(rooms, _walks(rooms, routes), rules)
         if keep_current and current < 4 and not decks and meets_now:
             continue
+        # `rules` is not in the key: the cache lives for one build_building call
+        # (assemble's flat_variants) and a building has one series, so one rule set.
         key = shell, first, front, bedrooms, kitchen, axis, windows, against_shaft, decks
         if variant_cache is not None and key in variant_cache:
             best = variant_cache[key]

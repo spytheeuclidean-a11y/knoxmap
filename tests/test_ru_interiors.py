@@ -49,7 +49,7 @@ class RuInteriorsTests(unittest.TestCase):
         self.assertFalse({r for r in ru_interiors.ru_interior(False).placement
                           if r.startswith("rus_")})
 
-    def test_non_russian_build_is_byte_identical(self):
+    def test_non_russian_profile_is_untouched(self):
         # Lowest level: the build.py wiring is ru_interiors.attach_interior, and
         # it hands any non-Russian profile back as the very same object, so
         # nothing downstream of BuildingProfile can differ from before.
@@ -278,6 +278,11 @@ class PlacementTests(unittest.TestCase):
         self.assertIsNone(ru_interiors.placement_for(ru, "sofa_6"))
         no_mod = ru_interiors.validate(ru_interiors.ru_interior(False))
         self.assertIsNone(ru_interiors.placement_for(no_mod, "rus_stove_iron_0"))
+
+    def test_every_room_the_mod_adds_a_stove_to_has_a_corner_rule(self):
+        for room, role, _chance in ru_interiors.RU_MOD_ADDS:
+            if "stove" in role:
+                self.assertIn(room, ru_interiors.PLACEMENT_ROOMS["corner"], role)
 
     def test_wall_unit_sits_on_the_long_wall(self):
         ru = ru_interiors.validate(ru_interiors.ru_interior(False))
@@ -613,10 +618,6 @@ class SurveyTests(unittest.TestCase):
         self.assertEqual(r["zzz_nothing"], [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def _furnished(kind, room_kind, w, h, interior, seed=1):
     """The roles furnishing puts in one room of a building of `kind`."""
     room = layout.Room(0, 0, w - 1, h - 1, kind=room_kind)
@@ -740,3 +741,6 @@ class ShopSchoolClinicOfficeGarageTests(unittest.TestCase):
             self.assertEqual(_built(kind, w, h, levels, None),
                              _built(kind, w, h, levels, InteriorProfile()), kind)
 
+
+if __name__ == "__main__":
+    unittest.main()

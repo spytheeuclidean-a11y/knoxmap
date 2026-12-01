@@ -162,7 +162,7 @@ RU_PLACEMENT = {
 # persona's oak wardrobe in a bedroom) keeps the furnisher's own choice.
 # "any" is a piece with no wall of its own that may stand in the walkway's
 # sleeve, which in a six-tile kitchen is all of the floor the stove leaves.
-PLACEMENT_ROOMS = {"long": ("livingroom",), "corner": ("kitchen", "livingroom"),
+PLACEMENT_ROOMS = {"long": ("livingroom",), "corner": ("kitchen", "livingroom", "openplan"),
                    "entry": ("hall",), "any": ("kitchen",)}
 
 
