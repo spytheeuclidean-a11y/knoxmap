@@ -577,6 +577,24 @@ class ShopSchoolClinicOfficeGarageTests(unittest.TestCase):
                      for i in (None, ru)]
             self.assertEqual(texts[0], texts[1], kind)
 
+    def test_ru_floors_leave_other_building_kinds_alone(self):
+        # Halls of a castle, a barn or a factory are not somebody's hallway, and a
+        # station's bathroom is not a flat's: floors apply to homes and the kinds
+        # with a table of their own only.
+        floors = replace(ru_interiors.ru_interior(False), wishlists={}, plan_rules={},
+                         placement={})
+        for kind, w, h, levels in (("police", 18, 12, 1), ("fire", 18, 12, 1),
+                                   ("military", 18, 12, 1), ("castle", 24, 20, 2),
+                                   ("barn", 16, 12, 1), ("industrial", 24, 16, 1),
+                                   ("church", 14, 12, 1), ("church", 20, 16, 1),
+                                   ("library", 20, 14, 1), ("restaurant", 16, 12, 1)):
+            for seed in (1, 2, 3, 4, 5, 6):
+                texts = [render_tbx(build_building(
+                    w, h, levels=levels, kind=kind, seed=seed, street="S",
+                    profile=replace(BuildingProfile.infer({}, kind, 0.3, 300.0, levels, 5),
+                                    interior=i)), "t") for i in (None, floors)]
+                self.assertEqual(texts[0], texts[1], (kind, w, h, seed))
+
     def test_other_regions_keep_their_own_furnishing(self):
         # No profile, or an empty one, changes no bytes in any of the five types.
         for kind, w, h, levels in (("shop", 14, 10, 1), ("school", 24, 16, 2), ("medical", 20, 14, 1),

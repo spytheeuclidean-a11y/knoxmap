@@ -743,9 +743,15 @@ def render_tbx(plan: Plan | Building, name: str,
     # a catalog.FLOOR_* constant is already a tile-table index, so no entry is
     # added. 0 means the profile has no say and the draws below stay as before.
     interior = getattr(building.profile, "interior", None)
+    # ...but only in homes and the kinds the profile has a table for: the hall of
+    # a castle or a barn and a station's bathroom keep their own floors.
+    from .layout.furnishing import HOME_KINDS
+
+    here = next((s.kind for s in storeys if s.kind), None)
+    ru_floors_here = interior is not None and (here in HOME_KINDS or here in interior.wishlists)
 
     def ru_floor(kind: str) -> int:
-        return floor_for(interior, kind, 0)
+        return floor_for(interior, kind, 0) if ru_floors_here else 0
 
     pick_rng = random.Random(
         _stable_seed(name, len(building.rooms), building.width,
