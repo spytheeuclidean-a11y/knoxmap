@@ -26,6 +26,7 @@ FOYER_RECTS = (((2, 3), (3, 2)), ((2, 4), (4, 2), (3, 3)),
 BEDROOM_RECTS = ((3, 4), (4, 3), (4, 4), (4, 5), (5, 4), (5, 5))
 KITCHEN_RECTS = ((2, 3), (3, 2), (3, 3), (3, 4), (4, 3), (4, 4))
 BATH_RECTS = ((3, 2), (2, 3), (3, 3), (2, 2))
+COMBINED_BATH_RECTS = ((3, 2), (2, 3), (3, 3))
 # A bathroom and a WC cut from one block. The game furnishes nothing in a room
 # one tile wide, so the WC is two by two at least.
 WET_RECTS = ((4, 2), (2, 4), (5, 2), (2, 5))
@@ -418,8 +419,10 @@ def _flat_zones(zones, rules: dict | None, valid, facade: Cells):
 def _variants(shell: Cells, first: Tile, front: Edge, bedrooms: int, kitchen: bool,
               facade: Cells, axis: Axis | None, valid, required_living: Cells = frozenset(),
               rules: dict | None = None):
-    wet = ((WET_RECTS, 8, lambda hall, block: bool(_wc_splits(hall, block, valid)))
-           if rules and rules["separate_wc"] else None)
+    # A combined Russian bathroom holds a tub, a toilet and a basin: no 2x2.
+    wet = (None if not rules else
+           (WET_RECTS, 8, lambda hall, block: bool(_wc_splits(hall, block, valid)))
+           if rules["separate_wc"] else (COMBINED_BATH_RECTS, 6, None))
     zones = _flat_zones(_service_zones(shell, first, front, bedrooms, facade, axis, wet),
                         rules, valid, facade)
     for hall, bath, wings, wc in zones:
