@@ -16,7 +16,8 @@ import zlib
 from xml.sax.saxutils import quoteattr
 
 from . import catalog as C
-from .layout import ROOM_STYLE, STAIR_RUN, Building, Plan, _erika_ready, _melos_ready, roof_rects
+from .layout import (ROOM_STYLE, STAIR_RUN, Building, Plan, _erika_ready, _melos_ready,
+                     _project_russia_ready, roof_rects)
 
 
 def _stable_seed(*parts) -> int:
@@ -1036,6 +1037,10 @@ def render_tbx(plan: Plan | Building, name: str,
             out.append(f"  <object{_attrs(attrs)}/>")
 
         for role, x, y, orient in (storey.furniture + (entrance_steps if level == 0 else [])):
+            # Project Russia redefines the game's radio sheet; with the mod on, the game throws
+            # building a radio object and drops the whole 8x8 chunk ("Failed to load chunk").
+            if role == "radio" and _project_russia_ready():
+                continue
             attrs = [("type", "furniture"),
                      ("FurnitureTiles", role_idx[role]),
                      ("orient", orient), ("x", x), ("y", y)]
