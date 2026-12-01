@@ -536,6 +536,38 @@ class FlatBathroomTests(unittest.TestCase):
         self.assertGreaterEqual(through / flats, 0.9, (through, flats))
 
 
+def _kitchens(levels=(5, 9, 14)):
+    """(tiles, roles) of every flat kitchen of the BLOCKS builds."""
+    for want in levels:
+        for _, building in _ru_blocks(want):
+            for plan in building.storeys:
+                tiles = {}
+                for row in plan.grid:
+                    for i in row:
+                        if i:
+                            tiles[i] = tiles.get(i, 0) + 1
+                roles = _room_roles(plan)
+                for i, r in enumerate(plan.rooms, 1):
+                    if r.kind == "kitchen" and r.unit:
+                        yield tiles[i], roles.get(i, [])
+
+
+def _share(kitchens, prefix):
+    return sum(any(prefix in role for role in roles) for _t, roles in kitchens) / len(kitchens)
+
+
+class KitchenEquipmentTests(unittest.TestCase):
+    def test_a_small_kitchen_has_a_sink_a_stove_and_a_fridge(self):
+        # Kitchens of six tiles or fewer, BLOCKS builds (331). Before
+        # _kitchen_corner: sink 3%, stove 89%, fridge 56%. After: sink 92%, stove
+        # 89%, fridge 79%.
+        small = [k for k in _kitchens() if k[0] <= 6]
+        self.assertGreater(len(small), 100)
+        self.assertGreaterEqual(_share(small, "sink"), 0.8)
+        self.assertGreaterEqual(_share(small, "stove"), 0.85)
+        self.assertGreaterEqual(_share(small, "fridge"), 0.7)
+
+
 class SurveyTests(unittest.TestCase):
     def test_survey_finds_a_known_role(self):
         r = survey(["stove", "zzz_nothing"])

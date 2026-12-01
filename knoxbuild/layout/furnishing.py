@@ -1390,6 +1390,64 @@ def _kitchen_run(plan: Plan, idx: int, slots, occupied: set, no_go: set,
     return False
 
 
+def _kitchen_corner(plan: Plan, idx: int, slots, occupied: set, no_go: set,
+                    wishlist: list, side_rank: dict, keeps_open=None) -> bool:
+    """Sink, stove and fridge on any wall tiles, for a kitchen too small for
+    _kitchen_run's run of worktop (a Russian kitchen is about six square
+    metres, and the doorway takes a row of it). Sink first, then stove, then
+    fridge; each may stand with its front on the walkway or on the front of
+    another, so they can share the one free tile. Leaves the room as it was
+    when no three tiles will do."""
+    want = {"sink": next((w for w in wishlist if _is_sink(w)), None),
+            "stove": next((w for w in wishlist if w.startswith("stove")), None),
+            "fridge": next((w for w in wishlist if w.startswith("fridge")), None)}
+    if not all(want.values()) or any(role not in C.FURNITURE for role in want.values()):
+        return False
+    inward = {"N": (0, 1), "S": (0, -1), "W": (1, 0), "E": (-1, 0)}
+
+    def spots(key):
+        role = want[key]
+        for x, y, facing in sorted(slots, key=lambda s: (side_rank.get(s[2], 9), s[1], s[0])):
+            cells = _cells_for(role, x, y, _facing(role, facing))
+            front = {(cx + inward[facing][0], cy + inward[facing][1])
+                     for cx, cy in cells} - set(cells) if _needs_front(role) else set()
+            if (all(c not in occupied and c not in no_go and _room_at(plan, *c) == idx
+                    for c in cells)
+                    and all(c not in occupied and _room_at(plan, *c) == idx for c in front)):
+                yield x, y, facing, set(cells), front
+
+    def beside(p, q):
+        return min(abs(i - k) + abs(j - m) for i, j in p[3] for k, m in q[3]) == 1
+
+    sinks, stoves, fridges = (list(spots(k)) for k in ("sink", "stove", "fridge"))
+    best = None
+    for a in sinks:
+        for b in stoves:
+            if a[4] & b[3] or b[4] & a[3] or a[3] & b[3]:
+                continue
+            for c in fridges:
+                taken = a[3] | b[3] | c[3]
+                if len(taken) < len(a[3]) + len(b[3]) + len(c[3]) or (a[4] | b[4] | c[4]) & taken:
+                    continue
+                # Beside the sink is the best place for the stove; next to the
+                # fridge, the worst.
+                score = (beside(b, c), not beside(a, b))
+                if best is None or score < best[0]:
+                    if keeps_open and not keeps_open(taken):
+                        continue
+                    best = score, (a, b, c)
+        if best and best[0] == (False, False):
+            break
+    if best is None:
+        return False
+    for key, (x, y, facing, cells, front) in zip(("sink", "stove", "fridge"), best[1]):
+        role = want[key]
+        plan.furniture.append((role, x, y, _facing(role, facing)))
+        occupied.update(cells | front)
+        wishlist.remove(role)
+    return True
+
+
 def _pair_up(plan: Plan, idx: int, occupied: set, no_go: set, keeps_open=None) -> None:
     """What goes with a piece, where the room laid the piece out on its own:
     a coffee table a step in front of a sofa, chairs round a dining table, a
@@ -2408,8 +2466,13 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                              or plan.rooms[other - 1].apartment_entry)):
                         entry = inside
                         break
-            _kitchen_run(plan, idx, slots, occupied, no_go, wishlist,
-                         pal.get("counter", "counter"), side_rank, keeps_open, entry=entry)
+            # Kitchens the profile's plan rules make small (ru_interiors.RU_PLAN_RULES)
+            # get the corner fallback; any other profile, or none, does not.
+            if not _kitchen_run(plan, idx, slots, occupied, no_go, wishlist,
+                                pal.get("counter", "counter"), side_rank, keeps_open,
+                                entry=entry) and getattr(interior, "plan_rules", None)                     and r.kind == "kitchen":
+                _kitchen_corner(plan, idx, slots, occupied, no_go, wishlist, side_rank,
+                                keeps_open)
         if studio:
             interiors.bed_against_wall(plan, idx, r, slots, occupied, no_go,
                                        pal.get("bed", "bed"), "nightstand", keeps_open, placement_rng)
