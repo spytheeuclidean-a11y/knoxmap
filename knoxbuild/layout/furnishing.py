@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .. import catalog as C
 from .. import furnish_rules as FR
+from .. import ru_interiors
 from ..uses import FRONT_ROOMS
 from collections import defaultdict, deque
 from dataclasses import dataclass
@@ -2234,6 +2235,25 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                 if role in wishlist and consumed:
                     wishlist.remove(role)
 
+        interior = getattr(plan.profile, "interior", None)
+
+        def spot_rank(role):
+            """A sort key for the wall the profile wants this role on (a stable
+            sort, so the spots keep their order within a rank); None when it has
+            no rule for it in this room, which leaves the order alone."""
+            rule = ru_interiors.placement_for(interior, role) if interior else None
+            wall = rule and rule.get("wall")
+            if r.kind not in ru_interiors.PLACEMENT_ROOMS.get(wall, ()):
+                return None
+            if wall == "long":
+                long_sides = ("N", "S") if r.w >= r.h else ("W", "E")
+                return lambda s: s[2] not in long_sides
+            if wall == "corner":
+                return lambda s: sum(_room_at(plan, s[0] + dx, s[1] + dy) != idx
+                                     for dx, dy in step.values()) < 2
+            return lambda s: min((abs(s[0] - dx) + abs(s[1] - dy) for dx, dy in door_frontier),
+                                 default=0)
+
         def place(role):
             if role == "bath_mat":
                 # A mat is walked over, so it may lie on the walkway.
@@ -2282,7 +2302,8 @@ def _furnish(plan: Plan, storey_rng: random.Random,
             toilet_fronts = set() if FR.priority(role, r.kind) == FR.ESSENTIAL else {
                 (tx - _STEP[o][0], ty - _STEP[o][1]) for t, tx, ty, o in plan.furniture
                 if t == "toilet" and o in _STEP and _room_at(plan, tx, ty) == idx}
-            for (x, y, wanted) in floor_slots:
+            rank = spot_rank(role)
+            for (x, y, wanted) in (floor_slots if rank is None else sorted(floor_slots, key=rank)):
                 if role in NORTH_WEST_ONLY and wanted in ("S", "E"):
                     continue
                 orient = _facing(role, wanted)
@@ -2293,7 +2314,9 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                 # A bed or a stove may stand in the sleeve round the way
                 # through; a dresser or a plant may not, or the way through
                 # is a needle's eye between two tall pieces.
-                if (sleeve and FR.priority(role, r.kind) != FR.ESSENTIAL
+                # A piece the profile places by rule may too: in a 12-tile
+                # flat room the sleeve is most of the floor.
+                if (sleeve and FR.priority(role, r.kind) != FR.ESSENTIAL and rank is None
                         and any(c in sleeve for c in cells)):
                     continue
                 if any(_room_at(plan, cx, cy) != idx for cx, cy in cells):
@@ -2337,6 +2360,12 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                 if hang("whiteboard", *slot):
                     wishlist.remove("whiteboard")
                     break
+        # What the profile places by rule goes in before the rest, or in a small
+        # room the late pieces lose out to the centre group (essentials already
+        # come first). A no-op without a profile table.
+        for role in [x for x in wishlist if spot_rank(x) and FR.priority(x, r.kind) != FR.ESSENTIAL]:
+            place(role)
+            wishlist.remove(role)
         centre_first = any(
             FR.priority(pal.get(role, role), r.kind) == FR.ESSENTIAL
             for role, *_ in CENTRE_GROUPS.get(r.kind, ((), 0))[0])
@@ -3688,6 +3717,7 @@ def _thin_clutter(building: "Building") -> int:
     """Take the decoration, then the secondary pieces, out of a room that is
     more furniture than floor. Essentials stay whatever the room."""
     removed = 0
+    interior = getattr(building.profile, "interior", None)
     for storey in building.storeys:
         w, h, grid = storey.width, storey.height, storey.grid
         area: dict = {}
@@ -3708,8 +3738,11 @@ def _thin_clutter(building: "Building") -> int:
             if cap is None or room.is_core or area[idx] < MIN_ROOM * MIN_ROOM:
                 continue
             fill = sum(t for _i, _r, t in pieces)
+            # A piece the profile places by rule (the coat rack, the wall unit)
+            # goes last, or the 1-tile decoration among them is the first to go.
             order = sorted((p for p in pieces if FR.priority(p[1], room.kind) != FR.ESSENTIAL),
-                           key=lambda p: (-FR.priority(p[1], room.kind), p[2], p[0]))
+                           key=lambda p: (ru_interiors.placement_for(interior, p[1]) is not None,
+                                          -FR.priority(p[1], room.kind), p[2], p[0]))
             for i, _role, tiles in order:
                 if fill <= cap * area[idx]:
                     break

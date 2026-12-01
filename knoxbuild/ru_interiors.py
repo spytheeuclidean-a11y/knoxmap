@@ -35,7 +35,9 @@ def ru_interior(has_mod: bool) -> InteriorProfile:
     if has_mod:
         for room, role, chance in RU_MOD_ADDS:
             wishlists["house"][room]["add"].append((role, chance))
-    return InteriorProfile(floors=dict(RU_FLOORS), wishlists=wishlists)
+    return InteriorProfile(floors=dict(RU_FLOORS), wishlists=wishlists,
+                           placement={r: dict(v) for r, v in RU_PLACEMENT.items()
+                                      if has_mod or not r.startswith("rus_")})
 
 
 # Lino in the working rooms, parquet in the rooms, small tile in the bathroom.
@@ -86,6 +88,30 @@ RU_MOD_ADDS = (
     ("kitchen", "rus_stove_iron_1", 0.3),
     ("kitchen", "rus_woodpile_1", 0.25),
 )
+
+
+# Where a piece goes: the wall unit stand-in on the long wall of the living
+# room, the stove in a corner of the kitchen or main room, the coat rack by the
+# hall's way in. Roles not in catalog.FURNITURE are dropped by validate().
+RU_PLACEMENT = {
+    "wardrobe_oak": {"wall": "long"},
+    "stove": {"wall": "corner"},
+    "rus_stove_iron_0": {"wall": "corner"},
+    "rus_stove_iron_1": {"wall": "corner"},
+    "rus_stove_iron_2": {"wall": "corner"},
+    "coat_rack": {"wall": "entry"},
+}
+# The room kinds each kind of wall applies to; the same role elsewhere (a
+# persona's oak wardrobe in a bedroom) keeps the furnisher's own choice.
+PLACEMENT_ROOMS = {"long": ("livingroom",), "corner": ("kitchen", "livingroom"),
+                   "entry": ("hall",)}
+
+
+def placement_for(profile: object | None, role: str) -> dict | None:
+    """{"wall": "long" | "corner" | "entry"} for a role the profile places, else
+    None (also with no profile, or an empty table)."""
+    rule = getattr(profile, "placement", {}).get(role)
+    return dict(rule) if rule else None
 
 
 def apply_wishlist(profile: object | None, building_kind: str, room_kind: str,

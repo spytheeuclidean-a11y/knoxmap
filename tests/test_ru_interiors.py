@@ -194,6 +194,82 @@ class WishlistTests(unittest.TestCase):
                              _built(kind, w, h, levels, InteriorProfile()))
 
 
+def _flats(seed, interior, kind="apartment", w=24, h=10, levels=3):
+    profile = replace(BuildingProfile.infer({}, kind, 0.3, 300.0, levels, 5), interior=interior)
+    return build_building(w, h, levels=levels, kind=kind, seed=seed, street="S",
+                          profile=profile)
+
+
+def _placed(building, role, room_kind):
+    """(room, touching walls) for each piece of `role` (a name prefix: the
+    building's one-wood pass renames wardrobe_oak) standing in a `room_kind`."""
+    from knoxbuild.layout.furnishing import _cells_for
+    for st in building.storeys:
+        for r, x, y, o in st.furniture:
+            idx = st.grid[y][x]
+            if not r.startswith(role) or not idx or st.rooms[idx - 1].kind != room_kind:
+                continue
+            cells = _cells_for(r, x, y, o)
+            walls = {side for cx, cy in cells
+                     for side, (dx, dy) in (("N", (0, -1)), ("S", (0, 1)),
+                                            ("W", (-1, 0)), ("E", (1, 0)))
+                     if not (0 <= cy + dy < st.height and 0 <= cx + dx < st.width)
+                     or st.grid[cy + dy][cx + dx] != idx}
+            yield st.rooms[idx - 1], walls
+
+
+class PlacementTests(unittest.TestCase):
+    def test_placement_for_is_none_without_a_profile(self):
+        for profile in (None, InteriorProfile()):
+            for role in ("wardrobe_oak", "stove", "coat_rack"):
+                self.assertIsNone(ru_interiors.placement_for(profile, role))
+        ru = ru_interiors.validate(ru_interiors.ru_interior(True))
+        self.assertEqual(ru_interiors.placement_for(ru, "wardrobe_oak"), {"wall": "long"})
+        self.assertEqual(ru_interiors.placement_for(ru, "stove"), {"wall": "corner"})
+        self.assertEqual(ru_interiors.placement_for(ru, "rus_stove_iron_0"), {"wall": "corner"})
+        self.assertEqual(ru_interiors.placement_for(ru, "coat_rack"), {"wall": "entry"})
+        self.assertIsNone(ru_interiors.placement_for(ru, "sofa_6"))
+        no_mod = ru_interiors.validate(ru_interiors.ru_interior(False))
+        self.assertIsNone(ru_interiors.placement_for(no_mod, "rus_stove_iron_0"))
+
+    def test_wall_unit_sits_on_the_long_wall(self):
+        ru = ru_interiors.validate(ru_interiors.ru_interior(False))
+        seen = 0
+        for seed in range(1, 9):
+            for room, walls in _placed(_flats(seed, ru), "wardrobe", "livingroom"):
+                if min(room.w, room.h) < 3 or max(room.w, room.h) < 4:
+                    continue
+                seen += 1
+                long_walls = {"N", "S"} if room.w > room.h else {"W", "E"}
+                if room.w == room.h:
+                    long_walls = {"N", "S", "W", "E"}
+                self.assertTrue(walls & long_walls, (room.w, room.h, walls))
+        self.assertGreater(seen, 0)
+
+    def test_wall_unit_and_coat_rack_are_placed_in_small_flats(self):
+        ru = ru_interiors.validate(ru_interiors.ru_interior(True))
+        living = halls = n_living = n_halls = 0
+        for seed in range(1, 9):
+            b = _flats(seed, ru)
+            living += len({id(r) for r, _w in _placed(b, "wardrobe", "livingroom")})
+            halls += len({id(r) for r, _w in _placed(b, "coat_rack", "hall")})
+            for st in b.storeys:
+                n_living += sum(1 for r in st.rooms if r.kind == "livingroom" and r.unit)
+                n_halls += sum(1 for r in st.rooms if r.kind == "hall" and r.unit)
+        # Measured over these seeds: 23 of 27 living rooms (85%) and 15 of 15
+        # halls; none of either before the rules (0 of 27, 0 of 15).
+        self.assertGreaterEqual(living / n_living, 0.7, (living, n_living))
+        self.assertGreaterEqual(halls / n_halls, 0.8, (halls, n_halls))
+
+    def test_no_placement_rules_change_no_bytes(self):
+        ru = ru_interiors.ru_interior(False)
+        bare = replace(ru, placement={})
+        for kind, w, h, levels in (("apartment", 24, 10, 3), ("house", 14, 10, 2)):
+            self.assertNotEqual(_built(kind, w, h, levels, ru), _built(kind, w, h, levels, bare))
+        self.assertEqual(_built("apartment", 24, 10, 3, None),
+                         _built("apartment", 24, 10, 3, InteriorProfile(placement={})))
+
+
 class SurveyTests(unittest.TestCase):
     def test_survey_finds_a_known_role(self):
         r = survey(["stove", "zzz_nothing"])
