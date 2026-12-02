@@ -2512,7 +2512,13 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     if road_weight is not None:
         rail_y, rail_x = np.nonzero(road_weight == 8)
         fence_clear = fronts | set(zip(rail_x.tolist(), rail_y.tolist()))
-    paths, yard_fences = paint_paths(out_dir, map_name, rows, occupied, drives,
+    # Sports pitches (knoxbuild/sports.py): None unless the map has some and they are wanted.
+    # What comes next keeps off them.
+    from . import sports
+    pitches = sports.plan(out_dir, map_name, info, proj, settings, occupied, road_hierarchy,
+                          road_weight, part_of_map=_stitch_out is not None)
+    ground_taken = pitches.over(occupied) if pitches else occupied
+    paths, yard_fences = paint_paths(out_dir, map_name, rows, ground_taken, drives,
                                      porch_lights, fronts=fronts,
                                      structures=yard_structures, region=region,
                                      dachas=areas.dacha_shapes() if region == "ru" and areas else None)
@@ -2522,12 +2528,14 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         from .layout import _project_russia_ready
         from .ru_courtyards import place_ru_courtyards
         ru_court_placements, ru_fences, ru_court_counts = place_ru_courtyards(
-            out_dir, map_name, bdir, rows, occupied, fronts,
+            out_dir, map_name, bdir, rows, ground_taken, fronts,
             use_mod=not settings.vanilla_tiles and bool(_project_russia_ready()),
             metres_per_tile=metres_per_tile, seed=seed + 11)
         yard_fences = list(yard_fences) + ru_fences
         print("ru courtyards         : "
               + ", ".join(f"{n} {k}" for k, n in ru_court_counts.items() if n))
+    if pitches:
+        pitches.paint(out_dir, map_name)
     # The lights stand outside the houses, past the edge of their own .tbx.
     from .structures import pack_loose, pack_roofed_structures
     light_placements = pack_loose(bdir, map_name, "lights", porch_lights,
@@ -2536,6 +2544,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         bdir, map_name, "yardstruct", yard_structures)
     escalator_placements = pack_loose(bdir, map_name, "escalators",
                                       escalator_squares, on_top=True)
+    pitch_placements = pack_loose(bdir, map_name, "pitches", pitches.tiles) if pitches else []
 
     say("Petrol pumps, graves and other props", 0.74)
     # Pumps on a forecourt at each petrol station, including those mapped as
@@ -2545,7 +2554,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                   if t.get("amenity") == "fuel" and not t.get("_knox_area_poi")
                   and _point_of_use_key(x, y, t) not in points_taken]
     forecourts: list = []
-    pump_placements, n_pumps = place_pumps(out_dir, map_name, bdir, occupied,
+    pump_placements, n_pumps = place_pumps(out_dir, map_name, bdir, ground_taken,
                                            stations, loose_fuel, forecourts, canopies,
                                            metres_per_tile=metres_per_tile)
 
@@ -2555,7 +2564,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     from .layout import _project_russia_ready
     rus_graves = region == "ru" and bool(_project_russia_ready())
     plot_fences: list = []
-    prop_placements, prop_counts = place_props(out_dir, map_name, bdir, occupied,
+    prop_placements, prop_counts = place_props(out_dir, map_name, bdir, ground_taken,
                                                areas, metres_per_tile,
                                                seed=seed + 5, rus=rus_graves,
                                                plot_fences=plot_fences)
@@ -2586,7 +2595,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                            int(round(max(x for x, _y in px_ring))),
                            int(round(max(y for _x, y in px_ring))), what))
     landmark_placements, landmark_counts = place_landmarks(
-        out_dir, map_name, bdir, occupied, rows, businesses,
+        out_dir, map_name, bdir, ground_taken, rows, businesses,
         metres_per_tile=metres_per_tile, seed=seed + 7,
         dome=regional.ru_church_dome() if region == "ru" else None)
     if landmark_counts["steeples"] or landmark_counts["signs"]:
@@ -2600,7 +2609,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     # where the story is instead of where a land use is.
     from .props import place_vignettes
     vignette_placements, vignette_counts = place_vignettes(
-        out_dir, map_name, bdir, occupied, rows, road_hierarchy=road_hierarchy,
+        out_dir, map_name, bdir, ground_taken, rows, road_hierarchy=road_hierarchy,
         seed=seed + 9)
     if vignette_counts["vignette_props"]:
         print(f"story vignettes       : {vignette_counts['checkpoints']} checkpoints, "
@@ -2613,14 +2622,14 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         from . import ru_street
         from .layout import _project_russia_ready
         ru_street_placements, ru_counts = ru_street.place_ru_street(
-            out_dir, map_name, bdir, occupied,
+            out_dir, map_name, bdir, ground_taken,
             ru_street.load_features(out_dir, info, map_name, proj),
             metres_per_tile, _project_russia_ready(), seed=seed + 11)
         print("russian street        : " + ", ".join(
             f"{n} {k.replace('_', ' ')}" for k, n in ru_counts.items() if n))
         from . import ru_signs
         sign_placements, sign_counts = ru_signs.place_ru_signs(
-            out_dir, map_name, bdir, occupied,
+            out_dir, map_name, bdir, ground_taken,
             ru_signs.load_shops(out_dir, info, map_name, proj), _project_russia_ready(),
             rows=rows)
         ru_street_placements += sign_placements
@@ -2632,6 +2641,14 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             f"{n} {k.replace('_', ' ')}" for k, n in balcony_counts.items() if n))
         print("russian signs         : " + ", ".join(
             f"{n} {k.replace('_', ' ')}" for k, n in sign_counts.items() if n))
+
+    if pitches:
+        # One fence round a pitch: its own.
+        occupied = pitches.back(occupied, ground_taken)
+        from .fences import mapped_fence_lines
+        mapped_fences = pitches.clear(mapped_fence_lines(out_dir, map_name, proj) if mapped_fences is None
+                                      else mapped_fences)
+        yard_fences = pitches.clear(yard_fences) + pitches.fences
 
     if used_presets:
         tally = ", ".join(f"{name} x{n}" for name, n in used_presets.most_common(6))
@@ -2692,7 +2709,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     placements = (placements + fence_placements + structure_placements +
                   pump_placements + prop_placements + landmark_placements
                   + vignette_placements + light_placements
-                  + yard_structure_placements + escalator_placements
+                  + yard_structure_placements + escalator_placements + pitch_placements
                   + ru_street_placements
                   + ru_court_placements)
 

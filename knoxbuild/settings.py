@@ -174,6 +174,9 @@ class Settings:
     # What the gun counter of a supercenter in the United States sells, behind its
     # grille (knoxbuild/gun_counter.py). "off" builds none.
     gun_counter: str = "ammunition"
+    # 1 builds the mapped sports pitches and playgrounds with the game's own
+    # kit (knoxbuild/sports.py); 0 leaves them as bare ground.
+    sports_pitches: int = 1
     # How far a neighbourhood reaches before the materials change, and how
     # often one building breaks from its block anyway.
     neighbourhood_tiles: int = 110
@@ -369,6 +372,7 @@ LIMITS = {
     "room_size": (16, 400),
     "room_solver": (0, 1),
     "grocery_stores": (0, 1),
+    "sports_pitches": (0, 1),
     "building_alignment": (0, 3),
     "square_buildings": (0, 45),
     "neighbourhood_tiles": (20, 2000),

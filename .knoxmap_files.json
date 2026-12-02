@@ -180,6 +180,7 @@
     "knoxbuild/settings.py",
     "knoxbuild/share.py",
     "knoxbuild/sizing.py",
+    "knoxbuild/sports.py",
     "knoxbuild/street_context.py",
     "knoxbuild/structures.py",
     "knoxbuild/tbx.py",
