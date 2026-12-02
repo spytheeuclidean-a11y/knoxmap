@@ -183,9 +183,24 @@ function showRegionSettings() {
     document.querySelector(`#advanced-body [data-key="${key}"]`)?.closest('.setting')
       .classList.toggle('out-of-region', region !== settingRegion);
   }
+  autoUkLayout();
   markChangedTabs();
   runListSearch('advanced-body');
 }
+
+// An area drawn in Great Britain gets the British layout switched on, unless the
+// switch was set by hand. A map opened or imported keeps the value it was made with.
+let ukLayoutByHand = false;
+function autoUkLayout() {
+  if (settingRegion !== 'gb' || ukLayoutByHand || openedMap || importedSettings) return;
+  const el = document.querySelector('#advanced-body [data-key="uk_layout"]');
+  if (!el || el.checked) return;
+  el.checked = true;
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+document.getElementById('advanced-body').addEventListener('change', e => {
+  if (e.isTrusted && e.target.dataset?.key === 'uk_layout') ukLayoutByHand = true;
+});
 
 function groupKeys(group) {
   return [...group.main, ...group.advanced.flatMap(([, keys]) => keys)];

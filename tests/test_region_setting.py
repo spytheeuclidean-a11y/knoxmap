@@ -107,6 +107,17 @@ class Panel(unittest.TestCase):
     def test_the_search_passes_over_what_is_out_of_the_region(self):
         self.assertIn("!el.classList.contains('out-of-region')", JS["app.js"])
 
+    def test_an_area_in_great_britain_switches_the_british_layout_on(self):
+        js = JS["settings.js"]
+        shown = js.split("function showRegionSettings()", 1)[1]
+        self.assertIn("autoUkLayout();", shown[:shown.index("\n}")])
+        body = js.split("function autoUkLayout()", 1)[1]
+        body = body[:body.index("\n}")]
+        # Only in Great Britain, never over the user's own choice or a map's saved settings.
+        self.assertIn("settingRegion !== 'gb' || ukLayoutByHand || openedMap || importedSettings", body)
+        self.assertIn("el.checked = true;", body)
+        self.assertIn("if (e.isTrusted && e.target.dataset?.key === 'uk_layout') ukLayoutByHand = true;", js)
+
     def test_a_hidden_setting_still_reads_its_value(self):
         body = JS["settings.js"].split("function readSettings()", 1)[1]
         self.assertIn("querySelectorAll('#advanced-body [data-key]')", body[:body.index("\n}")])
