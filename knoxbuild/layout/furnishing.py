@@ -1268,13 +1268,45 @@ def _furnish_middle(plan: Plan, idx: int, room: Room,
     if room.kind == "lobby" and (plan.kind in CIVIC_KINDS or plan.kind == "apartment"):
         spec = ([("shop_counter", 1, 0, "N"), ("chair", 0, 2, "S"),
                  ("chair", 1, 2, "S"), ("chair", 2, 2, "S")], 1)
-    if spec is None or room.is_core or room.is_shaft:
+    extra_fallbacks: list[list[tuple[str, int, int, str]]] = []
+    if spec is None and plan.kind in HOME_KINDS and room.area >= 24:
+        if room.kind == "hall":
+            if room.area >= 32:
+                spec = ([("rug_wide", 0, 1, "W"), ("sofa", 0, 0, "N"),
+                         ("coffee_table", 0, 2, "N"), ("armchair", 3, 2, "E")], 1)
+            else:
+                spec = ([("rug_small", 0, 0, "W"), ("round_table", 1, 0, "W"),
+                         ("chair", 0, 0, "W"), ("chair", 2, 0, "E")], 1)
+            extra_fallbacks = [
+                [("rug_small", 0, 0, "W"), ("round_table", 1, 0, "W"),
+                 ("chair", 0, 0, "W"), ("chair", 2, 0, "E")],
+                [("rug_small", 0, 0, "W"), ("coffee_table", 1, 0, "N"), ("armchair", 0, 0, "E")],
+                [("rug_small", 0, 0, "W"), ("round_table", 0, 0, "W")],
+            ]
+        elif room.kind in ("bedroom", "kidsbedroom"):
+            spec = ([("rug_small", 0, 0, "W"), ("round_table", 1, 0, "W"),
+                     ("chair", 0, 0, "W"), ("chair", 2, 0, "E")], 1)
+            extra_fallbacks = [
+                [("rug_small", 0, 0, "W"), ("coffee_table", 1, 0, "N"), ("armchair", 0, 0, "E")],
+                [("rug_small", 0, 0, "W"), ("armchair", 1, 0, "S")],
+            ]
+    if spec is None or (room.is_core and room.kind != "hall") or room.is_shaft:
         return 0
     if spec is STOCK_GROUP and plan.kind in HOME_KINDS:
         return 0          # a box room in a house is a cupboard, not a stockroom
     palette = palette or {}
     if room.kind == "livingroom" and _furnish_living(
             plan, idx, room, occupied, keep_clear, palette, keeps_open, rng):
+        if plan.kind in HOME_KINDS and room.area >= 40:
+            for extra in (
+                [("rug_small", 0, 0, "W"), ("round_table", 1, 0, "W"),
+                 ("chair", 0, 0, "W"), ("chair", 2, 0, "E")],
+                [("coffee_table", 1, 0, "N"), ("armchair", 0, 0, "E")],
+            ):
+                if _place_group(plan, idx, room, [(palette.get(r, r), dx, dy, o)
+                                                  for r, dx, dy, o in extra],
+                                1, occupied, keep_clear, keeps_open):
+                    break
         return 1
     if room.kind == "livingroom":
         return 0
@@ -1286,7 +1318,7 @@ def _furnish_middle(plan: Plan, idx: int, room: Room,
     before = len(plan.furniture)
     placed = _place_group(plan, idx, room, own(group), repeat, occupied, keep_clear,
                           keeps_open)
-    fallbacks = FALLBACK_GROUPS.get(room.kind, ())
+    fallbacks = extra_fallbacks or FALLBACK_GROUPS.get(room.kind, ())
     if room.kind == "lobby" and (plan.kind in CIVIC_KINDS or plan.kind == "apartment"):
         fallbacks = [[("shop_counter", 0, 0, "N"), ("chair", 0, 2, "S")],
                      [("shop_counter", 0, 0, "N")]]
@@ -1767,6 +1799,11 @@ def _room_walkway(plan: Plan, idx: int, door_tiles: set,
         sx, sy, sd = stairs
         dx, dy = (0, 1) if sd == "N" else (1, 0)
         entries += [(sx - dx, sy - dy), (sx + dx * STAIR_RUN, sy + dy * STAIR_RUN)]
+        # If the foot of the stairs sits against a wall, the only way onto it
+        # is from the tiles beside the foot; keep those on the walkway too.
+        if (sx + dx * STAIR_RUN, sy + dy * STAIR_RUN) not in cells:
+            fx, fy = sx + dx * (STAIR_RUN - 1), sy + dy * (STAIR_RUN - 1)
+            entries += [(fx + dy, fy + dx), (fx - dy, fy - dx)]
         # A flight standing in the room is not floor to walk: the path from its
         # top to its foot goes round it, not down it, or it keeps nothing clear.
         cells = cells - {(sx + dx * i, sy + dy * i) for i in range(STAIR_RUN)}
@@ -1812,9 +1849,12 @@ def _furnish(plan: Plan, storey_rng: random.Random,
         if plan.kind in HOUSE_LIKE_KINDS:
             # Nobody walks straight onto a flight: a wardrobe diagonal from its
             # foot leaves one tile to squeeze past. Both ends keep their tile
-            # and the one either side, as they do in other buildings.
+            # and the one either side, as they do in other buildings; also keep
+            # the tiles beside the foot clear when the end tile is against a wall.
             for ex, ey in ((sx - dx, sy - dy), (sx + dx * STAIR_RUN, sy + dy * STAIR_RUN)):
                 stair_tiles.update({(ex, ey), (ex + dy, ey + dx), (ex - dy, ey - dx)})
+            fx, fy = sx + dx * (STAIR_RUN - 1), sy + dy * (STAIR_RUN - 1)
+            stair_tiles.update({(fx + dy, fy + dx), (fx - dy, fy - dx)})
 
     for _rect, (lx, ly, ld) in plan.shafts:
         plan.furniture.append(("elevator_door", lx, ly, ld))
@@ -1975,6 +2015,8 @@ def _furnish(plan: Plan, storey_rng: random.Random,
             # the windows are laid out last and in columns: a picture on a
             # bay takes it and leaves a hole up the front of the building.
             dedicated_stair_core = r.x1 == r.x0 or r.y1 == r.y0
+            if plan.kind in ("house", None) and not dedicated_stair_core and len(room_cells) >= 24:
+                _furnish_middle(plan, idx, r, set(), keep_clear, None, keeps_open)
             hung = 0
             if not dedicated_stair_core:
                 for n, slot in enumerate(
@@ -2333,7 +2375,7 @@ def _furnish(plan: Plan, storey_rng: random.Random,
             # The middle, with an aisle round it the wall pieces must leave
             # free; placed after them, it almost never found room.
             before = len(plan.furniture)
-            if not office and not eatery and not trade_fitted:
+            if (not office or (plan.kind in HOME_KINDS and r.area >= 20)) and not eatery and not trade_fitted:
                 _furnish_middle(plan, idx, r, occupied, keep_clear, pal, keeps_open,
                                 placement_rng)
             if r.kind == "livingroom" and not any(
@@ -3321,12 +3363,18 @@ def _furnish_hallway(plan: Plan, idx: int, room_cells: set, slots: list,
     Returns the pieces stood.
     """
     keep = set(door_tiles) | set(stair_tiles)
+    rising: set[tuple[int, int]] = set()
+    foot: tuple[int, int] | None = None
     if stairs is not None:
         sx, sy, sd = stairs
         sdx, sdy = (0, 1) if sd == "N" else (1, 0)
         keep |= {(sx - sdx, sy - sdy), (sx + sdx * STAIR_RUN, sy + sdy * STAIR_RUN)}
+        foot = (sx + sdx * (STAIR_RUN - 1), sy + sdy * (STAIR_RUN - 1))
+        rising = {(sx + sdx * i, sy + sdy * i) for i in range(STAIR_RUN - 1)}
     keep |= {c for c in room_cells if _narrow(plan.grid, c[0], c[1])}
     ways = [t for t in keep if t in room_cells and t not in stair_tiles]
+    if foot is not None and foot in room_cells:
+        ways.append(foot)
     blocked = {c for role, x, y, o in plan.furniture
                if _blocks(role) and _room_at(plan, x, y) == idx
                for c in _cells_for(role, x, y, o)}
@@ -3342,7 +3390,8 @@ def _furnish_hallway(plan: Plan, idx: int, room_cells: set, slots: list,
         while todo:
             cx, cy = todo.pop()
             for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
-                if (nx, ny) in room_cells and (nx, ny) not in down and (nx, ny) not in seen:
+                if ((nx, ny) in room_cells and (nx, ny) not in down
+                        and (nx, ny) not in rising and (nx, ny) not in seen):
                     seen.add((nx, ny))
                     todo.append((nx, ny))
         return all(w in seen for w in ways) and floor <= seen
@@ -3415,7 +3464,10 @@ def _ways_in(building: "Building", level: int, storey: "Plan") -> set:
     if storey.private_flats:
         out.update(stair_tiles(flight)[1] for flight in building.stairs_at(level - 1))
         return out
-    for sx, sy, sd in building.stairs_at(level - 1) + building.stairs_at(level):
+    arrivals = building.stairs_at(level - 1) if level > 0 else ()
+    if not out and not arrivals:
+        arrivals = building.stairs_at(level)
+    for sx, sy, sd in arrivals:
         dx, dy = (0, 1) if sd == "N" else (1, 0)
         out |= {(sx + dx * i, sy + dy * i) for i in range(STAIR_RUN)
                 if room(sx + dx * i, sy + dy * i)}
@@ -3452,11 +3504,15 @@ NONE = 1 << 62
 
 def _open_up(storey: "Plan", starts: set) -> set:
     """Which pieces have to go for every room to be walked into."""
+    stair_feet = getattr(storey, "_stair_feet", None)
+    rising = getattr(storey, "_stair_rising", None)
     w, h, grid = storey.width, storey.height, storey.grid
     doors = set(storey.doors)
     if storey.private_flats:
         doors.update(storey.open_edge)
     unavailable = storey.holes | storey.stair_steps if storey.private_flats else set()
+    if rising:
+        unavailable = unavailable | rising
     barriers = storey.railing | storey.party if storey.private_flats else set()
     at: dict = {}
     # What standing on a tile costs: the pieces that would have to go, counted
@@ -3533,6 +3589,10 @@ def _open_up(storey: "Plan", starts: set) -> set:
                     for n in at.get((tx, ty), ())):
                 continue
             goals.append((tx, ty))
+    if stair_feet:
+        for tx, ty in sorted(stair_feet):
+            if 0 <= tx < w and 0 <= ty < h and grid[ty][tx] and best.get((tx, ty), NONE) > ZERO:
+                goals.append((tx, ty))
     shut = {(x, y) for y in range(h) for x in range(w)
             if grid[y][x] and (x, y) not in at and (x, y) not in unavailable
             and best.get((x, y), NONE) > ZERO}
@@ -3612,6 +3672,10 @@ def _make_way_for_windows(storey: "Plan", stairs: tuple[int, int, str] | None) -
         sx, sy, sd = stairs
         dx, dy = (0, 1) if sd == "N" else (1, 0)
         off |= {(sx + dx * i, sy + dy * i) for i in range(STAIR_RUN)}
+        for ex, ey in ((sx - dx, sy - dy), (sx + dx * STAIR_RUN, sy + dy * STAIR_RUN)):
+            off.update({(ex, ey), (ex + dy, ey + dx), (ex - dy, ey - dx)})
+        fx, fy = sx + dx * (STAIR_RUN - 1), sy + dy * (STAIR_RUN - 1)
+        off.update({(fx + dy, fy + dx), (fx - dy, fy - dx)})
     furniture = storey.furniture
     cells_of = [_cells_for(role, x, y, o) for role, x, y, o in furniture]
     on_floor: dict = {}
@@ -4124,21 +4188,42 @@ def _add_stair_railings(building: "Building") -> None:
                 st.railing.add(edge)
 
 
-def _clear_blocked_routes(storey: Plan, starts: set) -> int:
+def _stair_route_bounds(stairs_list) -> tuple[set, set]:
+    """Return (foot_tiles, rising_step_tiles) for staircases on a storey."""
+    feet, rising = set(), set()
+    for sx, sy, sd in stairs_list:
+        dx, dy = (0, 1) if sd == "N" else (1, 0)
+        feet.add((sx + dx * (STAIR_RUN - 1), sy + dy * (STAIR_RUN - 1)))
+        rising.update((sx + dx * i, sy + dy * i) for i in range(STAIR_RUN - 1))
+    return feet, rising
+
+
+def _clear_blocked_routes(storey: Plan, starts: set, stair_feet: set | None = None,
+                          rising: set | None = None) -> int:
     removed = 0
     if not starts:
         return removed
-    for _round in range(6):
-        gone = _open_up(storey, starts)
-        if not gone:
-            break
-        # A wall cabinet or microwave goes with the counter it stands over.
-        under = {(f[1], f[2]) for i, f in enumerate(storey.furniture)
-                 if i in gone and f[0].startswith("counter")}
-        gone |= {i for i, f in enumerate(storey.furniture)
-                 if f[0] in ("wall_cabinet", "microwave") and (f[1], f[2]) in under}
-        storey.furniture = [f for i, f in enumerate(storey.furniture) if i not in gone]
-        removed += len(gone)
+    if stair_feet:
+        storey._stair_feet = stair_feet
+    if rising:
+        storey._stair_rising = rising
+    try:
+        for _round in range(6):
+            gone = _open_up(storey, starts)
+            if not gone:
+                break
+            # A wall cabinet or microwave goes with the counter it stands over.
+            under = {(f[1], f[2]) for i, f in enumerate(storey.furniture)
+                     if i in gone and f[0].startswith("counter")}
+            gone |= {i for i, f in enumerate(storey.furniture)
+                     if f[0] in ("wall_cabinet", "microwave") and (f[1], f[2]) in under}
+            storey.furniture = [f for i, f in enumerate(storey.furniture) if i not in gone]
+            removed += len(gone)
+    finally:
+        if hasattr(storey, "_stair_feet"):
+            delattr(storey, "_stair_feet")
+        if hasattr(storey, "_stair_rising"):
+            delattr(storey, "_stair_rising")
     return removed
 
 
@@ -4157,7 +4242,10 @@ def _clear_the_way(building: "Building") -> int:
         _make_way_for_windows(storey, stairs)
         removed += _off_the_windows(storey)
         removed += _off_the_tall_furniture(storey)
-        removed += _clear_blocked_routes(storey, _ways_in(building, level, storey))
+        stair_feet, rising = _stair_route_bounds(building.stairs_at(level))
+        removed += _clear_blocked_routes(
+            storey, _ways_in(building, level, storey),
+            stair_feet=stair_feet, rising=rising)
     # Last, after the windows have moved pieces off their squares: a piece stood
     # against another wall can land on a one-tile spot.
     removed += _off_narrow_spots(building)
