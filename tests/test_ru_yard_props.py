@@ -73,11 +73,18 @@ class Courtyards(unittest.TestCase):
 
     def test_grilles_on_ground_floor_windows_only_with_the_mod(self):
         windows = [(2 + 3 * i, 7, "N") for i in range(8)] + [(0, 3, "W")]
-        with mock.patch.object(R, "ground_windows", return_value=windows):
+        with mock.patch.object(R, "ground_windows", return_value=windows), \
+                mock.patch.object(R, "GRATING_BLOCKS", 1.0):
             on = "".join(_run(True, s)[3] for s in range(8))
             off = "".join(_run(False, s)[3] for s in range(8))
         self.assertIn("RUS_windows_house_gratings_01", on)
         self.assertNotIn("RUS_windows_house_gratings_01", off)
+
+    def test_no_grilles_by_default(self):
+        windows = [(2 + 3 * i, 7, "N") for i in range(8)]
+        with mock.patch.object(R, "ground_windows", return_value=windows):
+            on = "".join(_run(True, s)[3] for s in range(8))
+        self.assertNotIn("RUS_windows_house_gratings_01", on)
 
     def test_only_region_ru_reaches_it(self):
         # GB and default maps stay byte-identical because build() never calls it for them.

@@ -107,13 +107,14 @@ class RussianStyles(unittest.TestCase):
                 self.assertEqual("shutters" in s, "timber" in s["name"], s["name"])
 
     def test_mod_walls_join_the_pool_when_ready(self):
-        panel = [w["entry"] for w in C.RUS_EXTERIOR_WALLS["panel"]]
-        timber = [w["entry"] for w in C.RUS_EXTERIOR_WALLS["timber"]]
+        # The window pieces are swapped for the game's, so compare by the plain wall tile.
+        panel = [w["entry"]["tiles"]["West"] for w in C.RUS_EXTERIOR_WALLS["panel"]]
+        timber = [w["entry"]["tiles"]["West"] for w in C.RUS_EXTERIOR_WALLS["timber"]]
         for kind, wanted in (("apartment", panel), (None, timber)):
             with mock.patch(READY, return_value=True):
-                on = [s["exterior"] for s in regional.ru_house_styles(kind)]
+                on = [s["exterior"]["tiles"]["West"] for s in regional.ru_house_styles(kind)]
             with mock.patch(READY, return_value=False):
-                off = [s["exterior"] for s in regional.ru_house_styles(kind)]
+                off = [s["exterior"]["tiles"]["West"] for s in regional.ru_house_styles(kind)]
             self.assertTrue(any(e in wanted for e in on), kind)
             self.assertFalse(any(e in wanted for e in off), kind)
 

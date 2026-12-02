@@ -273,18 +273,20 @@ RU_MOD_WALLS = {"apartment": ("panel", "brick"),
 # panel and red brick. About 60-65% of the pool is the mod's when it is on, the
 # rest the game's own styles, where it was 86-89% with every wall in once.
 _P8, _P9, _PJ = "RUS_Walls_house_08_", "RUS_Walls_house_09_", "podjezd_walls_outside_"
+# walls_extr_loz_016 is left out: its tile carries a dark grey strip along the bottom that
+# repeats as a band across every storey. more_walls_ddd_01_024 is the same red brick without it.
 RU_MOD_WEIGHTS = {
     "khrushchyovka": (_P8 + "000", _P8 + "032", _P8 + "064", "RUS_Walls_house_04_000",
-                      _PJ + "2_000", "walls_extr_loz_016"),
+                      _PJ + "2_000", "more_walls_ddd_01_024"),
     "brezhnevka": (_P8 + "000", _P8 + "048", _P8 + "080", _PJ + "1_004", _PJ + "2_004",
                    _P9 + "016", _P8 + "032"),
     "tower": (_P9 + "016", _P9 + "056", _PJ + "1_004", _PJ + "2_004", _PJ + "1_064",
               "more_walls_ddd_01_024"),
     "apartment": (_P8 + "000", _P8 + "048", _P8 + "064", _PJ + "1_004", "RUS_Walls_house_04_000",
-                  _PJ + "1_064", "walls_extr_loz_016", _PJ + "2_000"),
+                  _PJ + "1_064", "more_walls_ddd_01_024", _PJ + "2_000"),
     "house": ("RUS_Exterior_Walls_22_000", "RUS_Exterior_Walls_22_064",
               "RUS_Exterior_Walls_22_112", "walls_ext6r_loz_000", "more_walls_ddd_01_072",
-              "walls_wood_extr_loz_016", "walls_extr_loz_016", "more_walls_ddd_01_024",
+              "walls_wood_extr_loz_016", "more_walls_ddd_01_024",
               "RUS_Rybinsk01_024", "RUS_Rybinsk02_090"),
 }
 
@@ -367,14 +369,52 @@ def _roof_kits(by_name: dict, mods: bool) -> list[dict]:
     return kits
 
 
-def _roofed(pool: list[dict], kits: list[dict]) -> list[dict]:
-    """Each private-house style under three roofs, so a street is not one roof."""
+# The gable ends of a pitched roof are the roof kit's cap tiles, drawn in one game wall's
+# texture, so a house under another style's kit had a brown board gable on a brick wall. The
+# caps follow the walls instead: the game wall whose texture each Project Russia wall is
+# nearest to (a style built on a game wall uses its own).
+RU_CAP_WALL = {"RUS_Exterior_Walls_22_000": "timber", "RUS_Exterior_Walls_22_064": "clapboard",
+               "RUS_Exterior_Walls_22_112": "timber", "walls_ext6r_loz_000": "clapboard",
+               "more_walls_ddd_01_072": "timber", "walls_wood_extr_loz_016": "timber",
+               "more_walls_ddd_01_024": "brick",
+               "RUS_Rybinsk01_024": "stucco", "RUS_Rybinsk02_090": "stucco"}
+
+
+def _roofed(pool: list[dict], kits: list[dict], by_name: dict | None = None) -> list[dict]:
+    """Each private-house style under three roofs, so a street is not one roof. The
+    roof's gable caps are those of the game wall that looks like the house's walls."""
     out = []
     for i, style in enumerate(pool):
+        base = style["name"][3:] if style["name"].startswith("ru_") else style["name"]
+        donor = (by_name or {}).get(RU_CAP_WALL.get(base, base))
         for j in range(3):
             kit = kits[(i + j * 5) % len(kits)]
+            if donor and donor.get("roof", {}).get("caps"):
+                kit = {**kit, "caps": donor["roof"]["caps"]}
             out.append({**style, "name": f"{style['name']}_r{i}{j}", "roof": kit})
     return out
+
+
+# The mod's wall pieces at a window have a hole painted in that is smaller than the game's
+# window sprite, so the window spills over it. Those squares take the window-cut piece of the
+# nearest-coloured game wall instead, whose hole is cut for the window.
+RU_WINDOW_WALL = {_P8 + "000": "clapboard", _P8 + "032": "siding_green",
+                  _P8 + "048": "siding_blue", _P8 + "064": "clapboard", _P8 + "080": "siding_pink",
+                  "RUS_Walls_house_04_000": "siding_yellow", _PJ + "2_000": "siding_grey",
+                  _PJ + "1_004": "siding_grey", _PJ + "2_004": "siding_grey",
+                  _PJ + "1_064": "painted",
+                  "more_walls_ddd_01_024": "brick", _P9 + "016": "clapboard",
+                  _P9 + "056": "siding_green"}
+
+
+def _vanilla_windows(wall: dict, by_name: dict, donor: dict) -> dict:
+    """The mod wall's entry with its window pieces swapped for a game wall's."""
+    src = by_name.get(RU_WINDOW_WALL.get(wall["name"], ""), donor)["exterior"]
+    entry = dict(wall["entry"])
+    tiles = dict(entry["tiles"])
+    tiles.update({k: v for k, v in src["tiles"].items() if "Window" in k})
+    entry["tiles"] = tiles
+    return entry
 
 
 def ru_house_styles(kind: str | None, levels: int | None = None) -> list[dict]:
@@ -407,14 +447,14 @@ def ru_house_styles(kind: str | None, levels: int | None = None) -> list[dict]:
                 if group != "timber":
                     style.pop("shutters", None)
                 style["name"] = f"ru_{wall['name']}"
-                style["exterior"] = wall["entry"]
+                style["exterior"] = _vanilla_windows(wall, by_name, donor)
                 if inside:
                     style["interior"] = inside[i % len(inside)]["entry"]
                 pool.append(_banded(style, series, by_name) if series else style)
         if mods and block:      # a share of these get a Soviet mosaic (tbx.mosaic_dressing)
             pool = [{**s, "mosaic": True} for s in pool]
         if not block and pool:
-            pool = _roofed(pool, _roof_kits(by_name, mods))
+            pool = _roofed(pool, _roof_kits(by_name, mods), by_name)
         _RU_STYLES[(kind, mods, series)] = pool
     return _RU_STYLES[(kind, mods, series)]
 

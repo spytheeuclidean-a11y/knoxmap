@@ -285,3 +285,82 @@ Looked at each sprite on a render before placing it.
 * **Not found:** apartment-number overlays (`aza_apartment_number_overlays` has no sprites in
   any pack), parked-car tiles, satellite dishes, air-conditioner boxes, notice boards,
   intercoms, bicycle storage. Garbage chutes and cellar hatches were not looked at.
+
+## Interiors
+
+Survey for the Russian interiors overhaul (`docs/superpowers/specs/2026-11-30-russian-interiors-design.md`,
+section 4). Made with `python tools/survey_interior_roles.py <keywords>`, which lists the roles of
+`FURNITURE` (about 918: vanilla, Erika's, Melos and the mod's), `RUS_FURNITURE`, `RUS_TABLETOP` and the
+`FLOOR_*` constants whose name holds a keyword. Roles were searched by name; nothing here was rendered,
+so a "found" means "a role or sheet with that name or note exists", not "looks right".
+`RUS_INTERIOR_WALLS` holds 61 sets (all category `interior_walls`): `RUS_Interior_Walls_21/22/23`
+(8 each), `edit_ddd_RUS_Walls_house` (8), `walls_interior_house_ddd_01` (10), `podjezd_walls_loz` (8),
+`RUS_Walls_house_01` (3) and `RUS_Walls_house_02` (8). The floors are `FLOOR_CARPET_RED`, `_BLUE`,
+`FLOOR_WOOD`, `FLOOR_TILE_PALE`, `_CHECK` and `FLOOR_LINO`.
+
+### Items marked (S)
+
+* **Wall carpet (flats):** not found, dropped. `rug`, `rug_small`, `rug_wide` and `shag_rug` are
+  `FloorFurniture` (`floors_rugs_*`), so they lie on the floor. No role or sheet is a hanging carpet:
+  `RUS_Walls_house_05` is "curtain and flag pieces", `Dmemes` and `Gerb` are framed pictures. A
+  rug on the floor is the only stand-in. The plain bed's "rug on the wall" is dropped for the same reason.
+* **Samovar (houses):** not found, dropped. Zero roles contain `samovar`; no sheet in the tables
+  or `REJECTED` is a samovar.
+* **Icon corner (houses):** not found, dropped. Zero roles contain `icon`. The only icons are the
+  panels and candle stands of `walls_church_loz` (`rus_church`, `RUS_SPECIAL_WALLS["church"]`), which
+  are church walls, not furniture. `poster_0` to `_7`, `painting` and the wall art stay as
+  generic wall decoration.
+* **Queue rail (shops):** not found, dropped. Zero roles contain `rail`, `barrier` or `rope`. The nearest
+  are `industry_railroad_*` and the mod's guard rails in `RUS_Industry01` (`rus_industry_tube`), outdoors
+  and without definitions.
+* **Wall-panel finish (kitchens, halls):** found. `podjezd_walls_loz` (8 sets in `RUS_INTERIOR_WALLS`) is
+  the stair-hall wall painted to shoulder height, as the catalog tool's comment says *(by name and
+  comment, not rendered)*. No role has "panel" in its name; the finish is a wall set, not a piece.
+* **Small bathroom tile:** found as wall tile, not yet in the catalog. `RUS_Walls_house_03` is "ceramic
+  tile for bathrooms" (`REJECTED` in `tools/make_project_russia_catalog.py`, left out because it is not
+  a wall set with doors and windows). Floors: `FLOOR_TILE_PALE` and `FLOOR_TILE_CHECK` exist and are
+  vanilla. Task 3 or 4 must add `RUS_Walls_house_03` to the catalog if a tiled wall is wanted;
+  otherwise only the floor is tiled.
+* **Wallpaper (not marked (S), checked anyway):** `RUS_Interior_Walls_21`, `_22`, `_23` are the wallpaper
+  sets (24 of the 61). No role holds `wallpaper`; it is a wall set. `placeholder_perts` has
+  `pert_walls_wallpaper_1` to `_3`, unused and not looked at.
+
+### Roles that exist and fit the per-type lists
+
+Flats:
+* Living room: `sofa`, `sofa_1` to `sofa_14`; `tv`, `rus_tv_rassvet` (tabletop); `wardrobe`, `wardrobe2`,
+  `wardrobe_black`, `_oak`, `_pale`, `_tan` (stand-ins for a wall unit); `bookshelf`, `shelf`,
+  `shelf_1`, `shelf_2`; `coffee_table`, `sidetable`, `armchair*`; `lamp`, `clock`, `mirror`,
+  `mirror_small`, `radio`; floor `rug`, `rug_wide`. No `sofa_bed` and no `couch`.
+* Kitchen: `stove`, `stove_alt`, `fridge`, `kitchen_sink`, `_dark`, `_steel`, `table`, `dining_table*`,
+  `round_table`, `chair`, `bar_stool` (the only stool), `microwave`, `toaster`, `coffee_maker`,
+  `wall_cabinet`, `rus_water_dispenser_0` to `_3`. No `stool` other than `bar_stool`.
+* Bathroom: `bath`, `bath_mat`, `shower`, `toilet`, `sink`, `sink_cream`, `mirror`, `washer`, `hamper`.
+  No shower curtain: zero roles contain `curtain`.
+* Hall: `coat_rack`, `clothes_rack`, `clothes_rack_small`, `door_mat`, `dresser*`, `mirror`. No shoe rack:
+  zero roles contain `shoe`; `metal_rack` or `shelf` stand in.
+* Loggia: `crate`, `crate_top`, `box`, `box_battered`, `metal_rack`, `shelf`. No jar role (zero hits for
+  `jar`); preserves would need a stand-in or be dropped. No `loggia` role (the balcony pass exists).
+* Bedroom: `bed`, `bed_alt`, `bed_plain`, `double_bed*`, `bunk_bed`, `crib`, `nightstand`, `dresser*`.
+
+Private houses and dachas:
+* `rus_stove_iron_0`, `_1`, `_2` (the mod's iron stove), `rus_woodpile_0`, `_1` and `rus_firewood_pile`
+  (objects), `table`, `chair`, `bed_plain`, `entrance_step`, `door_mat`. No bench role (zero hits for `bench`;
+  `pew` and `rus_park_bench` are a church pew and an outdoor bench) and no samovar or icon (above).
+
+Shops: `counter`, `counter_1` to `counter_7`, `shop_counter`, `shop_counter_red`, `shop_shelf`,
+`_red`, `_white`, `_wood`, `shop_aisle*`, `shop_display*`, `shop_case`, `shop_fridge*`, `shop_freezer`,
+`register`, `bar_counter`, `diner_counter`. No scale (zero hits for `scale`, `scales`).
+
+Schools: `school_desk`, `desk`, `desk_dark`, `desk_long`, `desk_long_pale`, `chair`, `whiteboard`,
+`corkboard`, `bookshelf`, `coat_rack`, `clock`. No blackboard (zero hits for `blackboard`; `whiteboard` is
+the only board). No portrait role; `poster_0` to `_7`, `painting` and the wall art stand in.
+
+Clinics: `pew` (the only seating that is not a chair or sofa; no bench role), `chair`, `desk`, `register`,
+`sink_public`, `filing_cabinet*`, `FLOOR_TILE_PALE`. No registration-window role.
+
+Offices: `desk`, `desk_dark`, `desk_long`, `office_chair`, `filing_cabinet`, `filing_cabinet_pale`, `plant`,
+`erika_plant_*`, `melos_plant_*`. No wall-map role.
+
+Garages: `metal_rack`, `shelf`, `crate`, `box_battered`, `gun_locker`. No workbench, pit cover or tyre
+roles (zero hits for `workbench`, `pit`, `tyre`, `tire`); jars are missing (above).

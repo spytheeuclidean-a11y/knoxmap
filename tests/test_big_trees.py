@@ -305,6 +305,19 @@ class BigTreesStandApart(unittest.TestCase):
                 self.assertFalse(square & taken, f"{colour} at {x},{y} overlaps")
             taken |= square
 
+    def test_none_of_them_stands_on_a_building(self):
+        veg = planted()
+        land = ground(veg.size)
+        house = square({"building": "yes"}, 20, 20, 40, 40)
+        with mock.patch.object(V, "tree_rules_ready", return_value=True):
+            V._plant_big_trees(veg, land, [], [], [house], Projector())
+        for (x, y), colour in big_trees(veg).items():
+            side = C.BIG_TREE_ROOM[colour]
+            reach = side // 2 if side % 2 else 0
+            with self.subTest(at=(x, y)):
+                self.assertFalse(x - reach < 40 and x - reach + side > 20
+                                 and y - reach < 40 and y - reach + side > 20)
+
     def test_the_rest_of_the_square_is_cleared_for_it(self):
         veg = self.grow()
         px = veg.load()
