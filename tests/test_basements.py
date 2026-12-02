@@ -246,8 +246,11 @@ class Planning(unittest.TestCase):
         self.assertGreaterEqual(walled, 10)
 
     def test_a_small_house_stairwell_is_walled_off_not_open(self):
-        """A 12 x 10 house used to have its flight come up open in a room one
-        time in fifteen: no bedroom was tried before that."""
+        """A 12 x 10 house keeps its stairwell against a wall of its room
+        (never boxed in the middle of a room), falling back to open stairs
+        only when no wall-side stairwell fits."""
+        from knoxbuild.basements import _top, _well
+        walled = 0
         for seed in range(40):
             parent = build_building(12, 10, seed=seed)
             mask = np.ones((parent.height, parent.width), dtype=bool)
@@ -255,7 +258,23 @@ class Planning(unittest.TestCase):
                                    set(), "stairwell")
             with self.subTest(seed=seed):
                 self.assertIsNotNone(spot)
-                self.assertIsNotNone(spot[4])      # a door
+                if spot[4] is not None:
+                    walled += 1
+                    sx, sy, sd, lane, _door = spot
+                    sq = _well(sx, sy, sd, lane)
+                    g = parent.storeys[0].grid
+                    r = g[sy][sx]
+                    if sd == "N":
+                        lo, hi = min(a for a, _ in sq) - 1, max(a for a, _ in sq) + 1
+                        sides = [[(lo, b) for _, b in _top(sx, sy, sd)],
+                                 [(hi, b) for _, b in _top(sx, sy, sd)]]
+                    else:
+                        lo, hi = min(b for _, b in sq) - 1, max(b for _, b in sq) + 1
+                        sides = [[(a, lo) for a, _ in _top(sx, sy, sd)],
+                                 [(a, hi) for a, _ in _top(sx, sy, sd)]]
+                    self.assertTrue(any(all(g[py][px] != r for px, py in side)
+                                        for side in sides))
+        self.assertGreaterEqual(walled, 30)
 
     def test_open_stairs_have_a_room_of_their_own(self):
         """A school's stairs come up in a stair hall: the flight and a lane

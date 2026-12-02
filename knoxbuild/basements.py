@@ -282,10 +282,8 @@ def _well(x: int, y: int, d: str, lane: int | None) -> list[tuple[int, int]]:
 # flight in the room as it is, last. Along a wall first; the shaft below has
 # to be inside the basement, a tile in from the outside walls, so a small
 # house's flight often has no wall to stand by and is walled in on both sides.
-WELL_TRIES = {"stairwell": [[(None, True)], [(-1, True), (1, True)],
-                            [(None, False)], ["open"]],
-              "hall": [[(-1, True), (1, True)], [(None, True)],
-                       [(-1, False), (1, False)], [(None, False)], ["open"]]}
+WELL_TRIES = {"stairwell": [[(None, True)], [(-1, True), (1, True)], ["open"]],
+              "hall": [[(-1, True), (1, True)], [(None, True)], ["open"]]}
 
 
 def find_stair_spot(ground, under: np.ndarray, kinds: tuple[str, ...] | None,
@@ -398,7 +396,17 @@ def find_stair_spot(ground, under: np.ndarray, kinds: tuple[str, ...] | None,
                 continue
             for way in lanes:
                 if way == "open":
-                    ranked.append(((p, bool(set(_top(*spot)) & furnished)), (*spot, None, None)))
+                    sx, sy, sd = spot
+                    r = grid[sy][sx]
+                    if sd == "N":
+                        sides = [[(sx - 1, b) for _, b in _top(*spot)],
+                                 [(sx + 1, b) for _, b in _top(*spot)]]
+                    else:
+                        sides = [[(a, sy - 1) for a, _ in _top(*spot)],
+                                 [(a, sy + 1) for a, _ in _top(*spot)]]
+                    off_wall = not any(all(at(*p) != r for p in side) for side in sides)
+                    ranked.append(((p, off_wall, bool(set(_top(*spot)) & furnished)),
+                                   (*spot, None, None)))
                     continue
                 lane, along = way
                 got = walled_in(*spot, lane, along)
