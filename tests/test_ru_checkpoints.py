@@ -27,13 +27,16 @@ def built(img, occupied=None):
 
 
 class Checkpoints(unittest.TestCase):
-    def test_a_road_off_each_edge_gets_a_line_with_a_lane_a_boom_and_a_board(self):
+    def test_a_road_off_each_edge_gets_a_line_with_a_lane_and_a_boom_but_no_board(self):
         # one road along x (off W and E), one along y (off N and S)
         g, n = built(ground(roads=((55, 62, 0, 120), (0, 120, 70, 77))))
         self.assertEqual(n, 4)
         names = " ".join(t[4] for t in g.tiles)
-        for part in ("RUS_Street_01_04", "Dbarrier", "RUS_SignCity_06", "RUS_SignCity_07"):
+        for part in ("RUS_Street_01_04", "Dbarrier"):
             self.assertIn(part, names)
+        # the КАРАНТИН board (RUS_SignCity 64-65 and 72-73) was taken off the checkpoints
+        for part in ("RUS_SignCity_06", "RUS_SignCity_07"):
+            self.assertNotIn(part, names)
 
     def test_the_lane_is_left_open(self):
         g, _ = built(ground(roads=((55, 62, 0, 120),)))

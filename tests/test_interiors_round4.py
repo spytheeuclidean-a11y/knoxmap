@@ -122,6 +122,50 @@ class Round4ZoningBaysCoresAndDressing(unittest.TestCase):
         self.assertTrue(roles & {"dining_table", "table"})
         self.assertIn("chair", roles)
 
+    def test_cafeteria_hot_counter_overlaps_no_counter(self):
+        # The hot counter is three tiles long; the steel counters start after it.
+        served = 0
+        for w, h, seed in ((12, 10, 31), (14, 9, 5), (16, 12, 7), (10, 14, 3), (20, 10, 11)):
+            plan = _single_room_plan(w, h, "diningroom", plan_kind="school", door=(5, 0, "N"))
+            layout._furnish(plan, random.Random(seed), street="N")
+            counters = [f for f in plan.furniture if f[0] in ("hot_counter", "counter_2")]
+            if not any(f[0] == "hot_counter" for f in counters):
+                continue
+            served += 1
+            cells = [c for f in counters for c in layout._cells_for(*f)]
+            self.assertEqual(len(cells), len(set(cells)), (w, h, seed))
+            self.assertEqual(sum(f[0] == "counter_2" for f in counters), 3)
+        self.assertGreater(served, 1)
+
+    def test_warehouse_has_shelving_runs_crates_and_a_corner_to_sit(self):
+        # Runs of shelving along the walls, double rows with aisles inside, stacked
+        # crates and a table with a chair: the way the game's warehouses are laid out.
+        solid = ("metal_rack", "crate", "desk_dark", "table", "chair", "filing_cabinet")
+        for w, h, seed in ((24, 16, 3), (16, 12, 5), (30, 20, 7), (20, 14, 11)):
+            plan = _single_room_plan(w, h, "warehouse", plan_kind="industrial", door=(5, 0, "N"))
+            layout._furnish(plan, random.Random(seed), street="N")
+            cells = [c for f in plan.furniture if f[0] in solid for c in layout._cells_for(*f)]
+            self.assertEqual(len(cells), len(set(cells)), (w, h, seed))
+            racks = [f for f in plan.furniture if f[0] == "metal_rack"]
+            back = [f for f in racks if f[2] >= h - 2]
+            self.assertGreaterEqual(len(back), 3, (w, h, seed))      # a run along the back wall
+            self.assertGreaterEqual(len(racks), w * h // 14, (w, h, seed))
+            self.assertTrue(any(f[0] == "crate" for f in plan.furniture), (w, h, seed))
+            self.assertTrue(any(f[0] == "table" for f in plan.furniture), (w, h, seed))
+
+    def test_industrial_storage_rooms_are_lined_with_shelving(self):
+        for kind in ("storage", "officestorage"):
+            plan = _single_room_plan(10, 7, kind, plan_kind="industrial", door=(2, 0, "N"))
+            layout._furnish(plan, random.Random(5), street="N")
+            roles = [f[0] for f in plan.furniture]
+            self.assertGreaterEqual(roles.count("metal_rack"), 6, kind)
+            self.assertNotIn("desk_dark", roles)
+            self.assertNotIn("table", roles)
+            # other buildings keep the old stockroom
+            other = _single_room_plan(10, 7, kind, plan_kind="shop", door=(2, 0, "N"))
+            layout._furnish(other, random.Random(5), street="N")
+            self.assertLess([f[0] for f in other.furniture].count("metal_rack"), 6, kind)
+
     def test_industrial_floor_keeps_bay_lane_and_wall_clear(self):
         gdoors = {(4, 0, "N"), (5, 0, "N")}
         for kind in ("warehouse", "garage", "firegarage"):

@@ -16,7 +16,9 @@ import zlib
 from xml.sax.saxutils import quoteattr
 
 from . import catalog as C
-from .layout import ROOM_STYLE, STAIR_RUN, Building, Plan, _erika_ready, _melos_ready, roof_rects
+from .ru_interiors import floor_for, wall_for
+from .layout import (ROOM_STYLE, STAIR_RUN, Building, Plan, _erika_ready, _melos_ready,
+                     _project_russia_ready, roof_rects)
 
 
 def _stable_seed(*parts) -> int:
@@ -316,6 +318,8 @@ def entrance_dressing(storey, rng) -> tuple[dict, list]:
     return awnings, steps
 
 
+METAL_DOOR_SHARE = 0.9    # of a Russian block's buildings: fixtures_doors_02 red and black metal
+METAL_DOORS = (("fixtures_doors_02", 8), ("fixtures_doors_02", 12))
 MOSAIC_SHARE = 0.25       # of the Russian blocks that can carry one
 MOSAIC_WIDE = 6           # a mural is six tiles across; RUS_MOSAICS holds two per edge
 
@@ -512,6 +516,7 @@ def render_tbx(plan: Plan | Building, name: str,
     roof30 = False
     # A second exterior wall over some storeys: a Russian block's colour bands.
     band_idx, band_levels = 0, frozenset()
+    metal_door = 0          # a Russian block's street doors are almost always metal
 
     if style:
         C._complete_window_cutouts(style["exterior"])
@@ -538,6 +543,11 @@ def render_tbx(plan: Plan | Building, name: str,
         trim_idx = _add(entries, style.get("trim"))
         shutters_idx = _add(entries, style.get("shutters"))
         grime_idx = _add(entries, style.get("grime"))
+        if style.get("entrance") and random.Random(f"{name}:metaldoor").random() < METAL_DOOR_SHARE:
+            sheet, first = random.Random(f"{name}:metaldoor2").choice(METAL_DOORS)
+            metal_door = _add(entries, {"category": "doors", "tiles": {
+                k: f"{sheet}_{first + i:03d}" for i, k in
+                enumerate(("West", "North", "WestOpen", "NorthOpen"))}})
         if style.get("band"):
             from .regional import ru_band_levels
             band_idx = _add(entries, style["band"]["exterior"])
@@ -627,7 +637,7 @@ def render_tbx(plan: Plan | Building, name: str,
     # shop furniture has an awning to hang over the glass and a signboard to
     # hang a storey up; both are painted tiles, so they cost the file nothing
     # but their names.
-    if storeys[0].shop_front and not erika_front:
+    if storeys[0].shop_front and not erika_front and not (style or {}).get("plain_front"):
         sign, awnings = shopfront_dressing(storeys[0],
                                            random.Random(f"{name}:shopfront"))
         # A signboard hangs one storey up, over the glass. A single-storey shop
@@ -642,8 +652,8 @@ def render_tbx(plan: Plan | Building, name: str,
     if style and style.get("entrance"):
         awnings, entrance_steps = entrance_dressing(
             storeys[0], random.Random(f"{name}:entrance"))
-        for pos, tile in awnings.items():
-            user_tiles.setdefault(0, {}).setdefault(pos, tile)
+        # no painted awning: a Soviet entrance has a flat concrete canopy, laid outside the
+        # building by ru_balconies.place_ru_balconies
     if style and style.get("mosaic"):
         for level, tiles in mosaic_dressing(storeys, random.Random(f"{name}:mosaic")).items():
             for pos, tile in tiles.items():
@@ -729,10 +739,27 @@ def render_tbx(plan: Plan | Building, name: str,
     trimmed = {k for k in sorted({r.kind for r in building.rooms})
                if trim_rng.random() < TRIM_SHARE}
     room_floor: dict[str, int] = {}
+    # A national interior profile (Russia) fixes the floor of its room kinds:
+    # a catalog.FLOOR_* constant is already a tile-table index, so no entry is
+    # added. 0 means the profile has no say and the draws below stay as before.
+    interior = getattr(building.profile, "interior", None)
+    # ...but only in homes and the kinds the profile has a table for: the hall of
+    # a castle or a barn and a station's bathroom keep their own floors.
+    from .layout.furnishing import HOME_KINDS
+
+    here = next((s.kind for s in storeys if s.kind), None)
+    ru_floors_here = interior is not None and (here in HOME_KINDS or here in interior.wishlists)
+
+    def ru_floor(kind: str) -> int:
+        return floor_for(interior, kind, 0) if ru_floors_here else 0
+
     pick_rng = random.Random(
         _stable_seed(name, len(building.rooms), building.width,
                      building.height))
     for kind in sorted({r.kind for r in building.rooms}):
+        if ru_floor(kind):
+            room_floor[kind] = ru_floor(kind)
+            continue
         options = floor_options(kind, of_kind, getattr(building, "grand", False))
         if not options:
             continue
@@ -781,6 +808,11 @@ def render_tbx(plan: Plan | Building, name: str,
         room_wall[kind] = (palette[i % len(palette)] if want >= len(kinds_here)
                            else pick_rng.choice(palette))
 
+    if ru_floors_here:
+        for kind in kinds_here:
+            room_wall[kind] = (_add(entries, wall_for(interior, kind, f"{name}"))
+                               or room_wall[kind])
+
     flat_floors, flat_walls = {}, {}
     apartment_floors = KIND_FLOOR_CHOICES.get("apartment", {})
     for storey in storeys:
@@ -792,8 +824,13 @@ def render_tbx(plan: Plan | Building, name: str,
             seed = f"{storey.flat_furnishing_seed}:{room.unit}"
             # Two rooms of the same kind share a finish within a flat.
             flat_walls[id(room)] = random.Random(f"{seed}:walls").choice(palette)
+            if ru_floors_here:
+                flat_walls[id(room)] = (_add(entries, wall_for(interior, room.kind, seed))
+                                        or flat_walls[id(room)])
             options = floor_options(room.kind, apartment_floors)
-            if options:
+            if ru_floor(room.kind):
+                flat_floors[id(room)] = ru_floor(room.kind)
+            elif options:
                 floor_rng = random.Random(f"{seed}:{room.kind}:floor")
                 if building.profile:
                     chosen = floor_rng.choices(options, weights=[
@@ -960,6 +997,7 @@ def render_tbx(plan: Plan | Building, name: str,
         garage_tiles = sorted(getattr(storey, "garage_door_tiles", ()),
                               key=lambda edge: edge[0] if edge[2] == "N" else -edge[1])
 
+        outside = set(_outside_faces(storey.grid)) if metal_door else ()
         for x, y, direction in storey.doors:
             # In the shop glass: a glass door, framed by the glass wall itself.
             shop_door = level == 0 and (x, y, direction) in glazed
@@ -979,7 +1017,9 @@ def render_tbx(plan: Plan | Building, name: str,
             else:
                 attrs = [("type", "door"), ("FrameTile", 0 if shop_door else C.DOOR_FRAME),
                          ("x", x), ("y", y), ("dir", direction),
-                         ("Tile", store_door if shop_door else C.DOOR)]
+                         ("Tile", store_door if shop_door else
+                          metal_door if metal_door and level == 0 and (x, y, direction) in outside
+                          else C.DOOR)]
             out.append(f"  <object{_attrs(attrs)}/>")
         # The railing round the hole in this floor, one run per edge. A wall
         # object overrides what the room adjacency would have drawn, which is
@@ -1025,6 +1065,10 @@ def render_tbx(plan: Plan | Building, name: str,
             out.append(f"  <object{_attrs(attrs)}/>")
 
         for role, x, y, orient in (storey.furniture + (entrance_steps if level == 0 else [])):
+            # Project Russia redefines the game's radio sheet; with the mod on, the game throws
+            # building a radio object and drops the whole 8x8 chunk ("Failed to load chunk").
+            if role == "radio" and _project_russia_ready():
+                continue
             attrs = [("type", "furniture"),
                      ("FurnitureTiles", role_idx[role]),
                      ("orient", orient), ("x", x), ("y", y)]

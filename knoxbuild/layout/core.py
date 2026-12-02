@@ -51,6 +51,8 @@ class Room:
     apartment_entry: bool = False
     surveyed: bool = False
     access_role: str | None = None
+    # A flat's WC: a bathroom-kind room that holds a toilet and a sink only.
+    wc: bool = False
 
     @property
     def is_balcony(self) -> bool:

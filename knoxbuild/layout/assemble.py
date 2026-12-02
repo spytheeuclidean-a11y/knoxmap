@@ -4,6 +4,8 @@ from __future__ import annotations
 from .. import catalog as C
 from ..entrances import closed_edges, closed_entrance, entrance_facade, ground_entrance
 from ..profile import apartment_access_rules
+from ..regional import ru_series
+from ..ru_interiors import plan_rules_for
 from ..settings import Settings
 from ..uses import FRONT_ROOMS
 import random
@@ -59,6 +61,9 @@ def build_building(width: int, height: int, levels: int = 1,
     staircase has to line up, and it does because the shaft is reserved first.
     """
     levels = max(1, levels)
+    if hotel and getattr(profile, "interior", None):
+        # A hotel is not a Russian flat: its rooms build as before.
+        profile = replace(profile, interior=None)
     if kind == "garage" and mask is None:
         # Ensure rectangular exterior garages are large enough inside for a car
         # (>= 5x5), and keep the shorter span odd for the 30-degree roof.
@@ -951,7 +956,8 @@ def _build_plan(width: int, height: int, commercial: bool = False,
         replan_flats(plan, merged_units, flat_variants, oriented.axis if oriented else None,
                      balcony_rng=random.Random(f"{seed}:balconies")
                      if not ground and flat_balconies else None,
-                     balcony_side=street if getattr(profile, "street_balconies", False) else None)
+                     balcony_side=street if getattr(profile, "street_balconies", False) else None,
+                     rules=plan_rules_for(getattr(profile, "interior", None), ru_series(levels)))
     if mix_kind == "mall":
         _mall_doors(plan, rng, ground)
     if ground and tower is not None:

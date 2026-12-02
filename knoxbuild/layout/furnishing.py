@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .. import catalog as C
 from .. import furnish_rules as FR
+from .. import ru_interiors
 from ..uses import FRONT_ROOMS
 from collections import defaultdict, deque
 from dataclasses import dataclass
@@ -1389,6 +1390,106 @@ def _kitchen_run(plan: Plan, idx: int, slots, occupied: set, no_go: set,
     return False
 
 
+CORNER_SPOTS = 14      # wall spots tried per appliance by _kitchen_corner
+
+
+def _kitchen_corner(plan: Plan, idx: int, slots, occupied: set, no_go: set,
+                    wishlist: list, side_rank: dict, keeps_open=None) -> bool:
+    """Sink, stove and fridge on any wall tiles, for a kitchen too small for
+    _kitchen_run's run of worktop (a Russian kitchen is about six square
+    metres, and the doorway takes a row of it). Fronts may be shared, so the
+    three can stand round one free tile; of the ways they fit, the one that
+    takes the least floor wins, so a table may still fit, then the stove
+    beside the sink. Leaves the room as it was when no three tiles will do."""
+    want = {"sink": next((w for w in wishlist if _is_sink(w)), None),
+            "stove": next((w for w in wishlist if w.startswith("stove")), None),
+            "fridge": next((w for w in wishlist if w.startswith("fridge")), None)}
+    if not all(want.values()) or any(role not in C.FURNITURE for role in want.values()):
+        return False
+    inward = {"N": (0, 1), "S": (0, -1), "W": (1, 0), "E": (-1, 0)}
+
+    def spots(key):
+        role = want[key]
+        for x, y, facing in sorted(slots, key=lambda s: (side_rank.get(s[2], 9), s[1], s[0])):
+            cells = _cells_for(role, x, y, _facing(role, facing))
+            front = {(cx + inward[facing][0], cy + inward[facing][1])
+                     for cx, cy in cells} - set(cells) if _needs_front(role) else set()
+            if (all(c not in occupied and c not in no_go and _room_at(plan, *c) == idx
+                    for c in cells)
+                    and all(c not in occupied and _room_at(plan, *c) == idx for c in front)):
+                yield x, y, facing, set(cells), front
+
+    def beside(p, q):
+        return min(abs(i - k) + abs(j - m) for i, j in p[3] for k, m in q[3]) == 1
+
+    sinks, stoves, fridges = (list(spots(k))[:CORNER_SPOTS] for k in ("sink", "stove", "fridge"))
+    best = None
+    for a in sinks:
+        for b in stoves:
+            if a[4] & b[3] or b[4] & a[3] or a[3] & b[3]:
+                continue
+            for c in fridges:
+                taken = a[3] | b[3] | c[3]
+                if len(taken) < len(a[3]) + len(b[3]) + len(c[3]) or (a[4] | b[4] | c[4]) & taken:
+                    continue
+                # The least floor taken, so a table may still fit; then the
+                # stove beside the sink rather than the fridge.
+                score = (len(taken | a[4] | b[4] | c[4]), beside(b, c), not beside(a, b))
+                if (best is None or score < best[0]) and not (
+                        keeps_open and not keeps_open(taken)):
+                    best = score, (a, b, c)
+    if best is None:
+        return False
+    for key, (x, y, facing, cells, front) in zip(("sink", "stove", "fridge"), best[1]):
+        role = want[key]
+        plan.furniture.append((role, x, y, _facing(role, facing)))
+        occupied.update(cells | front)
+        wishlist.remove(role)
+    return True
+
+
+def _kitchen_table(plan: Plan, idx: int, occupied: set, no_go: set, keeps_open=None) -> bool:
+    """A small table near the middle of the kitchen with a chair on each of two
+    opposite sides, both facing it; with room for one chair only, the table and
+    that. A Russian flat's kitchen is a few metres across, so the centre group's
+    aisle all round never fits and this takes only the three tiles in a line."""
+    if any(role not in C.FURNITURE for role in ("round_table", "chair")):
+        return False
+    room = plan.rooms[idx - 1]
+    near_door = _door_tiles(plan)
+    mid = ((room.x0 + room.x1) / 2, (room.y0 + room.y1) / 2)
+
+    def free(c) -> bool:
+        return (_room_at(plan, *c) == idx and c not in occupied and c not in no_go
+                and c not in near_door)
+
+    best = None
+    for y in range(room.y0, room.y1 + 1):
+        for x in range(room.x0, room.x1 + 1):
+            if not free((x, y)):
+                continue
+            for pair in ((((-1, 0), "W"), ((1, 0), "E")), (((0, -1), "N"), ((0, 1), "S"))):
+                chairs = [((x + dx, y + dy), side) for (dx, dy), side in pair
+                          if free((x + dx, y + dy))]
+                if not chairs:
+                    continue
+                cells = {(x, y)} | {c for c, _ in chairs}
+                if keeps_open and not keeps_open(cells):
+                    continue
+                score = (-len(chairs), abs(x - mid[0]) + abs(y - mid[1]))
+                if best is None or score < best[0]:
+                    best = score, (x, y), chairs
+    if best is None:
+        return False
+    _score, (x, y), chairs = best
+    plan.furniture.append(("round_table", x, y, _facing("round_table", "W")))
+    occupied.add((x, y))
+    for c, side in chairs:
+        plan.furniture.append(("chair", c[0], c[1], _facing("chair", side)))
+        occupied.add(c)
+    return True
+
+
 def _pair_up(plan: Plan, idx: int, occupied: set, no_go: set, keeps_open=None) -> None:
     """What goes with a piece, where the room laid the piece out on its own:
     a coffee table a step in front of a sofa, chairs round a dining table, a
@@ -1989,6 +2090,8 @@ def _furnish(plan: Plan, storey_rng: random.Random,
         trade = (TRADE_LAYOUTS.get(r.kind)
                  if (plan.kind not in HOME_KINDS or r.kind in HOME_TRADE_ROOMS)
                  and plan.kind != "apartment" else None)
+        if trade is None and r.kind in ("storage", "officestorage") and plan.kind == "industrial":
+            trade = "furnish_industrial_floor"      # shelving runs and crates, like a warehouse
         trade_fitted = False
         commercial_kitchen = r.kind in interiors.COMMERCIAL_KITCHENS
         if r.kind in ("garage", "mechanic", "firegarage") and interiors.furnish_service_bay(
@@ -2022,7 +2125,10 @@ def _furnish(plan: Plan, storey_rng: random.Random,
             base = interiors.KITCHEN_KIT.get(r.kind, interiors.DEFAULT_KITCHEN_KIT)
         elif r.kind == "bathroom":
             public = plan.kind not in HOUSE_LIKE_KINDS | {"apartment"}
-            base = _bathroom_wishlist(r.area, public)
+            base = ["toilet", "sink"] if r.wc else _bathroom_wishlist(r.area, public)
+            if r.unit and not r.wc and any(o.wc and o.unit == r.unit for o in plan.rooms):
+                # the flat's toilet is in its WC room (Room.wc is Russian plans only)
+                base = [role for role in base if role != "toilet"]
             if public and r.area >= 9:
                 # The toilet occupies the cubicle; its front stays clear for the door.
                 fitted = 0
@@ -2082,6 +2188,11 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                 for role in base]
         if household:
             base = [HOME_STORE.get(role, role) for role in base]
+        elif plan.kind not in HOME_KINDS:
+            # A Russian shop, school, clinic, office or garage (ru_interiors); a
+            # no-op with no profile, or no table for this building and room kind.
+            base = ru_interiors.apply_wishlist(
+                getattr(plan.profile, "interior", None), plan.kind, r.kind, base, rng)
         # A mansion dresses every room past its wishlist: the pictures, rugs and
         # bookcases a house with money has. Before the art is drawn from the
         # game's own tiles, so a mansion hangs a different print in each room.
@@ -2234,6 +2345,32 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                 if role in wishlist and consumed:
                     wishlist.remove(role)
 
+        interior = getattr(plan.profile, "interior", None)
+
+        def ruled_wall(role):
+            """The wall the profile wants this role on in this room, or None."""
+            rule = ru_interiors.placement_for(interior, role) if interior else None
+            wall = rule and rule.get("wall")
+            return wall if r.kind in ru_interiors.PLACEMENT_ROOMS.get(wall, ()) else None
+
+        def spot_rank(role):
+            """A sort key for the wall the profile wants this role on (a stable
+            sort, so the spots keep their order within a rank); None when it has
+            no rule for it in this room, which leaves the order alone."""
+            wall = ruled_wall(role)
+            if wall is None:
+                return None
+            if wall == "any":
+                return lambda s: 0
+            if wall == "long":
+                long_sides = ("N", "S") if r.w >= r.h else ("W", "E")
+                return lambda s: s[2] not in long_sides
+            if wall == "corner":
+                return lambda s: sum(_room_at(plan, s[0] + dx, s[1] + dy) != idx
+                                     for dx, dy in step.values()) < 2
+            return lambda s: min((abs(s[0] - dx) + abs(s[1] - dy) for dx, dy in door_frontier),
+                                 default=0)
+
         def place(role):
             if role == "bath_mat":
                 # A mat is walked over, so it may lie on the walkway.
@@ -2282,7 +2419,8 @@ def _furnish(plan: Plan, storey_rng: random.Random,
             toilet_fronts = set() if FR.priority(role, r.kind) == FR.ESSENTIAL else {
                 (tx - _STEP[o][0], ty - _STEP[o][1]) for t, tx, ty, o in plan.furniture
                 if t == "toilet" and o in _STEP and _room_at(plan, tx, ty) == idx}
-            for (x, y, wanted) in floor_slots:
+            rank = spot_rank(role)
+            for (x, y, wanted) in (floor_slots if rank is None else sorted(floor_slots, key=rank)):
                 if role in NORTH_WEST_ONLY and wanted in ("S", "E"):
                     continue
                 orient = _facing(role, wanted)
@@ -2293,7 +2431,9 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                 # A bed or a stove may stand in the sleeve round the way
                 # through; a dresser or a plant may not, or the way through
                 # is a needle's eye between two tall pieces.
-                if (sleeve and FR.priority(role, r.kind) != FR.ESSENTIAL
+                # A piece the profile places by rule may too: in a 12-tile
+                # flat room the sleeve is most of the floor.
+                if (sleeve and FR.priority(role, r.kind) != FR.ESSENTIAL and rank is None
                         and any(c in sleeve for c in cells)):
                     continue
                 if any(_room_at(plan, cx, cy) != idx for cx, cy in cells):
@@ -2337,6 +2477,13 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                 if hang("whiteboard", *slot):
                     wishlist.remove("whiteboard")
                     break
+        # What the profile places by rule goes in before the rest, or in a small
+        # room the late pieces lose out to the centre group (essentials already
+        # come first). A no-op without a profile table.
+        for role in [x for x in wishlist if spot_rank(x) and ruled_wall(x) != "any"
+                     and FR.priority(x, r.kind) != FR.ESSENTIAL]:
+            place(role)
+            wishlist.remove(role)
         centre_first = any(
             FR.priority(pal.get(role, role), r.kind) == FR.ESSENTIAL
             for role, *_ in CENTRE_GROUPS.get(r.kind, ((), 0))[0])
@@ -2371,8 +2518,15 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                              or plan.rooms[other - 1].apartment_entry)):
                         entry = inside
                         break
-            _kitchen_run(plan, idx, slots, occupied, no_go, wishlist,
-                         pal.get("counter", "counter"), side_rank, keeps_open, entry=entry)
+            # Kitchens the profile's plan rules make small (ru_interiors.RU_PLAN_RULES)
+            # get the corner fallback; any other profile, or none, does not.
+            if not _kitchen_run(plan, idx, slots, occupied, no_go, wishlist,
+                                pal.get("counter", "counter"), side_rank, keeps_open,
+                                entry=entry) and getattr(interior, "plan_rules", None)                     and r.kind == "kitchen":
+                _kitchen_corner(plan, idx, slots, occupied, no_go, wishlist, side_rank,
+                                keeps_open)
+            if getattr(interior, "plan_rules", None) and r.kind == "kitchen":
+                _kitchen_table(plan, idx, occupied, no_go, keeps_open)
         if studio:
             interiors.bed_against_wall(plan, idx, r, slots, occupied, no_go,
                                        pal.get("bed", "bed"), "nightstand", keeps_open, placement_rng)
@@ -3684,10 +3838,18 @@ CLUTTER_CAP = {"hall": 0.36, "bedroom": 0.5, "kidsbedroom": 0.5,
                "dining": 0.5}
 
 
+def _kept_by_profile(interior, role: str, room_kind: str) -> bool:
+    """Whether the profile keeps this piece wherever it stands (an "any" rule,
+    see ru_interiors.RU_PLACEMENT)."""
+    rule = ru_interiors.placement_for(interior, role)
+    return bool(rule) and rule.get("wall") == "any" and room_kind in ru_interiors.PLACEMENT_ROOMS["any"]
+
+
 def _thin_clutter(building: "Building") -> int:
     """Take the decoration, then the secondary pieces, out of a room that is
     more furniture than floor. Essentials stay whatever the room."""
     removed = 0
+    interior = getattr(building.profile, "interior", None)
     for storey in building.storeys:
         w, h, grid = storey.width, storey.height, storey.grid
         area: dict = {}
@@ -3708,8 +3870,14 @@ def _thin_clutter(building: "Building") -> int:
             if cap is None or room.is_core or area[idx] < MIN_ROOM * MIN_ROOM:
                 continue
             fill = sum(t for _i, _r, t in pieces)
-            order = sorted((p for p in pieces if FR.priority(p[1], room.kind) != FR.ESSENTIAL),
-                           key=lambda p: (-FR.priority(p[1], room.kind), p[2], p[0]))
+            # A piece the profile places by rule (the coat rack, the wall unit)
+            # goes last, or the 1-tile decoration among them is the first to go.
+            # The kitchen table and its stools are not cut at all: a Russian
+            # kitchen is mostly its worktop and still has them.
+            order = sorted((p for p in pieces if FR.priority(p[1], room.kind) != FR.ESSENTIAL
+                            and not _kept_by_profile(interior, p[1], room.kind)),
+                           key=lambda p: (ru_interiors.placement_for(interior, p[1]) is not None,
+                                          -FR.priority(p[1], room.kind), p[2], p[0]))
             for i, _role, tiles in order:
                 if fill <= cap * area[idx]:
                     break

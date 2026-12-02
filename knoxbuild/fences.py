@@ -506,14 +506,15 @@ def build_fences(out_dir: str, map_name: str, proj, occupied, areas,
     # the road raster to distinguish a road from a paved yard or car park.
     tarmac = _tarmac_mask(os.path.join(out_dir, f"{map_name}.bmp"), map_w, map_h)
 
-    def crossing(ax: int, ay: int, bx: int, by: int) -> bool:
+    def crossing(ax: int, ay: int, bx: int, by: int, any_tarmac: bool = False) -> bool:
         if tarmac is None:
             return False
         inside = (0 <= ax < map_w and 0 <= ay < map_h and
                   0 <= bx < map_w and 0 <= by < map_h)
         if not inside or not (tarmac[ay, ax] and tarmac[by, bx]):
             return False
-        return road_hierarchy is None or (road_hierarchy[ay, ax] >= 2 and road_hierarchy[by, bx] >= 2)
+        return (any_tarmac or road_hierarchy is None
+                or (road_hierarchy[ay, ax] >= 2 and road_hierarchy[by, bx] >= 2))
 
     # (x, y) -> {"W": (style, run), "N": (style, run)}
     edges: dict[tuple[int, int], dict[str, tuple[str, int]]] = {}
@@ -619,6 +620,10 @@ def build_fences(out_dir: str, map_name: str, proj, occupied, areas,
                     continue
                 if ((road_lines is None or at in road_gaps or in_carriageway(x1, y1, x2, y2))
                         and crossing(*at, *other)):
+                    continue
+                # Russian maps: no fence stands in the middle of paving - car parks and yard
+                # roads included, which the road rule above leaves alone.
+                if russia is not None and crossing(*at, *other, any_tarmac=True):
                     continue
             sides = edges.setdefault(at, {})
             if real or side not in sides:

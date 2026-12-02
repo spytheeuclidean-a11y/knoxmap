@@ -53,6 +53,16 @@ class Signs(unittest.TestCase):
         self.assertIn("D_signs_004", t)
         self.assertIn("WallFurniture", t)
 
+    def test_a_fascia_keeps_off_doors_and_windows(self):
+        d, occ = make_map()
+        south = {(x, 16) for x in range(10, 20)}
+        walls = {"S": south, "E": set(), "NO_N": {(x, 16) for x in range(10, 20) if x != 19},
+                 "NO_W": set()}
+        g = ru_signs._Grid(np.array(Image.open(os.path.join(d, "m.bmp"))), occ)
+        self.assertFalse(ru_signs._fascia(g, occ, "produkty", 14, 12, walls))
+        walls["NO_N"] = set()
+        self.assertTrue(ru_signs._fascia(g, occ, "produkty", 14, 12, walls))
+
     def test_the_word_with_one_face_still_gets_it(self):
         d, occ = make_map()
         _, n = ru_signs.place_ru_signs(d, "m", os.path.join(d, "buildings"), occ,

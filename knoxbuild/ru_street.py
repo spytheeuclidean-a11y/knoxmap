@@ -51,7 +51,6 @@ CHECK_GAP = 3                # the open lane, a boom across it
 RED_WHITE_BLOCKS = (48, 49, 50, 51)      # RUS_Street_01: striped concrete blocks
 TYRES = (28, 29, 30)
 RUBBLE = (72, 73, 76, 77)
-QUARANTINE = {"x": (64, 65), "y": (72, 73)}   # RUS_SignCity: КАРАНТИН ПРОЕЗД ЗАПРЕЩЕН, two tiles
 CHIMNEY_STOREYS = 4
 CHIMNEYS = (0, 1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25, 28, 29)   # RUS_Street_03
 
@@ -329,7 +328,7 @@ def _entrances(g: _Grid) -> list:
 def _checkpoint(g: _Grid, side: str, line: int, a: int, b: int, rng: random.Random) -> bool:
     """A quarantine checkpoint across one road: a line of striped concrete
     blocks the whole width but for a lane with a boom across it, tyres and
-    rubble in front of it, and a КАРАНТИН board on the verge."""
+    rubble in front of it."""
     horizontal = side in "WE"                 # the road runs along x, the line along y
     inward = 1 if side in "WN" else -1
 
@@ -361,17 +360,6 @@ def _checkpoint(g: _Grid, side: str, line: int, a: int, b: int, rng: random.Rand
             g.put_on_road(*at(t, -1), rng.choice(tyres))
     for t in rng.sample(range(a, b + 1), min(3, b - a + 1)):
         g.put_on_road(*at(t, -2), rng.choice(rubble))
-    # The board stands on the verge beside the road, a few tiles before the line.
-    first, second = (_sheet("rus_sign_direction", i) for i in QUARANTINE["x" if horizontal else "y"])
-    for t in (a - 1, b + 1):
-        x, y = at(t, -4)
-        spot = g.spot(x, y, 2)
-        if spot and first and second:
-            nx, ny = (spot[0], spot[1] + 1) if horizontal else (spot[0] + 1, spot[1])
-            if g.free(*spot) and g.free(nx, ny):
-                g.put(*spot, first)
-                g.put(nx, ny, second)
-                break
     return placed > 0
 
 

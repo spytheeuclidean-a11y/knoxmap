@@ -137,7 +137,7 @@ def _long_runs(mask, min_len: int, axis: int):
 def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
                             road_hierarchy: Image.Image | None = None,
                             buildings: Image.Image | None = None,
-                            airstrip=None) -> dict:
+                            airstrip=None, hydrants: bool = True) -> dict:
     """Lamps, hydrants and drains along the kerbs; grime, cracks and litter.
 
     A generated street was clean tarmac, kerb and pavement and nothing else;
@@ -150,6 +150,8 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
     to this pass, so it was given street lamps reaching out over it, a drain
     in its gutter and a bench beside it. It keeps its edge lines - a real
     runway has those - and nothing else.
+
+    `hydrants` False leaves them out: Russian streets have almost none.
     """
     import numpy as np
 
@@ -362,7 +364,7 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
                     # gaps between them, as they do along a real street.
                     ("pole", UTILITY_POLE_EVERY.get(hierarchy, 55), pole, (bx, by), None),
                     ("drain", spacing.get("drain", DRAIN_EVERY), C.STORM_DRAIN, (gx, gy), None)):
-                if colour is None or every >= (1 << 29):
+                if colour is None or every >= (1 << 29) or (what == "hydrant" and not hydrants):
                     continue
                 px, py = at
                 if what in ("hydrant", "bin", "mailbox", "kiosk", "postbox"):

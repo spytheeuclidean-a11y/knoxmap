@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import random
 
-from . import catalog as C, personas
+from . import catalog as C, personas, ru_interiors
 
 OPPOSITE = {"N": "S", "S": "N", "W": "E", "E": "W"}
 STEP = {"N": (0, -1), "S": (0, 1), "W": (-1, 0), "E": (1, 0)}
@@ -591,6 +591,10 @@ def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
     """Fit out a shop's sales floor. False if the room is too small to."""
     kind = room.kind
     spec = STORES[kind]
+    interior = getattr(plan.profile, "interior", None)
+    if interior:
+        spec = {k: ru_interiors.apply_wishlist(interior, plan.kind, kind, v, rng)
+                if isinstance(v, list) else v for k, v in spec.items()}
     cells = _cells(plan, idx, room)
     if len(cells) < (12 if kind == "gunstore" else MIN_SALES_FLOOR):
         return False
@@ -919,7 +923,8 @@ def furnish_office(plan, idx: int, room, rng: random.Random, occupied: set,
     was fitted out (a room too small for a desk in the open is not, and is
     furnished from its walls like any other)."""
     L = _layout()
-    desk = rng.choice(OFFICE_DESKS)
+    desk = rng.choice(ru_interiors.apply_wishlist(
+        getattr(plan.profile, "interior", None), plan.kind, "office_desks", OFFICE_DESKS, rng))
     long_desk = len(C.FURNITURE[desk]["N"]) == 3
     group = [(desk, 0, 1, "S"), ("office_chair", 1 if long_desk else 0, 0, "N")]
     cabinet = rng.choice(["filing_cabinet", "filing_cabinet_pale"])
@@ -2215,17 +2220,20 @@ def furnish_diningroom(plan, idx: int, room, rng: random.Random, occupied: set, 
     # 1. Serving / hot-food counter run along the back end.
     placed_serve = False
     if frame.depth >= 7:
-        serve_roles = ["hot_counter", "counter_2", "counter_2", "counter_2"]
+        # The hot counter is three tiles long, so the steel counters start after it.
+        serve = [("hot_counter", 0), ("counter_2", 3), ("counter_2", 4), ("counter_2", 5)]
+        span = 6
         for start in (max(1, frame.length // 2 - 2), 1):
-            if start + len(serve_roles) > frame.length - 1:
+            if start + span > frame.length - 1:
                 continue
-            tiles = [frame.xy(start + k, frame.depth - 1) for k in range(len(serve_roles))]
-            orient = L._facing("counter_2", back)
-            if all(_fits(plan, idx, r, x, y, orient, no_go | occupied)
-                   for r, (x, y) in zip(serve_roles, tiles)):
-                if not keeps_open or keeps_open(set(tiles)):
-                    for r, (x, y) in zip(serve_roles, tiles):
-                        plan.furniture.append((r, x, y, orient))
+            put = [(r, *frame.xy(start + k, frame.depth - 1), L._facing(r, back))
+                   for r, k in serve]
+            parts = [_fits(plan, idx, r, x, y, o, no_go | occupied) for r, x, y, o in put]
+            if all(parts):
+                tiles = {c for part in parts for c in part}
+                if not keeps_open or keeps_open(tiles):
+                    for r, x, y, o in put:
+                        plan.furniture.append((r, x, y, o))
                     occupied.update(tiles)
                     placed_serve = True
                     break
@@ -2255,7 +2263,8 @@ def furnish_industrial_floor(plan, idx: int, room, rng: random.Random, occupied:
 
     # 1. Foreman / shipping desk near an interior corner away from bay lane.
     desk_placed = False
-    for wall in ("N", "W", OPPOSITE[front]):
+    stock = room.kind in ("storage", "officestorage")       # shelving and crates only
+    for wall in () if stock else ("N", "W", OPPOSITE[front]):
         if desk_placed:
             break
         for wx, wy in _against(plan, idx, cells, wall)[1:-1]:
@@ -2267,24 +2276,82 @@ def furnish_industrial_floor(plan, idx: int, room, rng: random.Random, occupied:
                 desk_placed = True
                 break
 
-    # 2. Racking rows in the interior outside the drive-in / loading lane.
-    rack_orient = "W" if frame.along_x else "N"
+    # 2. Shelving the way the game's warehouses have it: unbroken runs against the
+    # back and end walls, then double rows back to back with a two-tile aisle
+    # between them. Each unit is two tiles; the bay lane stays bare.
+    along = "N" if frame.along_x else "W"          # the way a unit lies: +x, or +y
     racks = 0
-    for d in range(2, frame.depth - 2, 3):
-        for a in range(1, frame.length - 2, 3 if rack_orient == "W" else 2):
-            if a in range(frame.length // 2 - 1, frame.length // 2 + 1) and frame.length >= 10:
-                continue  # Central forklift cross-aisle.
-            x, y = frame.xy(a, d)
-            if _put(plan, idx, "metal_rack", x, y, rack_orient, occupied, blocked, keeps_open):
+    ends = ("W", "E") if frame.along_x else ("N", "S")
+    for wall in (OPPOSITE[front], *ends):
+        run = [t for t in _against(plan, idx, cells, wall) if t not in blocked]
+        tiles = set(run)
+        i = 0
+        placed_in_run = 0
+        while i < len(run):
+            x, y = run[i]
+            second = (x + 1, y) if wall in ("N", "S") else (x, y + 1)
+            if second in tiles and _put(plan, idx, "metal_rack", x, y,
+                                        "N" if wall in ("N", "S") else "W",
+                                        occupied, blocked, keeps_open):
                 racks += 1
-            elif _put(plan, idx, "crate", x, y, "N", occupied, blocked, keeps_open):
+                placed_in_run += 1
+                i += 2
+                if placed_in_run % 4 == 0:
+                    i += 1                      # a one-tile gap to cut through every fourth
+            else:
+                i += 1
+    cross = range(frame.length // 2 - 1, frame.length // 2 + 1) if frame.length >= 12 else ()
+    d = 3
+    while d + 1 <= frame.depth - 5:
+        for a in range(1, frame.length - 2, 2):
+            if a in cross or a + 1 in cross:
+                continue
+            placed_pair = 0
+            for row in (d, d + 1):
+                x, y = frame.xy(a, row)
+                placed_pair += _put(plan, idx, "metal_rack", x, y, along, occupied, blocked,
+                                    keeps_open)
+            racks += placed_pair
+        d += 4                                  # two rows and a two-tile aisle
+
+    # 3. Crates stacked in the corners and gaps, as the game leaves them.
+    free = [(a, dd) for dd in range(frame.depth) for a in range(frame.length)
+            if frame.xy(a, dd) in cells and frame.xy(a, dd) not in occupied
+            and frame.xy(a, dd) not in blocked]
+    rng.shuffle(free)
+    stacks = 0
+    for a, dd in free:
+        if stacks >= max(2, len(cells) // 40):
+            break
+        x, y = frame.xy(a, dd)
+        if _put(plan, idx, "crate", x, y, "N", occupied, blocked, keeps_open):
+            stacks += 1
+            racks += 1
+            if "crate_top" in C.FURNITURE and rng.random() < 0.6:
+                plan.furniture.append(("crate_top", x, y, "N"))
+            # a second beside it: crates come in groups
+            nx, ny = frame.xy(a + 1, dd)
+            if rng.random() < 0.5 and _put(plan, idx, "crate", nx, ny, "N", occupied, blocked,
+                                           keeps_open):
                 racks += 1
-                if rng.random() < 0.6 and "crate_top" in C.FURNITURE:
-                    plan.furniture.append(("crate_top", x, y, "N"))
+
+    # 4. Somewhere to sit: a folding table with a chair, and a filing cabinet by the desk.
+    for a, dd in () if stock else free:
+        x, y = frame.xy(a, dd)
+        if (x, y) in occupied or (x, y) in blocked:
+            continue
+        if _put_group(plan, idx, [("table", 0, 0, "N"), ("chair", 0, 1, "S")], x, y,
+                      occupied, blocked, keeps_open):
+            break
 
     if racks + int(desk_placed) < 2:
         return None
-    return ["metal_rack", "crate", "filing_cabinet", "corkboard", "water_cooler"]
+    # The cooler stands where a person could reach it, off the bay lane.
+    for a, dd in () if stock else free:
+        x, y = frame.xy(a, dd)
+        if _put(plan, idx, "water_cooler", x, y, "N", occupied, blocked, keeps_open):
+            break
+    return ["corkboard"]
 
 
 def furnish_terminal(plan, idx: int, room, rng: random.Random, occupied: set, no_go: set,
@@ -2483,18 +2550,28 @@ def household(rng: random.Random, plan) -> dict:
            "setting": getattr(profile, "setting", "suburban"), "age": age}
     home["persona"] = personas.pick(rng, who)
     home["persona2"] = personas.second(rng, who, home["persona"])
+    # The Russian wishlists (ru_interiors) are keyed by building kind; no draw.
+    home["building"] = plan.kind or "house"
+    home["interior"] = getattr(profile, "interior", None)
     return home
+
+
+def _russian(out: list[str], room_kind: str, home: dict, rng: random.Random) -> list[str]:
+    return ru_interiors.apply_wishlist(home.get("interior"), home.get("building", "house"),
+                                       room_kind, out, rng)
 
 
 def for_household(base: list[str], room, home: dict, kid_rooms: dict,
                   rng: random.Random) -> list[str]:
     """The room's wishlist for who lives there, and how they live."""
+    if room.wc:
+        return base      # a flat's WC holds a toilet and a basin, whoever lives there
     out = _for_family(base, room, home, kid_rooms, rng)
     if room.kind == "hall":
-        return out           # a hall's pieces are chosen by hall_pieces
+        return _russian(out, "hall", home, rng)   # a hall's pieces are chosen by hall_pieces
     for name in (home.get("persona"), home.get("persona2")):
         out = personas.apply(out, room.kind, name, rng)
-    return out
+    return _russian(out, room.kind, home, rng)
 
 
 def hall_pieces(pieces: tuple, home: dict, rng: random.Random) -> tuple:
@@ -2502,6 +2579,7 @@ def hall_pieces(pieces: tuple, home: dict, rng: random.Random) -> tuple:
     out = list(pieces)
     for name in (home.get("persona"), home.get("persona2")):
         out = personas.apply(out, "hall", name, rng)
+    out = _russian(out, "hall", home, rng)
     # A piece the hall already tries is not tried twice: more pieces than the
     # hall was sized for leave a pocket of floor no one can reach.
     return tuple(dict.fromkeys(out))
