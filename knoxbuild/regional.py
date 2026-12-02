@@ -25,7 +25,10 @@ either way.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
+from dataclasses import dataclass
 
 # ---------------------------------------------------------------------------
 # Where in the world this map is
@@ -58,9 +61,74 @@ _BOXES = (
     ("cn", (73.5, 17.5, 135.5, 53.8)),
 )
 
+# Countries built their own way that the names cannot tell apart from the
+# default (Latin script), by the ISO code Natural Earth gives the map's centre
+# (`region` in <map>_knoxdata.json, written when the map is generated).
+COUNTRY_REGIONS = {"GB": "gb", "RU": "ru", "BY": "ru", "KZ": "ru"}
+# The same, for a map with no country on record (made before it was recorded,
+# or with Natural Earth unreachable). Great Britain east of Dublin: Northern
+# Ireland and the Outer Hebrides fall outside and build the default way.
+_COUNTRY_BOXES = (
+    ("gb", (-6.0, 49.8, 1.8, 60.9)),
+)
 
-def detect_region(geo: dict, bbox: dict | None = None) -> str | None:
-    """"cn", "jp" or "kr" when the map's own names say so, else None.
+
+@dataclass(frozen=True)
+class Profile:
+    """How a region builds. Today's values are the "us" defaults; a field is
+    added only when a region's step needs it (docs/REGIONAL_PROFILES.md)."""
+    code: str = "us"
+
+
+PROFILES = {"us": Profile(), "cn": Profile(code="cn"), "gb": Profile(code="gb"),
+            "ru": Profile(code="ru")}
+
+
+def profile(region: str | None) -> Profile:
+    """The profile for detect_region's answer; anything without one is "us"."""
+    return PROFILES.get(region or "us", PROFILES["us"])
+
+
+def map_country(out_dir: str, map_name: str) -> str | None:
+    """The ISO country recorded for the map when it was generated, or None."""
+    try:
+        with open(os.path.join(out_dir, f"{map_name}_knoxdata.json"),
+                  encoding="utf-8") as f:
+            iso = json.load(f).get("region")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return str(iso).upper() if iso else None
+
+
+def _centre(bbox: dict | None) -> tuple[float, float] | None:
+    try:
+        return ((float(bbox["west"]) + float(bbox["east"])) / 2,
+                (float(bbox["south"]) + float(bbox["north"])) / 2)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _in_box(boxes, bbox: dict | None) -> str | None:
+    centre = _centre(bbox)
+    if centre is None:
+        return None
+    lon, lat = centre
+    for name, (w, s, e, n) in boxes:
+        if w <= lon <= e and s <= lat <= n:
+            return name
+    return None
+
+
+def _by_country(country: str | None, bbox: dict | None) -> str | None:
+    if country:
+        return COUNTRY_REGIONS.get(country.upper())
+    return _in_box(_COUNTRY_BOXES, bbox)
+
+
+def detect_region(geo: dict, bbox: dict | None = None,
+                  country: str | None = None) -> str | None:
+    """"cn", "jp" or "kr" when the map's own names say so, "gb" when its
+    `country` (ISO, see map_country) or else its box is Great Britain, else None.
 
     The names come first because they are the place speaking for itself: a
     Chinatown inside an English city stays English-built at SHARE, and a
@@ -92,17 +160,11 @@ def detect_region(geo: dict, bbox: dict | None = None) -> str | None:
             return "kr"
         if scripts["han"] / sampled > SHARE:
             return "cn"
-        return None
+        return _by_country(country, bbox)
     # Nothing named: fall back to where the rectangle sits.
-    try:
-        lon = (float(bbox["west"]) + float(bbox["east"])) / 2
-        lat = (float(bbox["south"]) + float(bbox["north"])) / 2
-    except (KeyError, TypeError, ValueError):
-        return None
-    for name, (w, s, e, n) in _BOXES:
-        if w <= lon <= e and s <= lat <= n:
-            return name
-    return None
+    # A named country first: Russia's Altai sits inside the Chinese box.
+    return ((COUNTRY_REGIONS.get(country.upper()) if country else None)
+            or _in_box(_BOXES, bbox) or _by_country(country, bbox))
 
 
 # ---------------------------------------------------------------------------
@@ -144,6 +206,237 @@ def cn_house_styles() -> list[dict]:
         _CN_STYLES = [_flat_roofed(by_name[name]) for name in CN_BASES
                       if name in by_name]
     return _CN_STYLES
+
+
+# A British street: brick most of all, then render, pebble-dash-like stucco and
+# painted brick, under the catalog's own pitched roofs. No clapboard, sidings,
+# timber or logs (American wood), no panel, and no shutters, which British
+# houses don't have. Brick is listed three times so it is half the pool.
+GB_BASES = ("brick", "brick", "brick", "render", "stucco", "painted")
+
+_GB_STYLES: list | None = None
+
+
+# White curtains drawn across, as British net curtains are. The catalog's
+# brick houses hang brown ones, drawn shut, which from the street read as
+# wooden shutters (Anfield: 12,930 windows); its stucco ones pull blinds down.
+GB_CURTAINS = {"category": "curtains",
+               "tiles": {"West": "fixtures_windows_curtains_01_008",
+                         "East": "fixtures_windows_curtains_01_009",
+                         "North": "fixtures_windows_curtains_01_010",
+                         "South": "fixtures_windows_curtains_01_011"}}
+
+
+def _british(base: dict) -> dict:
+    """One catalog house style without its shutters and with white curtains;
+    every other tile untouched."""
+    style = dict(base)
+    style["name"] = f"gb_{base['name']}"
+    style.pop("shutters", None)
+    style["curtains"] = GB_CURTAINS
+    if style.get("windows_by_levels"):
+        style["windows_by_levels"] = [(levels, entry, GB_CURTAINS if curtains else curtains)
+                                      for levels, entry, curtains in style["windows_by_levels"]]
+    return style
+
+
+def gb_house_styles() -> list[dict]:
+    """The house styles a British town is built from, composed once."""
+    global _GB_STYLES
+    if _GB_STYLES is None:
+        from . import catalog as C
+        by_name = {s["name"]: s for s in C.HOUSE_STYLES}
+        _GB_STYLES = [_british(by_name[name]) for name in GB_BASES
+                      if name in by_name]
+    return _GB_STYLES
+
+
+# A Russian town: precast panel and brick blocks under flat bitumen, and in the
+# private sector timber, brick, render and painted walls under the catalog's own
+# pitched roofs. Never clapboard, sidings, logs or trailers (American wood).
+# Repeats are weights.
+RU_BASES = {"apartment": ("panel", "panel", "brick", "brick", "painted"),
+            "house": ("timber", "timber", "brick", "render", "painted")}
+# Which of Project Russia's wall groups (catalog RUS_EXTERIOR_WALLS) suit which.
+RU_MOD_WALLS = {"apartment": ("panel", "brick"),
+                "house": ("timber", "brick", "plaster")}
+
+# Project Russia's walls in the pool, by what is being built and how often (repeats
+# in the pool are weights). Read off the sprites, not the groups' names: every
+# entry is a wall, but the panel group's dark charcoal and dark green sets and its
+# half-open "020" window pieces read wrong on a block, so they are left out. The
+# panels are the pastel `RUS_Walls_house_08` sets (cream 000, mint 032, blue 048,
+# beige 064, peach 080), the grey concrete `podjezd` 004 pieces and the two-tone
+# `house_09` ones; silicate (white) brick is `house_04_000` and `podjezd_2_000`.
+# By decade: the 1950s-60s five-storey series in pale panel and silicate brick, the
+# 1970s-80s nine-storey in pastel and grey panel, the later towers in two-tone
+# panel and red brick. About 60-65% of the pool is the mod's when it is on, the
+# rest the game's own styles, where it was 86-89% with every wall in once.
+_P8, _P9, _PJ = "RUS_Walls_house_08_", "RUS_Walls_house_09_", "podjezd_walls_outside_"
+RU_MOD_WEIGHTS = {
+    "khrushchyovka": (_P8 + "000", _P8 + "032", _P8 + "064", "RUS_Walls_house_04_000",
+                      _PJ + "2_000", "walls_extr_loz_016"),
+    "brezhnevka": (_P8 + "000", _P8 + "048", _P8 + "080", _PJ + "1_004", _PJ + "2_004",
+                   _P9 + "016", _P8 + "032"),
+    "tower": (_P9 + "016", _P9 + "056", _PJ + "1_004", _PJ + "2_004", _PJ + "1_064",
+              "more_walls_ddd_01_024"),
+    "apartment": (_P8 + "000", _P8 + "048", _P8 + "064", _PJ + "1_004", "RUS_Walls_house_04_000",
+                  _PJ + "1_064", "walls_extr_loz_016", _PJ + "2_000"),
+    "house": ("RUS_Exterior_Walls_22_000", "RUS_Exterior_Walls_22_064",
+              "RUS_Exterior_Walls_22_112", "walls_ext6r_loz_000", "more_walls_ddd_01_072",
+              "walls_wood_extr_loz_016", "walls_extr_loz_016", "more_walls_ddd_01_024",
+              "RUS_Rybinsk01_024", "RUS_Rybinsk02_090"),
+}
+
+_RU_STYLES: dict = {}
+
+
+def _russian(base: dict, block: bool) -> dict:
+    """One catalog house style as a Russian one: flat roof on a block, shutters
+    only on timber (the carved platbands of the private sector)."""
+    style = _flat_roofed(base) if block else dict(base)
+    style["name"] = f"ru_{base['name']}"
+    if block:
+        style["entrance"] = True       # a canopy and a step at each street door
+    if base["name"] != "timber":
+        style.pop("shutters", None)
+    return style
+
+
+# The Soviet series, by storeys, so a street of blocks is not one slab repeated.
+# Each has its own walls (repeats are weights) and a band of a second wall laid
+# over some storeys: the khrushchyovka's plinth, the brezhnevka's belts, the
+# tower's plinth and crown. The catalog's wall colours: stucco is pale sand,
+# brick orange-brown, panel grey, render dark red, painted dark brown.
+RU_SERIES = {
+    "khrushchyovka": {"bases": ("stucco", "stucco", "brick", "panel"),
+                      "band": ("painted", "plinth")},
+    "brezhnevka": {"bases": ("panel", "panel", "panel", "stucco"),
+                   "band": ("painted", "belt")},
+    "tower": {"bases": ("render", "render", "brick", "painted"),
+              "band": ("panel", "crown")},
+}
+
+
+# Nine storeys and up carry loggias on the street side.
+RU_LOGGIA_FROM_LEVELS = 9
+
+
+def ru_series(levels: int | None) -> str | None:
+    """Which series a block of this many storeys is: five or fewer a
+    khrushchyovka, up to ten a brezhnevka, taller a tower. None for no count."""
+    if not levels:
+        return None
+    return "khrushchyovka" if levels <= 5 else "brezhnevka" if levels <= 10 else "tower"
+
+
+def ru_band_levels(rule: str, storeys: int) -> frozenset:
+    """The storeys (0 is the ground) a series' band covers."""
+    if rule == "plinth":
+        return frozenset({0})
+    if rule == "belt":
+        return frozenset(range(2, storeys, 3))
+    return frozenset({0, storeys - 1, storeys - 2} if storeys > 3 else {0})   # crown
+
+
+def _banded(style: dict, series: str, by_name: dict) -> dict:
+    """A block style with its series' band, when the band's wall is not its own."""
+    band_base, rule = RU_SERIES[series]["band"]
+    entry = by_name[band_base]["exterior"] if band_base in by_name else None
+    if entry is None or entry == style["exterior"]:
+        return style
+    return {**style, "band": {"exterior": entry, "rule": rule}}
+
+
+def _roof_kits(by_name: dict, mods: bool) -> list[dict]:
+    """The pitched roofs a private house may wear: the catalog's own kits, and with
+    Project Russia Tiles its slate and sheet slopes on the same caps."""
+    from . import catalog as C
+
+    kits, seen = [], set()
+    for style in C.HOUSE_STYLES:
+        roof = style.get("roof") or {}
+        key = ((roof.get("slopes") or {}).get("tiles") or {}).get("SlopeS1")
+        if key and key not in seen and roof.get("peaked", True):
+            seen.add(key)
+            kits.append(roof)
+    caps = (by_name.get("timber") or C.HOUSE_STYLES[0])["roof"].get("caps")
+    for item in (getattr(C, "RUS_ROOFS", []) or []) if mods else ():
+        kits.append({"slopes": item["entry"]["slopes"], "tops": item["entry"]["tops"],
+                     "peaked": True, "caps": caps})
+    return kits
+
+
+def _roofed(pool: list[dict], kits: list[dict]) -> list[dict]:
+    """Each private-house style under three roofs, so a street is not one roof."""
+    out = []
+    for i, style in enumerate(pool):
+        for j in range(3):
+            kit = kits[(i + j * 5) % len(kits)]
+            out.append({**style, "name": f"{style['name']}_r{i}{j}", "roof": kit})
+    return out
+
+
+def ru_house_styles(kind: str | None, levels: int | None = None) -> list[dict]:
+    """The styles a Russian building of this kind is built from: "apartment" for
+    a block, anything else a house. With Project Russia Tiles in use its walls
+    join the pool as well. Composed once per kind and mod state. A block's
+    `levels` pick its Soviet series and so its walls and band."""
+    from . import catalog as C
+    from .layout import _project_russia_ready
+
+    kind = "apartment" if kind == "apartment" else "house"
+    mods = bool(_project_russia_ready())
+    series = ru_series(levels) if kind == "apartment" else None
+    if (kind, mods, series) not in _RU_STYLES:
+        by_name = {s["name"]: s for s in C.HOUSE_STYLES}
+        block = kind == "apartment"
+        bases = RU_SERIES[series]["bases"] if series else RU_BASES[kind]
+        pool = [_russian(by_name[n], block) for n in bases if n in by_name]
+        if series:
+            pool = [_banded(s, series, by_name) for s in pool]
+        if mods and pool:
+            donor = by_name.get("panel" if block else "timber") or by_name[RU_BASES[kind][0]]
+            inside = getattr(C, "RUS_INTERIOR_WALLS", []) or []
+            groups = getattr(C, "RUS_EXTERIOR_WALLS", {}) or {}
+            wanted = RU_MOD_WEIGHTS[series or kind]
+            by_wall = {w["name"]: (g, w) for g in RU_MOD_WALLS[kind] for w in groups.get(g, ())}
+            walls = [by_wall[n] for n in wanted if n in by_wall]
+            for i, (group, wall) in enumerate(walls):
+                style = _russian(donor, block)
+                if group != "timber":
+                    style.pop("shutters", None)
+                style["name"] = f"ru_{wall['name']}"
+                style["exterior"] = wall["entry"]
+                if inside:
+                    style["interior"] = inside[i % len(inside)]["entry"]
+                pool.append(_banded(style, series, by_name) if series else style)
+        if mods and block:      # a share of these get a Soviet mosaic (tbx.mosaic_dressing)
+            pool = [{**s, "mosaic": True} for s in pool]
+        if not block and pool:
+            pool = _roofed(pool, _roof_kits(by_name, mods))
+        _RU_STYLES[(kind, mods, series)] = pool
+    return _RU_STYLES[(kind, mods, series)]
+
+
+# Project Russia's church: cream walls, arched windows (RUS_Church_01, 0-3 walls,
+# 16/19 windows, 10/11 door walls). The pieces are checked against the catalog's
+# present sprites, so a catalog without them leaves the church as the game draws it.
+_RU_CHURCH = {"West": 0, "North": 1, "NorthWest": 2, "SouthEast": 3, "WestWindow": 16,
+              "NorthWindow": 19, "WestDoor": 10, "NorthDoor": 11}
+
+
+def ru_church_style(base: dict) -> dict | None:
+    """The game's church style with Project Russia's cream arched walls, or None."""
+    from . import catalog as C
+    have = set((getattr(C, "RUS_OBJECTS", {}) or {}).get("rus_church", ()))
+    tiles = {k: f"RUS_Church_01_{n:03d}" for k, n in _RU_CHURCH.items()}
+    if not set(tiles.values()) <= have:
+        return None
+    for k in range(1, 20):
+        tiles[f"WestWindow{k}"] = tiles["WestWindow"]
+        tiles[f"NorthWindow{k}"] = tiles["NorthWindow"]
+    return {**base, "name": "ru_church", "exterior": {"category": "exterior_walls", "tiles": tiles}}
 
 
 # ---------------------------------------------------------------------------
@@ -211,6 +504,111 @@ CN_AREA_OVERRIDES = {
     "apartment": ((600, (4, 5, 6, 6)), (2000, (5, 6, 7, 8)), (None, (6, 8, 10, 12))),
     "church": ((None, (1, 2)),),
 }
+# British housing: a terrace or semi stands on 40-60 m2 and is two storeys,
+# where the default reads a footprint that small as a bungalow. Up to 60 m2
+# it is a terraced or semi-detached house (the odd three-storey town house);
+# bungalows stand on the larger footprints, about one house in six there.
+GB_AREA_OVERRIDES = {
+    None: ((60, (2, 2, 2, 2, 2, 2, 2, 3)), (120, (1, 2, 2, 2, 2, 2)),
+           (300, (2, 2, 2, 3)), (None, (2, 2, 3))),
+}
+# Russian housing, read off OSM `building:levels` on apartments in Magnitogorsk
+# (n=443), Dolgoprudny (173) and Tomsk's centre (262), by footprint in m2:
+#   about 210-290 m2: two storeys (Tomsk 71%, Dolgoprudny 2 at 290);
+#   about 430-520: three;
+#   about 700-930: four or five (Magnitogorsk 71% five, 17% four: the long
+#     khrushchevka slab; Dolgoprudny 4 at 909, 5 at 917);
+#   about 1250: nine (Dolgoprudny), with the odd twelve;
+#   over 1500: the later towers, 9 to 25 (Dolgoprudny 17 at 1271, 19 at 2663).
+# Tagged buildings lean tall, since towers are mapped more carefully, so the
+# tall end is thinned. A house is one or two storeys (a dacha, an izba).
+RU_AREA_OVERRIDES = {
+    "apartment": ((450, (2, 2, 2, 3, 3, 5)),
+                  (1000, (4, 5, 5, 5, 5, 5, 5, 9)),
+                  (1600, (5, 5, 9, 9, 9, 12)),
+                  (None, (9, 9, 12, 16, 17))),
+    None: ((120, (1, 1, 2)), (None, (2, 2, 3))),
+}
+_AREA_OVERRIDES = {"cn": CN_AREA_OVERRIDES, "gb": GB_AREA_OVERRIDES,
+                   "ru": RU_AREA_OVERRIDES}
+
+
+# ---------------------------------------------------------------------------
+# Terraces and semis
+# ---------------------------------------------------------------------------
+
+# A British terraced house is 5-6 m wide; the default cuts rows at 9 m.
+GB_TERRACE_FRONTAGE_M = 5.5
+# British mappers tag houses building=residential or =terrace, which the kind
+# table reads as flats: in Cambourne the 1,246 residential outlines had a
+# median of 57 m2 (houses: 54 m2) and only 7 were over 250 m2. Up to this, and
+# with no tagged third storey, they are houses.
+GB_HOUSE_TAGS = {"residential", "terrace", "terraced"}
+GB_HOUSE_MAX_M2 = 250.0
+
+
+def british_house(special: str | None, btag: str, real_m2: float,
+                  levels: int | None) -> bool:
+    """Whether a building the kind table made flats is a British house."""
+    return (special == "apartment" and btag in GB_HOUSE_TAGS
+            and real_m2 <= GB_HOUSE_MAX_M2 and (levels is None or levels < 3))
+
+
+def row_storeys(pairs, storeys: list[int], measured: list[bool]) -> dict[int, int]:
+    """{house: storeys} for houses whose row says otherwise.
+
+    `pairs` are the (a, b) houses that share a wall. A British terrace is
+    mapped house by house, and each house drew its storeys on its own: one
+    house in eight of a two-storey Anfield row stood a storey taller. A row
+    is built to one height, so every house the mapper did not count takes
+    the row's commonest height - the counted houses' where any were counted,
+    the lower on a tie.
+    """
+    parent: dict[int, int] = {}
+
+    def root(a: int) -> int:
+        parent.setdefault(a, a)
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    for a, b in pairs:
+        parent[root(a)] = root(b)
+    rows: dict[int, list[int]] = {}
+    for house in parent:
+        rows.setdefault(root(house), []).append(house)
+    out: dict[int, int] = {}
+    for houses in rows.values():
+        voters = [h for h in houses if measured[h]] or houses
+        counts: dict[int, int] = {}
+        for h in voters:
+            counts[storeys[h]] = counts.get(storeys[h], 0) + 1
+        height = min(counts, key=lambda s: (-counts[s], s))
+        out.update({h: height for h in houses
+                    if not measured[h] and storeys[h] != height})
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Garages and parking
+# ---------------------------------------------------------------------------
+
+# A block of lock-up garages (building=garages) is cut into one garage per
+# car. A real lock-up is about 3 m wide, but a footprint is never cut narrower
+# than footprint.MIN_ROOM_SIDE (5) and the layout needs as much.
+GB_LOCKUP_FRONTAGE_M = 5.0
+# A Russian garage cooperative's boxes are about 3.5 m across; the cut is held
+# to a room's width all the same (see row_units).
+RU_GARAGE_FRONTAGE_M = 3.5
+# Terraced streets have no drives, so their cars stand at the kerb, along
+# both sides of nearly every residential street. By road_hierarchy code
+# (3 residential, 4 tertiary); the rest keep the default rates.
+GB_KERBSIDE_RATES = {3: 0.85, 4: 0.5}
+# An integral garage on a British house is a newer estate's detached house,
+# not the street: the default puts one on 40% of houses that have room. A
+# terraced or semi-detached house - any house with a party wall - has none.
+GB_GARAGE_SHARE = 0.15
 
 
 def area_level_pool(kind: str | None, area_m2: float,
@@ -221,11 +619,19 @@ def area_level_pool(kind: str | None, area_m2: float,
     `area_m2` the real footprint - the mapper's metres, not tiles, so the
     answer holds at whatever scale the map was drawn.
     """
-    if region == "cn":
-        for limit, pool in CN_AREA_OVERRIDES.get(kind, ()):
-            if limit is None or area_m2 <= limit:
-                return pool
+    for limit, pool in _AREA_OVERRIDES.get(region, {}).get(kind, ()):
+        if limit is None or area_m2 <= limit:
+            return pool
     for limit, pool in AREA_LEVEL_TABLE.get(kind, ()):
         if limit is None or area_m2 <= limit:
             return pool
     return None
+
+
+def ru_church_dome() -> str | None:
+    """The gilt onion dome with a cross (RUS_Church_01_040) when the mod is in use."""
+    from . import catalog as C
+    from .layout import _project_russia_ready
+    name = "RUS_Church_01_040"
+    have = (getattr(C, "RUS_OBJECTS", {}) or {}).get("rus_church", ())
+    return name if _project_russia_ready() and name in have else None

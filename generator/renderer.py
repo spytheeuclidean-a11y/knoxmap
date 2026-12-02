@@ -12,6 +12,7 @@ meters-per-tile scale stays consistent.
 """
 from __future__ import annotations
 
+from collections import Counter
 import logging
 import os
 import shutil
@@ -31,7 +32,7 @@ from . import pz_colors as C
 from . import structures
 from .osm import (FENCE_BARRIERS, GATE_BARRIERS, OSMFeature,  # noqa: F401
                   ROAD_HIERARCHY_BY_CODE, ROAD_HIERARCHY_CODES, classify,
-                  road_hierarchy)
+                  rail_is_disused, road_hierarchy)
 
 # Everything that moved out is still importable from here: the tests, the
 # tools and knoxbuild reach into this module by name.
@@ -41,7 +42,7 @@ from .rendering.buildings import (ADDRESS_APART_M, ADDRESS_AVOIDS_ROADS,
                                   BUILDING_TAGS, MAX_ADDRESS_HOUSES,
                                   _buildings_geojson, _houses_from_addresses,
                                   _off_the_road)  # noqa: F401
-from .rendering.infill import _back_sheds, _infill_frontage
+from .rendering.infill import _back_sheds, _drop_on_roads, _infill_frontage, _report_lines
 from .rendering.furniture import (CRACK_SHARE, DRAIN_EVERY,
                                   EDGE_LINE_MIN_WIDTH, GRIME_SHARE,
                                   HYDRANT_EVERY, LAMP_EVERY, LITTER_SHARE,
@@ -55,9 +56,10 @@ from .rendering.gridangle import (ALIGN_MIN_STRENGTH, DISTRICT_CELL_M,
                                   DISTRICT_CLUSTER_DEG, DISTRICT_MIN_ROAD_M,
                                   GRID_ROADS, _grid_delta, dominant_road_angle)  # noqa: F401
 from .rendering.landcover import (AREA_CATEGORIES, DENSE_COVERAGE,
-                                  GREEN_CATEGORIES, LANDSCAPE_FILL,
-                                  LANDSCAPE_ORDER, VEG_CATEGORIES,
-                                  WATERWAY_WIDTH_M, paint_markers,
+                                  DISUSED_RAIL_FILL, GREEN_CATEGORIES,
+                                  LANDSCAPE_FILL, LANDSCAPE_ORDER,
+                                  VEG_CATEGORIES, WATERWAY_WIDTH_M, built_sites,
+                                  paint_markers,
                                   grid_for_map, refine_owned, resized_grid,
                                   settle_markers)  # noqa: F401
 from .rendering.fields import paint_fields, paint_pools, paint_rocks
@@ -90,8 +92,10 @@ from .rendering.vegetation import (BOX_STRIP_ROWS, GARDEN_CLEAR_OF_HOUSE,
                                    _paint_woodland, _plant_big_trees,
                                    tree_rules_ready)  # noqa: F401
 from .rendering.widths import (ROAD_WIDTHS_BY_HIERARCHY_M, ROAD_WIDTHS_M,
+                               RUNWAY_SHOULDER_M,
                                SIDEWALK_BY_HIERARCHY_M, SIDEWALK_M,
                                VERGE_BY_HIERARCHY_M, VERGE_M, _road_markings,
+                               road_width_tiles,
                                _sidewalk_width_m, _verge_width_m, _way_width_m)  # noqa: F401
 
 
@@ -128,14 +132,6 @@ CLIMATE_TINT = {
     "temperate": (1.0, 1.0, 1.0),
 }
 _WINTER_GROUND = (210, 214, 218)
-
-
-def _colour_mask(ground, colours) -> "np.ndarray":
-    """Which pixels of `ground` are one of `colours`."""
-    mask = np.zeros(ground.shape[:2], dtype=bool)
-    for colour in colours:
-        mask |= np.all(ground == np.array(colour, dtype=ground.dtype), axis=2)
-    return mask
 
 
 def _paint_climate(landscape: Image.Image, climate: dict,
@@ -233,28 +229,45 @@ def _paint_climate_ground(landscape: Image.Image, climate: dict,
 
 
 def _paint_relief_ground(landscape: Image.Image, metres, span=None) -> None:
-    """Map relief bands to valid Rules.txt ground colours under OSM."""
+    """Map relief bands to valid Rules.txt ground colours under OSM.
+
+    `metres` covers the whole map, and `landscape` may be only a chunk of it
+    (noise.global_tile_offset says which): the part of the grid under the
+    chunk is the part read, and the band cuts are percentiles of the whole
+    grid, so every chunk bands the ground as the whole map would.
+    """
     import numpy as np
 
-    m = np.asarray(metres, dtype="float32")
-    if m.ndim != 2 or m.size == 0:
+    from .rendering.noise import global_origin, map_extent
+
+    src = np.asarray(metres, dtype="float32")
+    if src.ndim != 2 or src.size == 0:
         return
-    if (m.shape[1], m.shape[0]) != landscape.size:
-        m = np.asarray(Image.fromarray(m).resize(landscape.size, Image.BILINEAR))
-    if not np.isfinite(m).any():
+    if not np.isfinite(src).any():
         return
-    lo, hi = span if span else (float(np.nanmin(m)), float(np.nanmax(m)))
+    lo, hi = span if span else (float(np.nanmin(src)), float(np.nanmax(src)))
     relief = float(hi) - float(lo)
     if relief < MIN_RELIEF_M:
         return
-    m = np.nan_to_num(m, nan=float(np.nanmin(m)))
+    src = np.nan_to_num(src, nan=float(np.nanmin(src)))
+    w, h = landscape.size
+    ox, oy = global_origin()
+    whole_w, whole_h = map_extent((w, h))
+    grid_h, grid_w = src.shape
+    box = (ox / whole_w * grid_w, oy / whole_h * grid_h,
+           (ox + w) / whole_w * grid_w, (oy + h) / whole_h * grid_h)
+    if (grid_w, grid_h) == (w, h) and box == (0, 0, grid_w, grid_h):
+        m = src
+    else:
+        m = np.asarray(Image.fromarray(src).resize((w, h), Image.BILINEAR, box=box))
+    p65, p88, p95 = np.percentile(src, (65, 88, 95))
     arr = np.array(landscape, dtype="uint8", copy=True)
-    upper = m >= np.percentile(m, 65)
-    rock = m >= np.percentile(m, 88)
+    upper = m >= p65
+    rock = m >= p88
     arr[upper] = C.MEDIUM_GRASS
     arr[rock] = C.GRAVEL_DIRT
     if relief >= SNOW_RELIEF_M:
-        arr[m >= np.percentile(m, 95)] = C.LIGHT_GRASS
+        arr[m >= p95] = C.LIGHT_GRASS
     landscape.paste(Image.fromarray(arr, "RGB"), (0, 0))
 
 
@@ -284,6 +297,45 @@ def _polygon_mask(feats, proj):
             if len(ring) >= 3:
                 draw.polygon(ring, fill=255)
     return np.asarray(mask) > 0
+
+
+# Everything inside the aerodrome fence, plus the concrete itself where the
+# field is not mapped as an aerodrome at all - a bare strip in a field is
+# still a strip, and the trees have to keep off the length of it.
+AIRSIDE_CLEAR_M = 60.0
+
+
+def _strips_mask(buckets, proj, clear_m: float | None):
+    """The runways and taxiways, each stroked `clear_m` wider than it is.
+
+    With no `clear_m` each is stroked its own width plus its shoulder and a
+    little over: what an aircraft stands on, rather than the ground round it.
+    """
+    lines = [(cat, f) for cat in ("runway", "taxiway")
+             for f in buckets.get(cat, []) if not _is_polygon(f)]
+    if not lines:
+        return None
+    reach = Image.new("L", (proj.width, proj.height), 0)
+    draw = ImageDraw.Draw(reach)
+    for cat, feat in lines:
+        if clear_m is not None:
+            metres = clear_m
+        else:
+            metres = _way_width_m(feat, cat) + 2 * RUNWAY_SHOULDER_M + 4
+        width = max(3, int(round(metres / proj.meters_per_tile)))
+        for ring in _feature_coords_px(feat, proj):
+            if len(ring) >= 2:
+                draw.line(ring, fill=255, width=width, joint="curve")
+    return np.asarray(reach) > 0
+
+
+def _airside_mask(buckets, proj):
+    """Bool array over the aerodrome and its concrete, or None where there is none."""
+    feats = (buckets.get("airfield", []) + buckets.get("apron", []))
+    mask = _polygon_mask(feats, proj) if feats else None
+    # A runway or taxiway drawn as a line: keep the trees a wingspan clear of
+    # it even where nobody mapped the aerodrome round it.
+    return _either(mask, _strips_mask(buckets, proj, AIRSIDE_CLEAR_M))
 
 
 def _paint_landcover(landscape: Image.Image, grid) -> None:
@@ -342,6 +394,38 @@ def _collect_global_features(features: list[OSMFeature], proj, clip,
     return buckets, building_feats, indoor_feats, fence_feats, gate_feats, place_feats
 
 
+def _prepare_roads(features, proj, road_layout: int, shape, output_dir: str,
+                   map_name: str, *, should_stop=None, progress=None) -> None:
+    """Apply the selected road layout once for the full map."""
+    knoxstop.check(should_stop, "the roads")
+    if road_layout == 0:
+        from .mapped_roads import clean_mapped_roads
+        clean_mapped_roads(features, proj, classify, _is_polygon)
+    elif road_layout == 5:
+        from .vanilla_grid import apply_vanilla_grid
+        apply_vanilla_grid(features, proj, classify, _is_polygon)
+    elif road_layout in (1, 4):
+        from .octilinear import straighten_roads
+        straighten_roads(features, proj, classify, _is_polygon, clean=True)
+    elif road_layout in ROAD_LAYOUTS:
+        # Build and the paper map read the graph back rather than routing again.
+        from .octilinear import apply_road_graph, graph_path
+        from .roadgraph.route import route
+
+        def tick(done, total):
+            knoxstop.check(should_stop, "the roads")
+            if progress:
+                progress(done, total)
+
+        graph = route(features, proj, ROAD_LAYOUTS[road_layout], shape,
+                      log=knoxlog.log.info, tick=tick)
+        knoxstop.check(should_stop, "the roads")
+        knoxfiles.write(graph_path(output_dir, map_name), graph)
+        apply_road_graph(features, graph, proj)
+
+    knoxstop.check(should_stop, "the roads")
+
+
 def render(features: Iterable[OSMFeature], south: float, west: float,
            north: float, east: float, meters_per_tile: float,
            output_dir: str, map_name: str,
@@ -361,6 +445,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
            terrain_only: int = 0,
            landcover_for=None,
            climate=None,
+           country: str | None = None,
            winter_look: str = "auto",
            elevation=None,
            elevation_span=None,
@@ -371,8 +456,22 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
            _rail_override: list[tuple[int, int, int]] | None = None,
            _rail_offset: tuple[int, int] = (0, 0),
            _write_geojson: bool = True,
-           _chunk_out: dict | None = None) -> RenderResult:
+           _chunk_out: dict | None = None, *, road_progress=None) -> RenderResult:
+    """Render a map. Road links go to road_progress and chunks to progress.
+
+    For a single render, progress also works as the road callback if
+    road_progress is omitted.
+    """
     proj = _proj_override or Projector.build(south, west, north, east, meters_per_tile, rotation)
+    if (country or "").upper() not in ("RU", "BY", "KZ"):
+        from .osm import is_ru_street_only
+        features = [f for f in features if not is_ru_street_only(f.tags, f.kind)]
+    if country == "GB" and _proj_override is None:
+        # Once for the whole map, before it is cut into chunks: added as
+        # ordinary service=alley ways, everything below draws them as mapped.
+        from .rendering.alleys import back_alleys
+        features = list(features)
+        features += back_alleys(features, proj)
     from .chunked import CHUNK_MIN_CELLS, render_chunked
     cx_cells, cy_cells = proj.cell_grid()
     if _proj_override is None and cx_cells * cy_cells > CHUNK_MIN_CELLS:
@@ -386,10 +485,11 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
             shape=shape, straight_roads=straight_roads,
             include_proposed_roads=include_proposed_roads,
             fill_frontage=fill_frontage, terrain_only=terrain_only,
-            landcover_for=landcover_for, climate=climate,
+            landcover_for=landcover_for, climate=climate, country=country,
             winter_look=winter_look, elevation=elevation,
             elevation_span=elevation_span, should_stop=should_stop,
             progress=progress, render_progress=render_progress,
+            road_progress=road_progress,
         )
     from .rendering.forest_params import ForestParams
     # The Forest card's knobs. Callers that only know Stand size and Edge
@@ -401,30 +501,10 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
     import copy
     features = [copy.copy(f) for f in features]
     road_layout = int(straight_roads or 0)
-    if not _skip_road_layout and road_layout == 0:
-        from .mapped_roads import clean_mapped_roads
-        clean_mapped_roads(features, proj, classify, _is_polygon)
-    elif not _skip_road_layout and road_layout == 5:
-        from .vanilla_grid import apply_vanilla_grid
-        apply_vanilla_grid(features, proj, classify, _is_polygon)
-    elif not _skip_road_layout and road_layout in (1, 4):
-        # Every road in straight runs at 45-degree steps (octilinear.py).
-        from .octilinear import straighten_roads
-        straighten_roads(features, proj, classify, _is_polygon, clean=True)
-    elif not _skip_road_layout and road_layout in ROAD_LAYOUTS:
-        # Routed on vanilla's lattice (roadgraph/route.py), and saved: Build and
-        # the paper map read the roads back rather than routing them again.
-        from .octilinear import apply_road_graph, graph_path
-        from .roadgraph.route import route
-
-        def tick(done, total):
-            knoxstop.check(should_stop, "the roads")
-            if progress:
-                progress(done, total)
-        graph = route(features, proj, ROAD_LAYOUTS[road_layout], shape, log=knoxlog.log.info, tick=tick)
-        knoxfiles.write(graph_path(output_dir, map_name), graph)
-        apply_road_graph(features, graph, proj)
     if not _skip_road_layout:
+        _prepare_roads(features, proj, road_layout, shape, output_dir, map_name,
+                       should_stop=should_stop,
+                       progress=road_progress if road_progress is not None else progress)
         from .rendering.parking import square_parking_lots
         square_parking_lots(features, proj, classify, _is_polygon)
     t_render0 = time.perf_counter()
@@ -518,13 +598,31 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
         buckets["building"] = [f for f in buckets.get("building", [])
                                if id(f) not in lifted.not_buildings]
 
+    # A building site whose houses are already up and mapped is a
+    # neighbourhood, not bare dirt. From the mapped buildings only: a gap the
+    # infill below fills is no sign anything was built there.
+    built = {id(f) for f in built_sites(buckets.get("dirt", []), building_feats, proj)}
+    if built:
+        buckets["residential"] = buckets.get("residential", []) + [
+            f for f in buckets["dirt"] if id(f) in built]
+        buckets["dirt"] = [f for f in buckets["dirt"] if id(f) not in built]
+
     # Streets where every home is an address point and not a drawn building.
+    addressed: list[OSMFeature] = []
     infilled: list[OSMFeature] = []
+    infill_report: Counter = Counter()
     sheds: list[OSMFeature] = []
     if terrain_only:
         building_feats = []
         buckets["building"] = []
     elif not _skip_infill:
+        # Footprint-file buildings that stand across a road, now that the roads
+        # are where the game will have them.
+        kept, dropped = _drop_on_roads(buckets, building_feats, proj)
+        if dropped:
+            keep = {id(f) for f in kept}
+            building_feats = kept
+            buckets["building"] = [f for f in buckets.get("building", []) if id(f) in keep]
         addressed = _houses_from_addresses(features, building_feats, proj)
         if addressed:
             building_feats = building_feats + addressed
@@ -536,13 +634,17 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
         if fill_frontage:
             infilled = _infill_frontage(
                 buckets, vegetation_feats, building_feats,
-                proj, clip, extend_ends=(int(fill_frontage) != 2))
+                proj, clip, extend_ends=(int(fill_frontage) != 2), report=infill_report)
+            if infill_report:
+                print("street infill (what was made, and why gaps stayed empty):")
+                print(chr(10).join(_report_lines(infill_report)))
             if infilled:
                 building_feats = building_feats + infilled
                 buckets["building"] = buckets.get("building", []) + infilled
         # A shed or garage behind some of the houses, whether or not the gaps are
         # filled: a yard has one either way.
-        sheds = _back_sheds(buckets, vegetation_feats, building_feats, proj, clip)
+        sheds = _back_sheds(buckets, vegetation_feats, building_feats, proj, clip,
+                            country=country)
         if sheds:
             building_feats = building_feats + sheds
             buckets["building"] = buckets.get("building", []) + sheds
@@ -579,7 +681,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
                     for feat in buckets.get(road, []):
                         if _is_polygon(feat):
                             continue
-                        w_road = _pixel_width(_way_width_m(feat, road), meters_per_tile)
+                        w_road = road_width_tiles(feat, road, meters_per_tile)
                         v_m = _verge_width_m(feat, road)
                         verge_side = max(1, int(v_m / meters_per_tile + 0.49)) if v_m > 0 else 0
                         if not is_sidewalk:
@@ -601,24 +703,60 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
         fill = LANDSCAPE_FILL.get(cat)
         if fill is None:
             continue
+        if cat == "runway":
+            # The pale shoulder either side, laid before the asphalt and wider
+            # than it, as the game's own airfield has it. Without it thirty
+            # metres of plain tarmac in a field is a very wide road, which is
+            # what every runway looked like: RUNWAY_SHOULDER_M was written
+            # down and never painted.
+            shoulder = 2 * RUNWAY_SHOULDER_M
+            _draw_roads(landscape,
+                        [(_pixel_width(_way_width_m(feat, cat) + shoulder,
+                                       meters_per_tile), ground_rings(feat))
+                         for feat in buckets.get(cat, []) if not _is_polygon(feat)],
+                        C.PALE_CONCRETE, crisp=(road_layout == 5))
         if cat in ROAD_WIDTHS_M:
-            strokes = [(_pixel_width(_way_width_m(feat, cat), meters_per_tile), ground_rings(feat))
+            strokes = [(road_width_tiles(feat, cat, meters_per_tile), ground_rings(feat))
                        for feat in buckets.get(cat, []) if not _is_polygon(feat)]
             _draw_roads(landscape, strokes, fill, crisp=(road_layout == 5))
+            if cat == "railway":
+                # A track carrying no trains keeps its bed and loses its steel:
+                # the ballast is overgrown rather than bare, and paint_rails
+                # lays no tile on it.
+                #
+                # Painted over the ballast rather than in place of it, so every
+                # way of the category still shares one beveled join: drawn as
+                # two runs, a disused stretch abutting a working one met it at
+                # a seam. Nothing is drawn at all when no track is disused, so
+                # a map without one is unchanged.
+                overgrown = [
+                    (road_width_tiles(feat, cat, meters_per_tile), ground_rings(feat))
+                    for feat in buckets.get(cat, [])
+                    if not _is_polygon(feat) and rail_is_disused(feat.tags)]
+                if overgrown:
+                    _draw_roads(landscape, overgrown, DISUSED_RAIL_FILL,
+                                crisp=(road_layout == 5))
         for feat in buckets.get(cat, []):
             if cat == "railway" and not _is_polygon(feat):
                 continue  # the continuous track pass supplies its own ballast
+            # Its own name, not the loop's: reassigning fill here left the
+            # disused bed's colour on every later polygon of the category,
+            # so a working railway mapped as an area came out overgrown
+            # depending on the order the features arrived in.
+            feat_fill = (DISUSED_RAIL_FILL
+                         if cat == "railway" and rail_is_disused(feat.tags) else fill)
             rings = _feature_coords_px(feat, proj)
             if cat in ROAD_WIDTHS_M and not _is_polygon(feat):
                 continue  # Painted together so split ways share the same beveled join.
             elif feat.kind == "relation":
-                _paint_multipolygon(landscape, feat, proj, fill)
+                _paint_multipolygon(landscape, feat, proj, feat_fill)
             elif _is_polygon(feat):
-                _draw_polygon(l_draw, rings, fill)
+                _draw_polygon(l_draw, rings, feat_fill)
             else:
                 # A river or canal mapped only as its centre line.
                 metres = WATERWAY_WIDTH_M.get(feat.tags.get("waterway"), 3.0)
-                _draw_line(l_draw, rings, fill, _pixel_width(metres, meters_per_tile))
+                _draw_line(l_draw, rings, feat_fill,
+                           _pixel_width(metres, meters_per_tile))
 
     # Bridges over water squared to the tiles (generator/structures.py).
     for deck, cat in lifted.straight:
@@ -652,7 +790,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
                                  proj.meters_per_tile)
     except Exception as exc:            # noqa: BLE001 - never lose a map to it
         _log.warning("building yards skipped: %s: %s", type(exc).__name__, exc)
-    _pave_dense_ground(landscape, building_feats, buckets, proj)
+    _pave_dense_ground(landscape, building_feats, buckets, proj, country=country)
     for paved in lifted.paving:
         l_draw.polygon(list(paved.exterior.coords), fill=C.PAVING)
     if clip is not None:
@@ -740,33 +878,55 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
         _log.warning("pools skipped: %s: %s", type(exc).__name__, exc)
     _paint_parks(vegetation, landscape, buckets.get("park", []), proj,
                  density=tree_density)
-    _paint_gardens(vegetation, landscape, building_feats, proj, density=tree_density)
+    _paint_gardens(vegetation, landscape, building_feats, proj, density=tree_density,
+                  country=country)
+    # An aerodrome is mown from the fence in: between the runways there is
+    # grass and nothing else, because anything taller is something an
+    # aircraft can hit. The guesses below scatter trees and scrub over open
+    # grass, and an airfield is the largest sheet of open grass a town has -
+    # so without this the strip came out lined with trees on both sides.
+    # The mapper's own woods still stand: those are read from the map, not
+    # guessed, and a wooded corner inside the fence is a real one.
+    airside = _airside_mask(buckets, proj)
     # Where WorldCover has a class, it says what grows; elsewhere, a guess.
     _paint_wild_growth(vegetation, landscape, proj,
                        density=tree_density * fp.wild_growth,
-                       exclude=_either(owned, homes))
+                       exclude=_either(_either(owned, homes), airside))
     # Made-up woods only stand in for land cover data: with WorldCover the
     # woods are the real ones, and a random one would only add woods where
     # the data says there are none. They still grow where it has no data.
     _paint_groves(vegetation, landscape, proj, density=tree_density * forest_density * fp.groves,
-                  exclude=_either(None if owned is None else landcover_grid > 0, homes))
+                  exclude=_either(_either(None if owned is None else landcover_grid > 0,
+                                          homes), airside))
     # Last of the planting: some of the trees now down become the big ones,
     # which need a square of their own and so can only be chosen once it is
     # settled what stands where.
     _plant_big_trees(vegetation, landscape, vegetation_feats,
                      buckets.get("park", []), building_feats, proj,
-                     density=tree_density, wood_mult=fp.big_trees)
+                     density=tree_density, wood_mult=fp.big_trees, country=country)
     _clear_building_vegetation(vegetation, building_feats, proj)
     t_veg = time.perf_counter()
     if render_progress:
         render_progress(0.78, "Drawing details")
-    _clear_road_vegetation(vegetation, landscape)
-    _paint_road_details(vegetation, landscape, buckets, proj,
-                        smooth_edges=(road_layout != 5))
-    hierarchy_image = _road_hierarchy_image(buckets, proj)
+    # The hierarchy uses the road geometry, while details paint the existing
+    # bitmaps. Street furniture needs both results.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        hierarchy = pool.submit(_road_hierarchy_image, buckets, proj)
+        _clear_road_vegetation(vegetation, landscape)
+        _paint_road_details(vegetation, landscape, buckets, proj,
+                            smooth_edges=(road_layout != 5), country=country)
+        # The threshold bars go on last of all: they are pale concrete inside
+        # the strip, and the kerb pass draws a kerb where concrete meets asphalt.
+        try:
+            from .rendering.airfield import paint_runway_markings
+            paint_runway_markings(landscape, buckets, proj)
+        except Exception as exc:        # noqa: BLE001 - never lose a map to it
+            _log.warning("runway markings skipped: %s: %s", type(exc).__name__, exc)
+        hierarchy_image = hierarchy.result()
     # Where the buildings are, so a hydrant, a bin or a mailbox only stands
     # where it has something to serve.
-    _paint_street_furniture(vegetation, landscape, hierarchy_image, building_mask)
+    _paint_street_furniture(vegetation, landscape, hierarchy_image, building_mask,
+                            airstrip=_strips_mask(buckets, proj, None))
     t_details = time.perf_counter()
     if render_progress:
         render_progress(0.90, "Saving bitmaps")
@@ -882,8 +1042,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
         knoxfiles.write(os.path.join(output_dir, f"{map_name}_areas.geojson"),
                         _areas_geojson(buckets))
         knoxfiles.write(os.path.join(output_dir, f"{map_name}_fences.geojson"),
-                        _lines_geojson([f for f in fence_feats
-                                        if clip is None or _inside(f, proj, clip)]))
+                        _lines_geojson(fence_feats, proj, clip))
         knoxfiles.write(os.path.join(output_dir, f"{map_name}_fence_openings.geojson"),
                         _openings_geojson(gate_feats, buckets))
         knoxfiles.write(os.path.join(output_dir, f"{map_name}_places.json"),
@@ -913,6 +1072,8 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
             "houses_from_addresses": len(addressed),
             # And how many were put into gaps along a street.
             "houses_infilled": len(infilled),
+            # Why gaps and lots were left empty, and what was made, trimmed and shaped.
+            "street_infill_report": dict(infill_report),
             "sheds_infilled": len(sheds),
             "guide_reference": "Thuztor Mapping Guide v0.2",
         }, indent=2)

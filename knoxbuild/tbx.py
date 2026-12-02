@@ -16,7 +16,7 @@ import zlib
 from xml.sax.saxutils import quoteattr
 
 from . import catalog as C
-from .layout import ROOM_STYLE, Building, Plan, _erika_ready, roof_rects
+from .layout import ROOM_STYLE, STAIR_RUN, Building, Plan, _erika_ready, _melos_ready, roof_rects
 
 
 def _stable_seed(*parts) -> int:
@@ -38,6 +38,26 @@ def _attrs(pairs: list[tuple[str, object]]) -> str:
     # writing buildings; numbers never need escaping.
     return "".join(f' {k}="{v}"' if type(v) is int else f" {k}={quoteattr(str(v))}"
                    for k, v in pairs)
+
+
+def _roomless_tbx_header(width: int, height: int, extra_entries=(),
+                         roof_idx: tuple[int, int, int] | None = None) -> list[str]:
+    """Write the standard header and tile entries for a roomless TBX. A roofed
+    one adds `extra_entries` (its roof kit) and names their `roof_idx`."""
+    cap, slope, top = roof_idx or (C.ROOF_CAP, C.ROOF_SLOPE, C.ROOF_TOP)
+    attrs = [("version", VERSION), ("width", width), ("height", height),
+             ("ExteriorWall", C.EXTERIOR_WALL), ("ExteriorWallTrim", 0),
+             ("Door", C.DOOR), ("DoorFrame", C.DOOR_FRAME), ("Window", C.WINDOW),
+             ("Curtains", C.CURTAINS), ("Shutters", 0), ("Stairs", C.STAIRS),
+             ("RoofCap", cap), ("RoofSlope", slope),
+             ("RoofTop", top), ("GrimeWall", 0)]
+    out = ['<?xml version="1.0" encoding="UTF-8"?>', f"<building{_attrs(attrs)}>"]
+    for entry in list(C.TILE_ENTRIES) + list(extra_entries):
+        out.append(f' <tile_entry category={quoteattr(entry["category"])}>')
+        for enum_name, tile in entry["tiles"].items():
+            out.append(f'  <tile enum={quoteattr(enum_name)} tile={quoteattr(tile)}/>')
+        out.append(" </tile_entry>")
+    return out
 
 
 # A pitched roof needs room for two slopes; a narrower strip of a house (a
@@ -84,7 +104,8 @@ MANY_WING_PEAK30_MAX = 7
 MANY_WING_MIN_PITCHED_AREA = 8
 
 
-def _roof_pieces(rects, peaked: bool, roof30: bool = True, shallow: bool = False, gable_only: bool = False):
+def _roof_pieces(rects, peaked: bool, roof30: bool = True, shallow: bool = False,
+                 gable_only: bool = False, hip_only: bool = False):
     """(RoofType, Depth, caps, (x, y, w, h)) for each roof over a footprint.
 
     Flat roofs are never capped: at depth three a cap is a storey-high wall of
@@ -105,6 +126,20 @@ def _roof_pieces(rects, peaked: bool, roof30: bool = True, shallow: bool = False
         tooth = len(rects) >= MANY_WING_RECTS and rw * rh < MANY_WING_MIN_PITCHED_AREA
         if not peaked or across < NARROW_PEAK_MIN or tooth:
             out.append(("FlatTop", "Three", dict(_NO_CAPS), (rx, ry, rw, rh)))
+            continue
+        if hip_only:
+            odd = across if across % 2 else across - 1
+            if not roof30 or not single or odd < 3 or odd > 11:
+                out.append(("FlatTop", "Three", dict(_NO_CAPS), (rx, ry, rw, rh)))
+                continue
+            along_x = rw >= rh
+            box = ((rx, ry + (rh - odd), rw, odd) if along_x
+                   else (rx + (rw - odd), ry, odd, rh))
+            if along_x and rh != odd:
+                out.append(("FlatTop", "Three", dict(_NO_CAPS), (rx, ry, rw, rh - odd)))
+            elif not along_x and rw != odd:
+                out.append(("FlatTop", "Three", dict(_NO_CAPS), (rx, ry, rw - odd, rh)))
+            out.append(("Peak30Quad", "Zero", dict(_NO_CAPS), box))
             continue
         along_x = rw >= rh
         # a narrow wing (2-3 across) takes a low 45-degree roof rather than a flat one
@@ -223,6 +258,96 @@ def _chimneys(grid: list[list[int]], width: int, height: int,
             out.append(("roof_chimney", x, y, rng.choice(("W", "N"))))
             break
     return out
+
+
+def _edge_runs(edges) -> list[tuple[str, int, int, int]]:
+    """Collapse contiguous `(x, y, "W"|"N")` wall edges into `(dir, fixed, start, length)` runs."""
+    lines: dict[tuple[str, int], list[int]] = {}
+    for x, y, d in edges:
+        lines.setdefault((d, x if d == "W" else y), []).append(y if d == "W" else x)
+    runs: list[tuple[str, int, int, int]] = []
+    for (d, fixed), along in sorted(lines.items()):
+        along = sorted(set(along))
+        start = prev = along[0]
+        for pos in along[1:]:
+            if pos == prev + 1:
+                prev = pos
+            else:
+                runs.append((d, fixed, start, prev - start + 1))
+                start = prev = pos
+        runs.append((d, fixed, start, prev - start + 1))
+    return runs
+
+
+def _outside_faces(grid) -> list[tuple[int, int, str]]:
+    """The wall edges `(x, y, "W"|"N")` of a floor's south and east faces: the
+    ones on an empty square, which is where the exterior wall is drawn and the
+    only ones the street sees."""
+    h, w = len(grid), len(grid[0])
+
+    def room(x, y):
+        return grid[y][x] if 0 <= x < w and 0 <= y < h else 0
+
+    return ([(x, y, "W") for y in range(h) for x in range(w + 1)
+             if room(x - 1, y) and not room(x, y)]
+            + [(x, y, "N") for y in range(h + 1) for x in range(w)
+               if room(x, y - 1) and not room(x, y)])
+
+
+def entrance_dressing(storey, rng) -> tuple[dict, list]:
+    """A canopy and a step for each street door of a block's ground floor.
+
+    Returns ({(x, y): awning tile}, [(role, x, y, orient)]): the awning from the
+    shop-front set goes over the door on the wall square, and a pale slab lies
+    on the square outside it. Only a south or east wall is seen from the street,
+    so only doors there get either; a shop's doors keep their glass.
+    """
+    faces = set(_outside_faces(storey.grid))
+    shop = {(d, fixed, t) for d, fixed, start, length in _storefront_runs(storey, storey.doors)
+            for t in range(start, start + length)} if storey.shop_front else set()
+    awning = rng.choice(C.AWNINGS[2:])
+    awnings, steps = {}, []
+    for x, y, d in storey.doors:
+        along = (d, x if d == "W" else y, y if d == "W" else x)
+        if (x, y, d) in faces and along not in shop and (x, y, d) not in getattr(
+                storey, "garage_door_tiles", ()):
+            awnings[(x, y)] = awning[d]
+            steps.append(("entrance_step", x, y, d))
+    return awnings, steps
+
+
+MOSAIC_SHARE = 0.25       # of the Russian blocks that can carry one
+MOSAIC_WIDE = 6           # a mural is six tiles across; RUS_MOSAICS holds two per edge
+
+
+def mosaic_dressing(storeys, rng) -> dict[int, dict]:
+    """A Soviet mosaic on a blank south or east face: {storey: {(x, y): tile}}.
+
+    The murals are six wall overlays side by side, so a face needs six squares
+    in a row with no window or door in them on that storey. Only a south or east
+    wall is seen from the street. The top storey is tried first, then down to
+    the first; a block with no such face gets none.
+    """
+    art = C.RUS_MOSAICS
+    if len(storeys) < 3 or not art.get("N") or not art.get("W") or rng.random() >= MOSAIC_SHARE:
+        return {}
+    pick = rng.randrange(max(1, len(art["N"]) // MOSAIC_WIDE))
+    strips = {d: art[d][pick * MOSAIC_WIDE:(pick + 1) * MOSAIC_WIDE] for d in ("N", "W")}
+    strips["W"] = strips["W"][::-1]     # a west mural reads the other way along the wall
+    for level in range(len(storeys) - 1, 0, -1):
+        storey = storeys[level]
+        used = {(x, y, d) for x, y, d in list(storey.windows) + list(storey.doors)}
+        runs: dict[tuple[str, int], list[int]] = {}
+        for x, y, d in _outside_faces(storey.grid):
+            if (x, y, d) not in used:
+                runs.setdefault((d, x if d == "W" else y), []).append(y if d == "W" else x)
+        for (d, fixed), along in sorted(runs.items()):
+            along.sort()
+            for i in range(len(along) - MOSAIC_WIDE + 1):
+                if along[i + MOSAIC_WIDE - 1] - along[i] == MOSAIC_WIDE - 1:
+                    return {level: {((fixed, along[i] + k) if d == "W" else (along[i] + k, fixed)):
+                                    tile for k, tile in enumerate(strips[d])}}
+    return {}
 
 
 def _storefront_runs(storey, doors) -> list[tuple[str, int, int, int]]:
@@ -385,6 +510,8 @@ def render_tbx(plan: Plan | Building, name: str,
     slope_idx, top_idx, peaked = C.ROOF_SLOPE, C.ROOF_TOP, False
     trim_idx = shutters_idx = grime_idx = 0
     roof30 = False
+    # A second exterior wall over some storeys: a Russian block's colour bands.
+    band_idx, band_levels = 0, frozenset()
 
     if style:
         C._complete_window_cutouts(style["exterior"])
@@ -411,6 +538,10 @@ def render_tbx(plan: Plan | Building, name: str,
         trim_idx = _add(entries, style.get("trim"))
         shutters_idx = _add(entries, style.get("shutters"))
         grime_idx = _add(entries, style.get("grime"))
+        if style.get("band"):
+            from .regional import ru_band_levels
+            band_idx = _add(entries, style["band"]["exterior"])
+            band_levels = ru_band_levels(style["band"]["rule"], len(storeys))
         if style.get("roof"):
             kit = style["roof"]
             if kit.get("slopes"):
@@ -426,9 +557,28 @@ def render_tbx(plan: Plan | Building, name: str,
     # Garages use the stock low shingled gable, independent of their wall style.
     garage_only = bool(building.rooms) and all(r.kind == "garage"
                                                for r in building.rooms)
+    # A hangar keeps the flat roof but not what usually stands on one. The
+    # game's own airfield roofs its hangar in shallow pale metal and its
+    # terminal flat; a house gable kit over a twenty-six tile span is
+    # thirteen tiles tall, which is a barn. Flat and bare is the nearer of
+    # the two, and the air handling units are what made it read as a
+    # distribution shed.
+    hangar = bool(building.rooms) and any(r.kind == "hangar"
+                                          for r in building.rooms)
     garage_kit = next(s["roof"] for s in C.HOUSE_STYLES if s["name"] == "brick") if garage_only else None
     if garage_kit:
-        garage_kit = dict(garage_kit, caps=next(s["roof"]["caps"] for s in C.HOUSE_STYLES if s["name"] == "clapboard"))
+        # The gable ends are the garage's own wall, not white clapboard: the caps
+        # of the style its walls are made of, when it has the low-pitch tiles.
+        # A house style built of the same wall wins: the industrial kit's own
+        # gable tiles are cream whatever the walls are (cream gables on brick).
+        wall = entries[exterior_idx - 1]["tiles"].get("West")
+        own_caps = next((s["roof"]["caps"] for s in C.HOUSE_STYLES
+                         if wall and s["exterior"]["tiles"].get("West") == wall
+                         and "CapPeak30S1" in ((s.get("roof") or {}).get("caps") or {}).get("tiles", {})),
+                        None) or ((style or {}).get("roof") or {}).get("caps") or {}
+        if "CapPeak30S1" not in (own_caps.get("tiles") or {}):
+            own_caps = next(s["roof"]["caps"] for s in C.HOUSE_STYLES if s["name"] == "clapboard")
+        garage_kit = dict(garage_kit, caps=own_caps)
         slope_idx = _add(entries, garage_kit["slopes"])
         top_idx = _add(entries, garage_kit["tops"])
         peaked = roof30 = True
@@ -438,11 +588,16 @@ def render_tbx(plan: Plan | Building, name: str,
     glazed: set[tuple[int, int, str]] = set()
     user_tiles: dict[int, dict[tuple[int, int], str]] = {}
     store_ext = store_int = store_door = 0
-    erika_front = bool(front_idx and C.ERIKA_STOREFRONTS and storeys[0].shop_front
-                       and _erika_ready())
+    erika = _erika_ready()
+    melos = _melos_ready()
+    storefronts = (
+        (list(C.ERIKA_STOREFRONTS) if erika else [])
+        + (list(getattr(C, "MELOS_STOREFRONTS", ())) if melos else [])
+    )
+    erika_front = bool(front_idx and storefronts and storeys[0].shop_front)
     if erika_front:
         rng = random.Random(name)
-        ext, inte, door = rng.choice(C.ERIKA_STOREFRONTS)
+        ext, inte, door = rng.choice(storefronts)
         store_ext, store_int, store_door = _add(entries, ext), _add(entries, inte), _add(entries, door)
         # A one-tile run is a step in a slanted wall, not a shop window.
         runs = [r for r in _storefront_runs(storeys[0], storeys[0].doors) if r[3] >= 2]
@@ -458,7 +613,11 @@ def render_tbx(plan: Plan | Building, name: str,
                 or (r[0] == "W" and (r[1] >= len(grid[0]) or not grid[r[2]][r[1]]))]
         if seen:
             d, fixed, start, length = max(seen, key=lambda r: r[3])
-            fits = [s for s in C.ERIKA_SIGNS.get(d, ()) if len(s) <= length]
+            signs = (
+                (list(C.ERIKA_SIGNS.get(d, ())) if erika else [])
+                + (list(getattr(C, "MELOS_SIGNS", {}).get(d, ())) if melos else [])
+            )
+            fits = [s for s in signs if len(s) <= length]
             if fits:
                 sign = rng.choice(fits)
                 first = start + (length - len(sign)) // 2
@@ -478,6 +637,17 @@ def render_tbx(plan: Plan | Building, name: str,
             user_tiles[1] = sign
         if awnings:
             user_tiles.setdefault(0, {}).update(awnings)
+    # A Russian block's street doors: a canopy over each and a step outside.
+    entrance_steps: list = []
+    if style and style.get("entrance"):
+        awnings, entrance_steps = entrance_dressing(
+            storeys[0], random.Random(f"{name}:entrance"))
+        for pos, tile in awnings.items():
+            user_tiles.setdefault(0, {}).setdefault(pos, tile)
+    if style and style.get("mosaic"):
+        for level, tiles in mosaic_dressing(storeys, random.Random(f"{name}:mosaic")).items():
+            for pos, tile in tiles.items():
+                user_tiles.setdefault(level, {}).setdefault(pos, tile)
     # A depth-three flat roof walls in its storey with the cap entry's
     # CapGap tiles, which BuildingTemplates.txt sets to stucco - every top
     # floor came out stucco whatever the building was made of. Give each
@@ -492,7 +662,9 @@ def render_tbx(plan: Plan | Building, name: str,
 
     if peaked and not garage_only:
         rooftop = _chimneys(storeys[-1].grid, building.width, building.height, name)
-    elif peaked or garage_only:
+    elif peaked or garage_only or hangar:
+        # A hangar keeps its flat roof bare: the air handling units a flat
+        # roof usually gets are what made it read as a distribution shed.
         rooftop = []
     else:
         rooftop = _rooftop(storeys[-1].grid, building.width, building.height, name)
@@ -502,7 +674,7 @@ def render_tbx(plan: Plan | Building, name: str,
         for role, _x, _y, _o in storey.furniture:
             if role not in roles:
                 roles.append(role)
-    for role, _x, _y, _o in rooftop:
+    for role, _x, _y, _o in rooftop + entrance_steps:
         if role not in roles:
             roles.append(role)
 
@@ -609,11 +781,34 @@ def render_tbx(plan: Plan | Building, name: str,
         room_wall[kind] = (palette[i % len(palette)] if want >= len(kinds_here)
                            else pick_rng.choice(palette))
 
+    flat_floors, flat_walls = {}, {}
+    apartment_floors = KIND_FLOOR_CHOICES.get("apartment", {})
+    for storey in storeys:
+        if storey.flat_furnishing_seed is None:
+            continue
+        for room in storey.rooms:
+            if not room.unit:
+                continue
+            seed = f"{storey.flat_furnishing_seed}:{room.unit}"
+            # Two rooms of the same kind share a finish within a flat.
+            flat_walls[id(room)] = random.Random(f"{seed}:walls").choice(palette)
+            options = floor_options(room.kind, apartment_floors)
+            if options:
+                floor_rng = random.Random(f"{seed}:{room.kind}:floor")
+                if building.profile:
+                    chosen = floor_rng.choices(options, weights=[
+                        building.profile.floor_weight(option) for option in options], k=1)[0]
+                else:
+                    chosen = floor_rng.choice(options)
+                flat_floors[id(room)] = _add(entries, C.floor_entry(chosen))
+
     # Every tile entry has to be in the table before the table is written:
     # one added later indexes past the end of it.
     rails = any(st.railing for st in storeys)
     rail_idx = _add(entries, C.RAILING) if rails else 0
     rail_ext_idx = _add(entries, C.RAILING_EXT) if rails else 0
+    balcony_floor = (_add(entries, C.floor_entry("concrete"))
+                     if any(r.is_balcony for r in building.rooms) else 0)
     stalls = any(st.stalls for st in storeys)
     stall_wall = _add(entries, {"category": "interior_walls", "tiles": {
         "West": "fixtures_bathroom_01_040", "North": "fixtures_bathroom_01_044",
@@ -690,7 +885,7 @@ def render_tbx(plan: Plan | Building, name: str,
             ("Name", game_name),
             ("InternalName", game_name),
             ("Color", C.ROOM_COLORS[room.kind]),
-            ("InteriorWall", room_wall.get(room.kind, interior_idx)),
+            ("InteriorWall", flat_walls.get(id(room), room_wall.get(room.kind, interior_idx))),
             # Skirting and picture rail. Set on every room it came to 2.43
             # pieces per 10 m2 against Knox County's 0.25 - a band of
             # detailing round every wall of every room, which at a distance
@@ -702,16 +897,17 @@ def render_tbx(plan: Plan | Building, name: str,
             # A room with a floor of its own first, then the style's, then
             # the room kind's own default.
             ("Floor",
-             (storey_floor.get(level_of.get(id(room)), 0)
+             (balcony_floor if room.is_balcony else 0)
+             or (storey_floor.get(level_of.get(id(room)), 0)
               if room.kind == "concourse" else 0)
-             or room_floor.get(room.kind) or floor_override or floor_idx),
+             or flat_floors.get(id(room)) or room_floor.get(room.kind) or floor_override or floor_idx),
             ("GrimeFloor", 0),
             ("GrimeWall", 0),
             # A concourse has no ceiling: it is open to the storey above, and
             # BuildingEd draws a room's ceiling on the floor above it - which
             # laid a lid straight across the hole and hid the ground floor
             # the hole is cut to show.
-            ("Ceiling", 0 if room.kind == "concourse" else C.CEILING),
+            ("Ceiling", 0 if room.kind == "concourse" or room.is_balcony else C.CEILING),
         ]
         out.append(f" <room{_attrs(room_attrs)}/>")
 
@@ -745,7 +941,18 @@ def render_tbx(plan: Plan | Building, name: str,
             out.append("  <object" + _attrs([
                 ("type", "door"), ("FrameTile", 0), ("x", door_x), ("y", door_y),
                 ("dir", facing), ("Tile", stall_door)]) + "/>")
-        
+
+        if band_idx and level in band_levels and not (storey.kind or "").startswith("basement_"):
+            skip = set(storey.railing) | set(storey.open_edge) | set(getattr(storey, "shop_front", ()))
+            edges = [e for e in _outside_faces(storey.grid) if e not in skip]
+            for d, fixed, start, length in _edge_runs(edges):
+                x, y = (fixed, start) if d == "W" else (start, fixed)
+                out.append("  <object" + _attrs([
+                    ("type", "wall"), ("length", length), ("InteriorTile", 0),
+                    ("ExteriorTrim", trim_idx if level == 0 else 0), ("InteriorTrim", 0),
+                    ("x", x), ("y", y), ("dir", "N" if d == "W" else "W"),
+                    ("Tile", band_idx)]) + "/>")
+
         # The three doors _widen_vehicle_entry cut into one wide opening are
         # still three door objects - BuildingEd has no object that spans more
         # than one tile - but each takes its own third of the garage door
@@ -760,7 +967,7 @@ def render_tbx(plan: Plan | Building, name: str,
                           if (x, y, direction) in garage_tiles else None)
             if garage_pos is not None:
                 # IsoDoor links panels along +x for N walls and -y for W walls.
-                garage_slot = garage_pos
+                garage_slot = garage_pos % len(C.GARAGE_DOOR)
                 # Garage sprites supply their own frame; clear the single-door jambs.
                 out.append("  <object" + _attrs([
                     ("type", "wall"), ("length", 1), ("InteriorTile", 0),
@@ -786,8 +993,9 @@ def render_tbx(plan: Plan | Building, name: str,
                 ("dir", "N" if d == "W" else "W"), ("Tile", 0)]) + "/>")
 
         if storey.railing and rail_idx:
-            for x, y, d in sorted(storey.railing):
-                rail_attrs = [("type", "wall"), ("length", 1),
+            for d, fixed, start, length in _edge_runs(storey.railing):
+                x, y = (fixed, start) if d == "W" else (start, fixed)
+                rail_attrs = [("type", "wall"), ("length", length),
                               ("InteriorTile", rail_idx), ("ExteriorTrim", 0),
                               ("InteriorTrim", 0), ("x", x), ("y", y),
                               ("dir", "N" if d == "W" else "W"),
@@ -816,7 +1024,7 @@ def render_tbx(plan: Plan | Building, name: str,
                      ("dir", direction), ("Tile", tile)]
             out.append(f"  <object{_attrs(attrs)}/>")
 
-        for role, x, y, orient in storey.furniture:
+        for role, x, y, orient in (storey.furniture + (entrance_steps if level == 0 else [])):
             attrs = [("type", "furniture"),
                      ("FurnitureTiles", role_idx[role]),
                      ("orient", orient), ("x", x), ("y", y)]
@@ -826,16 +1034,36 @@ def render_tbx(plan: Plan | Building, name: str,
         # opening in the floor above by itself. Only N and W are valid
         # directions - Stairs::bounds returns an empty rect for anything else,
         # and an empty rect is treated as an invalid object.
-        if level < len(building.stairs):
-            sx, sy, sdir = building.stairs[level]
-            flight_stairs_idx = (
-                C.stairs_for_kind(storey.kind, stairs_rng)
-                if (storey.kind and storey.kind.startswith("basement_"))
-                else stairs_idx
-            )
-            attrs = [("type", "stairs"), ("x", sx), ("y", sy),
-                     ("dir", sdir), ("Tile", flight_stairs_idx)]
-            out.append(f"  <object{_attrs(attrs)}/>")
+        for sx, sy, sdir in building.stairs_at(level):
+            dx, dy = (0, 1) if sdir == "N" else (1, 0)
+            is_basement = bool(storey.kind and storey.kind.startswith("basement_"))
+            if not roof or is_basement:
+                has_upper = True
+            elif level + 1 < len(storeys):
+                above_grid = storeys[level + 1].grid
+                tx, ty = sx - dx, sy - dy
+                has_upper = (
+                    0 <= ty < len(above_grid)
+                    and 0 <= tx < len(above_grid[0])
+                    and above_grid[ty][tx] > 0
+                    and all(
+                        0 <= sy + dy * i < len(above_grid)
+                        and 0 <= sx + dx * i < len(above_grid[0])
+                        and above_grid[sy + dy * i][sx + dx * i] > 0
+                        for i in range(STAIR_RUN)
+                    )
+                )
+            else:
+                has_upper = False
+            if has_upper:
+                flight_stairs_idx = (
+                    C.stairs_for_kind(storey.kind, stairs_rng)
+                    if is_basement
+                    else stairs_idx
+                )
+                attrs = [("type", "stairs"), ("x", sx), ("y", sy),
+                         ("dir", sdir), ("Tile", flight_stairs_idx)]
+                out.append(f"  <object{_attrs(attrs)}/>")
         for hx, hy in sorted(getattr(storey, "holes", ())):   # a plan cached before holes
             out.append(f"  <object{_attrs([('type', 'hole'), ('x', hx), ('y', hy)])}/>")
 
@@ -852,14 +1080,17 @@ def render_tbx(plan: Plan | Building, name: str,
         # the floor the hole exists to show.
         open_above = (storeys[level + 1].void
                       if level + 1 < len(storeys) else set())
-        exposed = [[v if above is None or not (above[y][x] or (x, y) in open_above)
-                    else 0
+        exposed = [[v if v and not storey.rooms[v - 1].is_balcony
+                    and (above is None or not (above[y][x] or (x, y) in open_above)) else 0
                     for x, v in enumerate(row)] for y, row in enumerate(storey.grid)]
         if roof and any(any(row) for row in exposed):
             rects = roof_rects(exposed)
+            sname = str(style.get("name", "")) if style else ""
+            hip_only = bool(style and not garage_only
+                            and ("melos_tiles_walls_" in sname or "erika_" in sname))
             for roof_type, depth, cap, (rx, ry, rw, rh) in _roof_pieces(
                     rects, peaked and (above is None or PITCH_LOWER_ROOFS), roof30,
-                    gable_only=garage_only):
+                    gable_only=garage_only, hip_only=hip_only):
                 roof_attrs = [
                     ("type", "roof"),
                     ("width", rw),

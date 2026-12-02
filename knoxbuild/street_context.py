@@ -10,7 +10,7 @@ from shapely.geometry import Polygon
 import knoxfiles
 
 from .bitmaps import read_gray, read_rgb, same_colour
-from .uses import USE_KEYS
+from .uses import USE_KEYS, use_of
 
 # their own. Rooms a mapper drew inside a building (indoor=room) arrive with
 # their tags, and where the tag names something Knox County knows, the room is
@@ -113,6 +113,64 @@ def _street_finder(out_dir: str, map_name: str,
         return None
 
     return side
+
+
+def free_way_side(x0: int, y0: int, w: int, h: int, occupied: np.ndarray,
+                  road: np.ndarray | None, limit: int = 40) -> str | None:
+    """The side ("N", "S", "W" or "E") of a footprint from which the shortest
+    walk over ground no building stands on reaches a road, or None if none does
+    within `limit` tiles. The straight look of `_street_finder` goes through
+    the house in front of a garage at the back of a lot; this goes round it."""
+    if road is None:
+        return None
+    from collections import deque
+    H, W = occupied.shape
+    seen: dict[tuple[int, int], str] = {}
+    queue: deque = deque()
+    for name, cells in (("N", [(x, y0 - 1) for x in range(x0, x0 + w)]),
+                        ("S", [(x, y0 + h) for x in range(x0, x0 + w)]),
+                        ("W", [(x0 - 1, y) for y in range(y0, y0 + h)]),
+                        ("E", [(x0 + w, y) for y in range(y0, y0 + h)])):
+        for x, y in cells:
+            if 0 <= x < W and 0 <= y < H and not occupied[y, x] and (x, y) not in seen:
+                seen[(x, y)] = name
+                queue.append((x, y, 1))
+    while queue:
+        x, y, d = queue.popleft()
+        if road[y, x] >= 2:
+            return seen[(x, y)]
+        if d >= limit:
+            continue
+        for nx, ny in ((x, y - 1), (x - 1, y), (x + 1, y), (x, y + 1)):
+            if 0 <= nx < W and 0 <= ny < H and (nx, ny) not in seen and not occupied[ny, nx]:
+                seen[(nx, ny)] = seen[(x, y)]
+                queue.append((nx, ny, d + 1))
+    return None
+
+
+# OSM road class codes (generator/osm.py ROAD_HIERARCHY_CODES) from tertiary up
+# are the town's main streets.
+MAIN_STREET_CODE = 4
+
+
+def on_main_street(road_hierarchy: np.ndarray | None, x0: int, y0: int, w: int, h: int,
+                   side: str | None, reach: int = STREET_LOOK_TILES) -> bool:
+    """Whether a main street runs along `side` of a footprint, within `reach`
+    tiles: some tile there carries a tertiary or bigger road's class."""
+    if road_hierarchy is None or side is None:
+        return False
+    H, W = road_hierarchy.shape
+    xs = {"N": (x0, x0 + w), "S": (x0, x0 + w)}.get(side, None)
+    ys = {"W": (y0, y0 + h), "E": (y0, y0 + h)}.get(side, None)
+    if xs is not None:
+        y_from, y_to = (y0 - reach, y0) if side == "N" else (y0 + h, y0 + h + reach)
+        box = (xs[0], xs[1], y_from, y_to)
+    else:
+        x_from, x_to = (x0 - reach, x0) if side == "W" else (x0 + w, x0 + w + reach)
+        box = (x_from, x_to, ys[0], ys[1])
+    x_a, x_b, y_a, y_b = box
+    window = road_hierarchy[max(0, y_a):max(0, min(H, y_b)), max(0, x_a):max(0, min(W, x_b))]
+    return bool(window.size and window.max() >= MAIN_STREET_CODE)
 
 
 def _load_road_hierarchy(out_dir: str, map_name: str, proj) -> np.ndarray | None:
@@ -229,17 +287,37 @@ def _points_of_use(out_dir: str, info: dict, map_name: str, proj) -> dict:
         from generator.octilinear import replay
         from generator.renderer import _is_polygon, classify
         replay(feats, proj, classify, _is_polygon, info, out_dir, map_name)
+    from generator.rendering.geometry import _is_polygon
     for feat in feats:
-        if feat.kind != "node" or not (
-            any(k in feat.tags for k in USE_KEYS) or "entrance" in feat.tags):
+        has_use = any(k in feat.tags for k in USE_KEYS)
+        if not feat.geometry or (not has_use and "entrance" not in feat.tags):
             continue
-        lat, lon = feat.geometry[0]
-        x, y = proj.to_px(lat, lon)
-        grid.setdefault((int(x) // 16, int(y) // 16), []).append((x, y, feat.tags))
+        tags = feat.tags
+        if feat.kind == "node":
+            lat, lon = feat.geometry[0]
+            x, y = proj.to_px(lat, lon)
+        elif has_use and not tags.get("building") and use_of(tags) and _is_polygon(feat):
+            rings = feat.geometry if feat.kind == "relation" else [feat.geometry]
+            polys = [Polygon([proj.to_px(lat, lon) for lat, lon in ring])
+                     for ring in rings if len(ring) >= 3]
+            if not polys:
+                continue
+            poly = max(polys, key=lambda p: p.area)
+            x, y = poly.representative_point().coords[0]
+            tags = {**tags, "_knox_area_poi": True}
+        else:
+            continue
+        grid.setdefault((int(x) // 16, int(y) // 16), []).append((x, y, tags))
     return grid
 
 
-def _points_inside(grid: dict, px: list, taken: set) -> list[dict]:
+def _point_of_use_key(x, y, tags):
+    return (x, y, tags.get("_knox_area_poi"), str(tags.get("level", "")),
+            str(tags.get("name", "")), str(tags.get("ref", "")),
+            tuple((k, str(tags[k])) for k in USE_KEYS if k in tags))
+
+
+def _points_inside(grid: dict, px: list, taken: set, *, with_positions: bool = False) -> list:
     """The tags of the points inside a footprint (or just outside its wall,
     where a mapper put the shop's entrance), each point used once."""
     if not grid:
@@ -254,12 +332,14 @@ def _points_inside(grid: dict, px: list, taken: set) -> list[dict]:
     for gx in range(int(minx) // 16, int(maxx) // 16 + 1):
         for gy in range(int(miny) // 16, int(maxy) // 16 + 1):
             for x, y, tags in grid.get((gx, gy), ()):
-                key = (x, y)
+                if tags.get("_knox_area_poi") and not with_positions:
+                    continue
+                key = _point_of_use_key(x, y, tags)
                 if (any(k in tags for k in USE_KEYS) and key not in taken
                         and zone.contains(Point(x, y))):
                     taken.add(key)
                     out.append((x, y, tags))
-    return [tags for _x, _y, tags in out]
+    return out if with_positions else [tags for _x, _y, tags in out]
 
 
 def _entrances_inside(grid: dict, px: list) -> list[tuple[float, float, dict]]:
@@ -276,7 +356,8 @@ def _entrances_inside(grid: dict, px: list) -> list[tuple[float, float, dict]]:
     for gx in range(int(minx) // 16, int(maxx) // 16 + 1):
         for gy in range(int(miny) // 16, int(maxy) // 16 + 1):
             for x, y, tags in grid.get((gx, gy), ()):
-                if "entrance" in tags and zone.contains(Point(x, y)):
+                if ("entrance" in tags and not tags.get("_knox_area_poi")
+                        and zone.contains(Point(x, y))):
                     out.append((x, y, tags))
     return out
 
@@ -306,7 +387,7 @@ def _entrances_by_unit(entrances: list[tuple[float, float, dict]], units
     return assigned
 
 
-def _rooms_by_unit(entries, fp, units, proj) -> list:
+def _rooms_by_unit(entries, fp, units, proj, *, round_points=True) -> list:
     """The building's mapped rooms (renderer._buildings_geojson), moved with
     the placed footprint and shared out between the units it was cut into.
 
@@ -326,7 +407,7 @@ def _rooms_by_unit(entries, fp, units, proj) -> list:
         pts = [proj.to_px(lat, lon) for lon, lat in ring]
         if turned:
             pts = [fp.transform_point(x, y) for x, y in pts]
-        room = str(entry.get("room") or "").strip().lower()
+        room = str(entry.get("room") or entry.get("indoor") or "").strip().lower()
         amenity = str(entry.get("amenity") or "").strip().lower()
         kind = MAPPED_ROOM_KINDS.get(room) or MAPPED_ROOM_KINDS.get(amenity)
         cx = sum(p[0] for p in pts) / len(pts)
@@ -334,11 +415,32 @@ def _rooms_by_unit(entries, fp, units, proj) -> list:
         for n, unit in enumerate(units):
             if unit.x0 <= cx < unit.x0 + unit.width \
                     and unit.y0 <= cy < unit.y0 + unit.height:
-                local = [(int(round(x - unit.x0)), int(round(y - unit.y0)))
-                         for x, y in pts]
+                local = [(x - unit.x0, y - unit.y0) for x, y in pts]
+                if round_points:
+                    local = [(round(x), round(y)) for x, y in local]
                 out[n].append((local, kind))
                 break
     return out
+
+
+def _indoor_storeys(tags: dict, storeys: int) -> tuple[int, ...]:
+    if tags.get("location") == "underground":
+        return ()
+    raw = tags.get("level")
+    if raw in (None, ""):
+        raw = tags.get("min_level")
+    if raw in (None, ""):
+        return (0,)
+    names = {s.strip().casefold() for s in str(raw).split(";")}
+    return tuple(z for z in range(storeys) if str(z) in names or (z == 0 and "ground" in names))
+
+
+def mapped_rooms_by_floor(entries, storeys):
+    floors = {}
+    for room in entries:
+        for level in _indoor_storeys(room, storeys):
+            floors.setdefault(level, []).append(room)
+    return floors
 
 
 def _party_walls(owner: np.ndarray, me: int, x0: int, y0: int, mask: np.ndarray,

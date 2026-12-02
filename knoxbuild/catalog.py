@@ -381,13 +381,30 @@ def _load_tables() -> dict:
     import json
     from pathlib import Path
 
-    path = Path(__file__).resolve().parent / "data" / "catalog_tables.json.gz"
-    with gzip.open(path, "rt", encoding="utf-8") as f:
-        return json.load(f)
+    data_dir = Path(__file__).resolve().parent / "data"
+    with gzip.open(data_dir / "catalog_tables.json.gz", "rt", encoding="utf-8") as f:
+        tables = json.load(f)
+    melos_path = data_dir / "melos_catalog.json.gz"
+    if melos_path.is_file():
+        with gzip.open(melos_path, "rt", encoding="utf-8") as f:
+            tables["MELOS"] = json.load(f)
+    else:
+        tables["MELOS"] = {}
+    russia_path = data_dir / "project_russia_catalog.json.gz"
+    if russia_path.is_file():
+        with gzip.open(russia_path, "rt", encoding="utf-8") as f:
+            tables["RUSSIA"] = json.load(f)
+    else:
+        tables["RUSSIA"] = {}
+    return tables
 
 
 _TABLES = _load_tables()
+_MELOS = _TABLES.get("MELOS", {})
 FURNITURE = _TABLES["FURNITURE"]
+FURNITURE.update(_MELOS.get("FURNITURE", {}))
+_RUSSIA = _TABLES.get("RUSSIA", {})
+FURNITURE.update(_RUSSIA.get("FURNITURE", {}))
 
 # Furniture layer per role; anything but Furniture sits on a wall.
 FURNITURE_LAYERS = {'armchair': 'Furniture',
@@ -783,6 +800,79 @@ ERIKA_SIGNS = {'N': [['signs_erika_01_000',
        ['signs_erika_02_019', 'signs_erika_02_018', 'signs_erika_02_017', 'signs_erika_02_016'],
        ['signs_erika_02_027', 'signs_erika_02_026', 'signs_erika_02_025', 'signs_erika_02_024']]}
 
+# Roles from Melos Tiles for Miles (workshop 2879745353), used only when
+# that mod is installed; see knoxpaths.melos_tiles_ready.
+MELOS_WALL_ART = _MELOS.get("MELOS_WALL_ART", [])
+MELOS_PLANTS = _MELOS.get("MELOS_PLANTS", [])
+MELOS_SHELVES = _MELOS.get("MELOS_SHELVES", [])
+MELOS_STOREFRONTS = _MELOS.get("MELOS_STOREFRONTS", [])
+MELOS_SIGNS = _MELOS.get("MELOS_SIGNS", {"N": [], "W": []})
+MELOS_EXTERIOR_WALLS = _MELOS.get("MELOS_EXTERIOR_WALLS", {})
+MELOS_INTERIOR_WALLS = _MELOS.get("MELOS_INTERIOR_WALLS", [])
+
+# Tables from Project Russia Tiles (workshop 3832384016), used only when that mod is
+# installed; see knoxpaths.project_russia_ready. PROJECT_RUSSIA_SHEETS is every sheet the
+# tables draw on, which is how a compiled lot is recognised as having used the mod.
+# RUS_ROOFS entries hold "slopes" and "tops" only: caps and the rest come from the style.
+PROJECT_RUSSIA_SHEETS = _RUSSIA.get("PROJECT_RUSSIA_SHEETS", [])
+
+
+def uses_project_russia(lot_header: bytes) -> bool:
+    """Whether a compiled lot header names a Project Russia Tiles sheet."""
+    return any(n.encode() in lot_header for n in PROJECT_RUSSIA_SHEETS)
+
+
+RUS_EXTERIOR_WALLS = _RUSSIA.get("RUS_EXTERIOR_WALLS", {})
+RUS_INTERIOR_WALLS = _RUSSIA.get("RUS_INTERIOR_WALLS", [])
+RUS_DOORS = _RUSSIA.get("RUS_DOORS", [])
+RUS_ROOFS = _RUSSIA.get("RUS_ROOFS", [])
+RUS_FURNITURE = _RUSSIA.get("FURNITURE", {})
+# Added for the overhaul (docs/RUSSIA_TILE_SURVEY.md, tools/make_project_russia_catalog.py).
+# RUS_TABLETOP: radios and a television, FURNITURE-shaped but for a surface. RUS_SPECIAL_WALLS:
+# wall sets in RUS_EXTERIOR_WALLS' shape for a kiosk, hut, sheet, church and white wall.
+# RUS_FENCES: knoxbuild.fences role names (west1 .. nw, post) -> sprite. RUS_MOSAICS: wall
+# overlays by edge, {"N": [...], "W": [...]}. RUS_OBJECTS: role -> sprites (playground, bus stop,
+# signs, monument, greenhouse and so on); how each faces is not decoded.
+RUS_TABLETOP = _RUSSIA.get("RUS_TABLETOP", {})
+RUS_SPECIAL_WALLS = _RUSSIA.get("RUS_SPECIAL_WALLS", {})
+RUS_FENCES = _RUSSIA.get("RUS_FENCES", {})
+RUS_MOSAICS = _RUSSIA.get("RUS_MOSAICS", {"N": [], "W": []})
+RUS_OBJECTS = _RUSSIA.get("RUS_OBJECTS", {})
+
+
+def _erika_wall_entry(sheet: str, base: int, category: str) -> dict:
+    tiles = {
+        "West": f"{sheet}_{base:03d}",
+        "North": f"{sheet}_{base + 1:03d}",
+        "NorthWest": f"{sheet}_{base + 2:03d}",
+        "SouthEast": f"{sheet}_{base + 3:03d}",
+        "WestWindow": f"{sheet}_{base + 8:03d}",
+        "NorthWindow": f"{sheet}_{base + 9:03d}",
+        "WestDoor": f"{sheet}_{base + 10:03d}",
+        "NorthDoor": f"{sheet}_{base + 11:03d}",
+    }
+    for k in range(1, 20):
+        tiles[f"WestWindow{k}"] = tiles["WestWindow"]
+        tiles[f"NorthWindow{k}"] = tiles["NorthWindow"]
+    return {"name": f"{sheet}_{base:03d}", "entry": {"category": category, "tiles": tiles}}
+
+
+ERIKA_EXTERIOR_WALLS = [
+    _erika_wall_entry("walls_exterior_house_erika_02", b, "exterior_walls")
+    for b in range(0, 144, 16)
+]
+ERIKA_INTERIOR_WALLS = [
+    _erika_wall_entry("walls_interior_house_erika_02", b, "interior_walls")
+    for b in range(0, 208, 16)
+]
+ERIKA_WINDOWS = [
+    {"category": "windows", "tiles": {
+        "West": f"fixtures_windows_erika_01_{b:03d}",
+        "North": f"fixtures_windows_erika_01_{b + 1:03d}",
+    }}
+    for b in (0, 8, 16, 24)
+]
+
 # The game's own shop signs: four tiles wide, hung on the wall above the glass
 # (BuildingFurniture.txt, "Signs - Advertising - Wall"). The strips read west
 # to east on a north wall and north to south on a west one, which is the order
@@ -865,6 +955,10 @@ ROOM_COLORS = {
  'classroom': '124 133 52',
  'church': '181 113 9',
  'warehouse': '80 35 46',
+ # KnoxMap's own: a hangar floor (Warehouse) and an airport terminal concourse (Lobby).
+ # BuildingEd colours rooms by this table and a missing one is a crash.
+ 'hangar': '80 35 46',
+ 'terminal': '130 165 190',
  'garage': '20 179 103',
  'clinic': '157 252 219',
  'bar': '166 30 246',
@@ -1111,15 +1205,22 @@ def escalator_tiles(x: int, y: int, base_level: int = 0,
 
 
 RAILING_TILES = {"West": "fencing_01_002", "North": "fencing_01_001",
-                 "NorthWest": "fencing_01_003", "SouthEast": "fencing_01_003",
+                 "NorthWest": "fencing_01_003", "SouthEast": "fencing_01_000",
                  "WestWindow": "fencing_01_002", "NorthWindow": "fencing_01_001",
                  "WestDoor": "fencing_01_002", "NorthDoor": "fencing_01_001"}
 RAILING_EXT = {"category": "exterior_walls", "tiles": dict(RAILING_TILES)}
 RAILING = {"category": "interior_walls",
            "tiles": {"West": "fencing_01_002", "North": "fencing_01_001",
-                     "NorthWest": "fencing_01_003", "SouthEast": "fencing_01_003",
+                     "NorthWest": "fencing_01_003", "SouthEast": "fencing_01_000",
                      "WestWindow": "fencing_01_002", "NorthWindow": "fencing_01_001",
                      "WestDoor": "fencing_01_002", "NorthDoor": "fencing_01_001"}}
+
+
+# The step in front of a stair section's door on a Russian block: one pale slab
+# of paving on the square outside the door (tbx.py, `entrance_dressing`).
+ENTRANCE_STEP = "floors_exterior_tilesandstone_01_000"
+FURNITURE["entrance_step"] = {o: {"0,0": ENTRANCE_STEP} for o in "WNES"}
+FURNITURE_LAYERS["entrance_step"] = "FloorFurniture"
 
 
 # Materials for buildings OSM tags as something particular.
@@ -1305,4 +1406,34 @@ FURNITURE_LAYERS.update({'altar': 'Furniture',
  'wall_vent': 'WallFurniture',
  'weight_machine': 'Furniture',
  'weight_machine_alt': 'Furniture'})
+FURNITURE_LAYERS.update(_MELOS.get("FURNITURE_LAYERS", {}))
+FURNITURE_LAYERS.update(_RUSSIA.get("FURNITURE_LAYERS", {}))
 POSTERS = ['poster_0', 'poster_1', 'poster_2', 'poster_3', 'poster_4', 'poster_5', 'poster_6', 'poster_7']
+
+
+# What an airport is built of. The vanilla terminal and tower (world tile
+# 15494-15510, 2470-2526) are walls_commercial_03 tile 16 - but that is the
+# tan brick off that sheet, and an airport is white and mostly glass. Tile 48
+# is the same sheet's pale block: smooth, almost white, no coursing, and the
+# palest wall the tools ship that is not somebody's branding. The sheet is
+# already here as one of the shop variants, so this takes it rather than
+# keeping a second copy of the same forty tile names.
+AIRFIELD_WALL = "walls_commercial_03_048"
+
+
+def _airfield_style(name: str = "hangar"):
+    base = dict(SPECIAL_STYLES["civic"])
+    for variants in SPECIAL_STYLE_VARIANTS.values():
+        for variant in variants:
+            west = (variant.get("exterior") or {}).get("tiles", {}).get("West")
+            if west == AIRFIELD_WALL:
+                base = dict(variant)
+                break
+    base["name"] = name
+    return base
+
+
+SPECIAL_STYLES["hangar"] = _airfield_style("hangar")
+SPECIAL_STYLE_VARIANTS["hangar"] = [SPECIAL_STYLES["hangar"]]
+SPECIAL_STYLES["terminal"] = _airfield_style("terminal")
+SPECIAL_STYLE_VARIANTS["terminal"] = [SPECIAL_STYLES["terminal"]]

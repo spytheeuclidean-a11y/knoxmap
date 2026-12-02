@@ -1,6 +1,7 @@
 """Doors, ways in, and the wall runs a door can sit in."""
 from __future__ import annotations
 
+from ..entrances import entrance_facade
 from ..sizing import SIZES
 from ..uses import FRONT_ROOMS
 import random
@@ -92,8 +93,6 @@ FRONT_DOOR_COST = {"livingroom": 0.0, "openplan": 0.0, "hall": 0.5, "kitchen": 1
 # bedroom into the next. The one pair a real house does have is a bathroom off
 # a bedroom, and the kitchen, dining room and living room share their walls
 # openly; everything else goes through the hall.
-PRIVATE_ROOMS = {"bedroom", "kidsbedroom", "bathroom", "office", "kitchen",
-                 "dining", "storage", "closet", "laundry"}
 ENSUITE = ({"bedroom", "bathroom"}, {"kidsbedroom", "bathroom"})
 # Dear enough that the tree takes any other way round, cheap enough that a
 # room with no other wall to open on is still reached rather than sealed.
@@ -144,8 +143,100 @@ def _door_cost(a: str, b: str) -> float:
     return cost
 
 
+FLAT_ENTRY_KINDS = ("hall", "kitchen", "openplan")
+FLAT_END_ROOMS = {"bathroom", "bedroom", "kidsbedroom"}
+
+
+class ApartmentAccessError(ValueError):
+    """This cut of an apartment or landing cannot be connected."""
+
+
+def _flat_doors(plan: Plan, edges: dict, rng: random.Random,
+                direct_entry: int | None = None) -> None:
+    """One entrance per home, with private rooms at the ends of the tree."""
+    rooms = {i: room for i, room in enumerate(plan.rooms, 1) if not room.is_shaft}
+    units = {room.unit for room in rooms.values()} - {0}
+    links = {i: {} for i in rooms}
+    for (a, b), wall in edges.items():
+        if (not wall or rooms[a].access_role or rooms[b].access_role
+                or (rooms[a].unit and rooms[b].unit and rooms[a].unit != rooms[b].unit)):
+            continue
+        straight = [e for e in wall if _room_at(plan, e[0], e[1]) ==
+                    (_room_at(plan, e[0] - 1, e[1]) if e[2] == "N"
+                     else _room_at(plan, e[0], e[1] - 1))]
+        wall = straight or wall
+        links[a][b] = links[b][a] = wall
+        if rooms[a].unit == rooms[b].unit == 0:
+            plan.doors.append(_door_spot(wall, 1, rng)[0])
+
+    for unit in sorted(units):
+        members = {i for i, room in rooms.items() if room.unit == unit}
+        fronts = [(i, n, wall) for i in sorted(members) for n, wall in links[i].items()
+                  if rooms[n].unit == 0]
+        if not fronts and any(room.unit == 0 for room in rooms.values()):
+            raise ApartmentAccessError(f"Apartment {unit} has no entrance wall off the landing")
+
+        def preference(i):
+            kind = rooms[i].kind
+            return (FLAT_ENTRY_KINDS.index(kind) if kind in FLAT_ENTRY_KINDS else 3,
+                    -sum(n in members for n in links[i]), -rooms[i].area, i)
+
+        if fronts:
+            entry, _, wall = min(fronts, key=lambda front: (preference(front[0]), -len(front[2])))
+            plan.doors.append(_door_spot(wall, 1, rng)[0])
+        else:
+            entry = direct_entry if direct_entry in members else min(members, key=preference)
+
+        first = rooms[entry]
+        old_kind = first.kind
+        first.apartment_entry = True
+        if not first.surveyed:
+            if len(members) <= 2 and all(rooms[i].kind not in ("bedroom", "kidsbedroom")
+                                         for i in members - {entry}):
+                first.kind = "openplan"
+            elif first.kind not in FLAT_ENTRY_KINDS:
+                first.kind = ("openplan" if len(members) <= 2 else
+                              "hall" if first.area >= SIZES["hall"].lo else "kitchen")
+
+        reached = {entry}
+        depth = {entry: 0}
+        parents = set()
+        displaced = [old_kind] if old_kind in FLAT_END_ROOMS and old_kind != first.kind else []
+        while remaining := members - reached:
+            choices = [(a, b, wall) for a in sorted(reached) for b, wall in links[a].items()
+                       if b in remaining]
+            if not choices:
+                raise ApartmentAccessError(f"Apartment {unit} has rooms cut off from its entrance")
+            a, b, wall = min(choices, key=lambda edge: (
+                rooms[edge[0]].kind in FLAT_END_ROOMS,
+                _door_cost(rooms[edge[0]].kind, rooms[edge[1]].kind) + 2 * depth[edge[0]],
+                -len(edge[2]), edge[0], edge[1]))
+            if rooms[a].kind in FLAT_END_ROOMS and not rooms[a].surveyed:
+                # An irregular cut made this room the only way through.
+                # Reassign it and put its original use on a suitable leaf.
+                displaced.append(rooms[a].kind)
+                rooms[a].kind = "hall"
+            plan.doors.append(_door_spot(wall, 1, rng)[0])
+            parents.add(a)
+            reached.add(b)
+            depth[b] = depth[a] + 1
+        leaves = {i for i in members - parents - {entry} if not rooms[i].surveyed}
+        if len(members) > 1 and not any(rooms[i].kind == "bathroom" for i in members):
+            displaced.insert(0, "bathroom")
+        for kind in dict.fromkeys(displaced):
+            if any(rooms[i].kind == kind for i in members) or not leaves:
+                continue
+            leaf = min(leaves, key=lambda i: (rooms[i].kind in FLAT_END_ROOMS,
+                                             abs(rooms[i].area - SIZES[kind].target), i))
+            if rooms[leaf].kind == "bathroom":
+                continue
+            rooms[leaf].kind = kind
+            leaves.remove(leaf)
+
+
 def _doors(plan: Plan, rng: random.Random,
-           stairs: tuple[int, int, str] | None = None) -> None:
+           stairs: tuple[int, int, str] | None = None, *, private_flats: bool = False,
+           direct_entry: int | None = None) -> None:
     """Connect every room, with as few doors as a real plan would have.
 
     The old rule put a door on every boundary between two rooms. A floor where
@@ -160,7 +251,7 @@ def _doors(plan: Plan, rng: random.Random,
     those rules relaxed, one at a time, cheapest first.
     """
     n = len(plan.rooms)
-    if n <= 1:
+    if n <= 1 and not private_flats:
         return
     rooms = plan.rooms
     sealed = {i for i, r in enumerate(rooms, 1) if r.is_shaft}
@@ -180,10 +271,14 @@ def _doors(plan: Plan, rng: random.Random,
             if (e[0], e[1]) not in stair_steps
             and ((e[0] - 1, e[1]) if e[2] == "W" else (e[0], e[1] - 1)) not in stair_steps
         ]
-        return safe or wall
+        return safe if private_flats else safe or wall
 
     edges = {k: clear_of_stairs(v) for k, v in _boundary_edges(plan).items()
              if k[0] not in sealed and k[1] not in sealed}
+
+    if private_flats:
+        _flat_doors(plan, edges, rng, direct_entry)
+        return
 
     def start_room() -> int:
         # A mall grows from its concourse, not from a service corridor.
@@ -243,7 +338,8 @@ def _doors(plan: Plan, rng: random.Random,
                 # the way round was dearer - 4.8% of rooms were still reached
                 # through one. Only the last relax pass may break it, and that
                 # runs when the alternative is a room with no door at all.
-                if any(rooms[i - 1].kind == "bathroom" and doors_of.get(i)
+                # A garage the same: nobody reaches the kitchen past the car.
+                if any(rooms[i - 1].kind in ("bathroom", "garage") and doors_of.get(i)
                        for i in (a, b)):
                     if relax < 2:
                         continue
@@ -356,14 +452,14 @@ def _swap_through_bathrooms(plan: Plan) -> int:
     swapped = 0
     link = links()
     for i, room in enumerate(plan.rooms, 1):
-        if room.kind not in SWAPS_WITH_BATHROOM or room.is_shaft or room.is_core:
+        if room.kind not in SWAPS_WITH_BATHROOM or room.is_shaft or room.is_core or room.surveyed:
             continue
         through = link.get(i, set())
         if len(through) != 1:
             continue
         b = next(iter(through))
         bath = plan.rooms[b - 1]
-        if bath.kind != "bathroom" or bath.unit != room.unit or len(link.get(b, ())) < 2:
+        if bath.surveyed or bath.kind != "bathroom" or bath.unit != room.unit or len(link.get(b, ())) < 2:
             continue
         kind = room.kind
         if kind not in SIZES or area.get(i, 0) > HOUSE_OVERSIZE * SIZES["bathroom"].hi:
@@ -436,17 +532,90 @@ def _outside_runs(plan: Plan, idx: int) -> list[tuple[str, list[tuple[int, int, 
     return runs
 
 
+def _has_door_depth(plan: Plan, side: str, edge: tuple[int, int, str]) -> bool:
+    """Whether stepping inward from `edge` has at least two tiles in the same room.
+
+    Prevents exterior doors from landing on a 1-tile-deep strip where the
+    visitor immediately hits a solid wall one tile inside the doorway.
+    """
+    ex, ey, _ed = edge
+    ix, iy = {
+        "N": (ex, ey),
+        "S": (ex, ey - 1),
+        "W": (ex, ey),
+        "E": (ex - 1, ey),
+    }[side]
+    dx, dy = {"N": (0, 1), "S": (0, -1), "W": (1, 0), "E": (-1, 0)}[side]
+    nx, ny = ix + dx, iy + dy
+    if not (0 <= ix < plan.width and 0 <= iy < plan.height):
+        return False
+    if not (0 <= nx < plan.width and 0 <= ny < plan.height):
+        return False
+    rid = plan.grid[iy][ix]
+    return rid > 0 and plan.grid[ny][nx] == rid
+
+
+def _door_on_run(plan: Plan, side: str,
+                 wall: list[tuple[int, int, str]]) -> tuple[int, int, str]:
+    """Pick the middle of `wall`, preferring edges with >= 2 tiles of room depth."""
+    deep = [e for e in wall if _has_door_depth(plan, side, e)]
+    pool = deep if deep else wall
+    return pool[len(pool) // 2]
+
+
 # Where the way in goes, in order of preference. Never straight into a
 # bathroom or a bedroom unless there is truly nothing else.
 ENTRY_KINDS = ["hall", "lobby", "livingroom", "restaurant", "church",
                "classroom", "clinic", "warehouse", "kitchen", "office",
-               "garage", "dining", "storage", "bedroom", "bathroom"]
+               "garage", "dining", "storage", "bedroom"]
+
+
+HOUSE_ESSENTIALS = {"kitchen", "bathroom", "bedroom", "livingroom"}
+SPARE_KINDS = {"hall", "office", "storage", "closet", "laundry"}
+
+
+def _carve_foyer(plan: Plan, front: tuple[int, int, str], side: str,
+                 idx: int, avoid: tuple[int, int] | None) -> None:
+    """Note which room a residential house's front door opens into. It
+    becomes the entry hall in _make_foyer, once the garage has had its pick of
+    the rooms."""
+    plan.foyer_room = idx
+
+
+def _make_foyer(plan: Plan) -> None:
+    """Make the room the front door opens into the entry hall ('hall'), the
+    whole room and not a small room inside it."""
+    idx = getattr(plan, "foyer_room", None)
+    if (idx is None or plan.kind not in (None, "house") or len(plan.rooms) < 2
+            or plan.private_flats or plan.drawn):   # a drawn room keeps its kind
+        return
+    from .furnishing import CORE_WIDE
+    core = getattr(plan, "core", None)
+    if core is not None and min(core[2] - core[0], core[3] - core[1]) + 1 < CORE_WIDE:
+        # A terraced house on a narrow shaft (furnishing.NARROW_CORE_WIDE): the
+        # front door opens straight into the front room, and making that room
+        # the hall left the house without its living room or kitchen.
+        return
+    room = plan.rooms[idx - 1]
+    if room.kind in ("hall", "garage") or room.is_core or room.is_shaft:
+        return
+    # The house's only kitchen, bathroom, bedroom or living room is not lost:
+    # a spare room (a hall, office, store) takes its kind instead.
+    if room.kind in HOUSE_ESSENTIALS and sum(r.kind == room.kind for r in plan.rooms) < 2:
+        spare = [r for r in plan.rooms if r is not room and r.kind in SPARE_KINDS
+                 and not r.is_core and not r.is_shaft]
+        if not spare:
+            return
+        spare.sort(key=lambda r: -r.area)
+        spare[0].kind = room.kind
+    room.kind = "hall"
 
 
 def _exterior_door(plan: Plan, rng: random.Random,
                    avoid: tuple[int, int] | None = None,
                    street: str | None = None,
-                   entrances: list[tuple[float, float, dict]] | None = None) -> None:
+                   entrances: list[tuple[float, float, dict]] | None = None,
+                   approach_edges: tuple | None = None) -> None:
     """One way in, into the room a visitor would expect to arrive in.
 
     `avoid` is the foot of the staircase, so the front door does not open
@@ -455,14 +624,33 @@ def _exterior_door(plan: Plan, rng: random.Random,
     if entrances:
         placed = []
         ordered = sorted(entrances, key=_entrance_priority)
+        if plan.private_flats:
+            from .furnishing import _facade_runs
+
+            runs = _facade_runs(plan.grid)
         for x, y, tags in ordered:
-            edge = _entrance_wall(plan, x, y, tags)
-            if edge is None or edge in placed:
+            if plan.private_flats:
+                bound = entrance_facade(runs, x, y, tags)
+                edge = next((e for e in bound.edges if e not in plan.party
+                             and e not in plan.blocked_entrances
+                             and _has_door_depth(plan, bound.side, e)), None) if bound else None
+            else:
+                edge = _entrance_wall(plan, x, y, tags)
+            if edge is None or edge in placed or edge in plan.blocked_entrances:
                 continue
             plan.doors.append(edge)
             placed.append(edge)
         if placed:
             return
+    if approach_edges is not None:
+        has_core = any(room.is_core for room in plan.rooms)
+        legal = {edge for idx, room in enumerate(plan.rooms, 1)
+                 if not room.is_shaft and (room.is_core or not has_core)
+                 for side, wall in _outside_runs(plan, idx) for edge in wall
+                 if edge not in plan.blocked_entrances and _has_door_depth(plan, side, edge)}
+        if (entry := next((edge for edge in approach_edges if edge in legal), None)) is not None:
+            plan.doors.append(entry)
+        return
     order = {k: i for i, k in enumerate(ENTRY_KINDS)}
     if plan.kind in ("shop", "restaurant"):
         # Customers come in through the shop, not the staff stairs.
@@ -481,9 +669,10 @@ def _exterior_door(plan: Plan, rng: random.Random,
 
     def score(run):
         side, wall = run
+        deep = any(_has_door_depth(plan, side, e) for e in wall)
         # Facing the street, as front doors do; without that the door went on
         # the south wall and half the paths wrapped round houses.
-        return (len(wall) >= 3, side == (street or "S"),
+        return (deep, len(wall) >= 3, side == (street or "S"),
                 from_stairs(wall), len(wall))
 
     # The street comes before the room. Taking the best room first and then
@@ -493,10 +682,17 @@ def _exterior_door(plan: Plan, rng: random.Random,
     # anybody would walk in through and a wall on the street beats the room
     # that would have been first; between two such rooms it is the room's own
     # order, then the stairs, then the longer wall, as it always was.
+    def available_runs(idx):
+        for side, wall in _outside_runs(plan, idx):
+            clear = [edge for edge in wall if edge not in plan.blocked_entrances]
+            if clear:
+                yield side, clear
+
     facing = [(idx, run) for idx in candidates
               if plan.rooms[idx - 1].kind in order
-              for run in _outside_runs(plan, idx)
-              if run[0] == (street or "S") and len(run[1]) >= 3]
+              for run in available_runs(idx)
+              if run[0] == (street or "S") and len(run[1]) >= 3
+              and any(_has_door_depth(plan, run[0], e) for e in run[1])]
     if not facing:
         # No room anybody would arrive in reaches the street side - a large
         # house cut in wings can have nothing but bedrooms there. Any room
@@ -504,29 +700,36 @@ def _exterior_door(plan: Plan, rng: random.Random,
         # back.
         facing = [(idx, run) for idx in candidates
                   if plan.rooms[idx - 1].kind not in ("bathroom", "closet")
-                  for run in _outside_runs(plan, idx)
-                  if run[0] == (street or "S") and len(run[1]) >= 3]
+                  for run in available_runs(idx)
+                  if run[0] == (street or "S") and len(run[1]) >= 3
+                  and any(_has_door_depth(plan, run[0], e) for e in run[1])]
     if facing:
-        idx, (_side, wall) = min(facing, key=lambda ir: (
+        idx, (side, wall) = min(facing, key=lambda ir: (
             order.get(plan.rooms[ir[0] - 1].kind, 50),
             -from_stairs(ir[1][1]), -len(ir[1][1])))
-        front = wall[len(wall) // 2]
+        front = _door_on_run(plan, side, wall)
         plan.doors.append(front)
+        _carve_foyer(plan, front, side, idx, avoid)
         _more_ways_in(plan, front)
         return
 
-    for idx in candidates:
-        runs = _outside_runs(plan, idx)
-        if not runs:
-            continue
-        side, wall = max(runs, key=score)
-        front = wall[len(wall) // 2]
+    all_runs = [(idx, side, wall)
+                for idx in candidates
+                for side, wall in available_runs(idx)]
+    if all_runs:
+        deep_runs = [(idx, side, wall) for idx, side, wall in all_runs
+                     if any(_has_door_depth(plan, side, e) for e in wall)]
+        pool = deep_runs if deep_runs else all_runs
+        idx, side, wall = max(pool, key=lambda item: (
+            -candidates.index(item[0]), score((item[1], item[2]))))
+        front = _door_on_run(plan, side, wall)
         plan.doors.append(front)
+        _carve_foyer(plan, front, side, idx, avoid)
         _more_ways_in(plan, front)
         return
 
 
-VEHICLE_BAY_ROOMS = {"firegarage", "garage", "garagestorage", "mechanic", "warehouse"}
+VEHICLE_BAY_ROOMS = {"firegarage", "garage", "garagestorage", "mechanic", "warehouse", "hangar"}
 
 
 def _widen_vehicle_entry(plan: Plan, street: str | None) -> None:
@@ -574,6 +777,148 @@ def _widen_vehicle_entry(plan: Plan, street: str | None) -> None:
     # Keep the original entry first for driveway placement; export sorts panels spatially.
     plan.garage_door_tiles = tuple(ordered)
 
+# A house with room for one gets an attached garage this often: an integral
+# garage on the street front, its three-tile door on the street, the way a
+# suburb is built. Not every house: most have a drive and no garage, or a
+# detached one, and a map where every house had a garage door on the street
+# would look stamped.
+GARAGE_SHARE = 0.4
+GARAGE_MIN_FOOTPRINT = 96        # tiles of ground floor
+GARAGE_MIN_ROOMS = 4
+GARAGE_AREA = (25, 56)           # tiles; >= 5x5 so a full car + shelves actually fit
+GARAGE_MIN_WIDTH = 5             # along the street
+GARAGE_MIN_DEPTH = 5             # perpendicular to the garage door
+GARAGE_NEVER = {"hall", "kitchen", "livingroom", "openplan", "bathroom", "dining",
+                "closet", "garage"}
+# The bay kept for one at a corner of the street front before the floor is cut
+# into rooms: tiles along the street, tiles deep. Waiting for the cut to leave
+# a room this big gave 2-11% of two-storey houses a garage, not the share.
+GARAGE_BAY = (5, 6)
+GARAGE_KEEP = 80                 # tiles of floor the house keeps beside the bay
+GARAGE_BESIDE = 4                # street-front tiles left for the front door
+
+
+def garage_share(profile) -> float:
+    """How often a house with room for one gets an integral garage."""
+    share = getattr(profile, "garage_share", None)
+    return GARAGE_SHARE if share is None else share
+
+
+def _garage_bay(width: int, height: int, mask, core, stairs,
+                street: str | None, seed, profile=None) -> tuple[int, int, int, int] | None:
+    """A street-front corner (x0, y0, x1, y1) kept for an integral garage, or None.
+
+    The same roll as _attach_garage, so a house that would have had one has
+    one. Not where it would take the stairs or the core, leave too little
+    house, or step outside the footprint."""
+    if (street not in ("N", "S", "E", "W")
+            or random.Random(f"{seed}:garage").random() >= garage_share(profile)):
+        return None
+    along, deep = GARAGE_BAY
+    floor = sum(map(sum, mask)) if mask is not None else width * height
+    if floor < GARAGE_MIN_FOOTPRINT or floor - along * deep < GARAGE_KEEP:
+        return None
+    blocked = set()
+    if core is not None:
+        blocked |= {(x, y) for x in range(core[0], core[2] + 1)
+                    for y in range(core[1], core[3] + 1)}
+    if stairs is not None:
+        from .core import STAIR_RUN
+        sx, sy, sd = stairs
+        dx, dy = (0, 1) if sd == "N" else (1, 0)
+        blocked |= {(sx + dx * i, sy + dy * i) for i in range(STAIR_RUN)}
+    if street in ("N", "S"):
+        if width < along + GARAGE_BESIDE or height < deep + 3:
+            return None
+        y0 = 0 if street == "N" else height - deep
+        rects = [(0, y0, along - 1, y0 + deep - 1),
+                 (width - along, y0, width - 1, y0 + deep - 1)]
+    else:
+        if height < along + GARAGE_BESIDE or width < deep + 3:
+            return None
+        x0 = 0 if street == "W" else width - deep
+        rects = [(x0, 0, x0 + deep - 1, along - 1),
+                 (x0, height - along, x0 + deep - 1, height - 1)]
+    random.Random(f"{seed}:garage-corner").shuffle(rects)
+    for r in rects:
+        tiles = {(x, y) for x in range(r[0], r[2] + 1) for y in range(r[1], r[3] + 1)}
+        if tiles & blocked or (mask is not None and not all(mask[y][x] for x, y in tiles)):
+            continue
+        return r
+    return None
+
+
+def _rooms_joined_without(plan: Plan, gone: int) -> bool:
+    """Whether every other room still joins up, through doors, with `gone` shut."""
+    n = len(plan.rooms)
+    links: dict[int, set[int]] = {i: set() for i in range(1, n + 1)}
+    for x, y, d in plan.doors:
+        a, b = ((_room_at(plan, x, y - 1), _room_at(plan, x, y)) if d == "N"
+                else (_room_at(plan, x - 1, y), _room_at(plan, x, y)))
+        if a and b and gone not in (a, b):
+            links[a].add(b)
+            links[b].add(a)
+    rest = [i for i in links if i != gone]
+    if not rest:
+        return True
+    seen, todo = {rest[0]}, [rest[0]]
+    while todo:
+        for nxt in links[todo.pop()]:
+            if nxt not in seen:
+                seen.add(nxt)
+                todo.append(nxt)
+    return len(seen) == len(rest)
+
+
+def _attach_garage(plan: Plan, seed, street: str | None, stair_tiles: set,
+                   profile=None) -> bool:
+    """Turn one room on a house's street front into a garage with a street door.
+
+    A room qualifies when it is not a room a home is lived in, is the size of a
+    bay, has three tiles or more of street wall with no door in it, holds no
+    stairs, and the rest of the house still joins up without it as a way
+    through. The room that is nearest a corner and 24 tiles wins: a garage
+    stands at the end of a house, not in the middle of its front. Returns
+    whether one was made."""
+    if street and any(r.kind == "garage" for r in plan.rooms):
+        # The bay build_plan kept for it (_garage_bay): only its door to make.
+        _widen_vehicle_entry(plan, street)
+        return bool(getattr(plan, "garage_door_tiles", ()))
+    if (not street or len(plan.rooms) < GARAGE_MIN_ROOMS
+            or plan.width * plan.height < GARAGE_MIN_FOOTPRINT
+            or random.Random(f"{seed}:garage").random() >= garage_share(profile)):
+        return False
+    best = None
+    for idx, room in enumerate(plan.rooms, 1):
+        if room.is_core or room.is_shaft or room.kind in GARAGE_NEVER:
+            continue
+        cells = [(x, y) for y in range(plan.height) for x in range(plan.width)
+                 if plan.grid[y][x] == idx]
+        if not GARAGE_AREA[0] <= len(cells) <= GARAGE_AREA[1] or stair_tiles & set(cells):
+            continue
+        walls = [w for side, w in _outside_runs(plan, idx)
+                 if side == street and len(w) >= 3 and not any(e in plan.doors for e in w)]
+        if not walls or not _rooms_joined_without(plan, idx):
+            continue
+        xs = [x for x, _ in cells]
+        ys = [y for _, y in cells]
+        span_x = max(xs) - min(xs) + 1
+        span_y = max(ys) - min(ys) + 1
+        bay_w, bay_d = (span_x, span_y) if street in ("N", "S") else (span_y, span_x)
+        if bay_w < GARAGE_MIN_WIDTH or bay_d < GARAGE_MIN_DEPTH:
+            continue
+        at_end = (min(xs) == 0 or max(xs) == plan.width - 1
+                  or min(ys) == 0 or max(ys) == plan.height - 1)
+        score = (at_end, -abs(len(cells) - 30), idx)
+        if best is None or score > best[0]:
+            best = (score, idx)
+    if best is None:
+        return False
+    plan.rooms[best[1] - 1].kind = "garage"
+    _widen_vehicle_entry(plan, street)
+    return bool(getattr(plan, "garage_door_tiles", ()))
+
+
 def _entrance_priority(entrance: tuple[float, float, dict]) -> tuple:
     """Main and accessible entrances take precedence when choosing the front."""
     tags = entrance[2]
@@ -619,8 +964,10 @@ def _entrance_wall(plan: Plan, x: float, y: float,
         if room.is_shaft:
             continue
         room_rank = 0 if room.kind in preferred else 1
-        for _side, wall in _outside_runs(plan, idx):
+        for side, wall in _outside_runs(plan, idx):
             for ex, ey, direction in wall:
+                if (ex, ey, direction) in plan.party:
+                    continue
                 if direction == "W":
                     dx = ex - x
                     dy = max(ey - y, 0.0, y - ey - 1)
@@ -628,10 +975,11 @@ def _entrance_wall(plan: Plan, x: float, y: float,
                     dx = max(ex - x, 0.0, x - ex - 1)
                     dy = ey - y
                 distance = dx * dx + dy * dy
-                choices.append((distance, room_rank, ex, ey, direction))
+                no_depth = 0 if _has_door_depth(plan, side, (ex, ey, direction)) else 1
+                choices.append((no_depth, distance, room_rank, ex, ey, direction))
     if not choices:
         return None
-    distance, _room_rank, ex, ey, direction = min(choices)
+    _no_depth, distance, _room_rank, ex, ey, direction = min(choices)
     if distance > 2.25:
         return None
     return ex, ey, direction
@@ -660,24 +1008,25 @@ def _more_ways_in(plan: Plan, front: tuple[int, int, str]) -> None:
     """
     if plan.kind in (None, "house"):
         return          # a house has its front door and its back door
-    walls: list[tuple[int, list]] = []
+    walls: list[tuple[int, str, list]] = []
     for idx in range(1, len(plan.rooms) + 1):
         room = plan.rooms[idx - 1]
         if room.is_shaft:
             continue
         private = room.kind in PRIVATE_ROOMS
-        for _side, wall in _outside_runs(plan, idx):
-            if len(wall) >= 3:
-                walls.append((len(wall) - (1000 if private else 0), wall))
-    perimeter = sum(len(wall) for _rank, wall in walls)
+        for side, wall in _outside_runs(plan, idx):
+            wall = [e for e in wall if e not in plan.blocked_entrances]
+            if len(wall) >= 3 and any(_has_door_depth(plan, side, e) for e in wall):
+                walls.append((len(wall) - (1000 if private else 0), side, wall))
+    perimeter = sum(len(wall) for _rank, _side, wall in walls)
     want = min(MAX_EXTERIOR_DOORS, perimeter // DOOR_EVERY_TILES)
     placed = [(front[0], front[1])]
     # Longest walls first, and never twice on one stretch or beside a door
     # already hung. Rooms nobody enters a building through come last.
-    for _rank, wall in sorted(walls, key=lambda r: -r[0]):
+    for _rank, side, wall in sorted(walls, key=lambda r: -r[0]):
         if len(placed) >= want:
             break
-        spot = wall[len(wall) // 2]
+        spot = _door_on_run(plan, side, wall)
         if any(abs(spot[0] - px) + abs(spot[1] - py) < DOORS_APART_TILES
                for px, py in placed):
             continue
@@ -705,10 +1054,13 @@ def _back_door(plan: Plan, street: str | None = None) -> None:
             for idx, room in enumerate(plan.rooms, 1):
                 if room.kind != kind or room.is_shaft:
                     continue
-                runs = [wall for side, wall in _outside_runs(plan, idx)
+                runs = [(side, wall) for side, wall in _outside_runs(plan, idx)
                         if len(wall) >= 3 and (side == wanted if wanted else
                         abs(wall[len(wall) // 2][0] - fx) + abs(wall[len(wall) // 2][1] - fy) > 6)]
-                if runs:
-                    wall = max(runs, key=len)
-                    plan.doors.append(wall[len(wall) // 2])
+                deep = [(side, wall) for side, wall in runs
+                        if any(_has_door_depth(plan, side, e) for e in wall)]
+                pool = deep if deep else runs
+                if pool:
+                    side, wall = max(pool, key=lambda item: len(item[1]))
+                    plan.doors.append(_door_on_run(plan, side, wall))
                     return

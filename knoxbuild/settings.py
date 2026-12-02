@@ -150,9 +150,13 @@ class Settings:
     # this often. OSM rarely says, so these two decide a town's character.
     apartment_footprint: int = 150
     apartment_chance: float = 0.55
+    apartment_layout: str = "classic"
+    apartment_furnishing: int = 0
+    apartment_stair_balcony: int = 2    # 0 = off, 1 = prefer an open passage, 2 = auto
+    apartment_ground_floor: str = "auto"
     max_levels: int = 6
-    # 1 builds with the game's own tiles only, leaving Erika's Tiles out
-    # even when it is installed.
+    # 1 builds with the game's own tiles only, leaving mod tile packs
+    # (Erika's Tiles, Melos Tiles) out even when installed.
     vanilla_tiles: int = 0
     # Legacy Smart-mode threshold, retained for existing settings files.
     square_buildings: int = 15
@@ -175,6 +179,11 @@ class Settings:
     # say, and "off" builds every town the way the game's own Knox County is
     # built, which is what every map did before this knob existed.
     arch_style: str = "auto"
+
+    # Project Russia Tiles walls: auto follows the map's region, on allows them anywhere, off never.
+    # Only the Russian profile has a style that uses them, so on equals auto in what gets built;
+    # needs the mod installed.
+    project_russia_tiles: str = "auto"
 
     # How tall the buildings OpenStreetMap says nothing about come out.
     # "auto" is what the generator has always done: the kind of building and
@@ -238,7 +247,10 @@ class Settings:
         kept: dict = {}
         types = {f.name: f.type for f in fields(cls)}
         enum_options = {"building_alignment": BUILDING_ALIGNMENT_OPTIONS,
+                        "apartment_layout": APARTMENT_LAYOUT_OPTIONS,
+                        "apartment_ground_floor": APARTMENT_GROUND_FLOOR_OPTIONS,
                         "arch_style": ARCH_STYLE_OPTIONS,
+                        "project_russia_tiles": PROJECT_RUSSIA_TILES_OPTIONS,
                         "height_mix": HEIGHT_MIX_OPTIONS,
                         "landcover": LANDCOVER_OPTIONS,
                         "elevation": ELEVATION_OPTIONS,
@@ -337,6 +349,8 @@ LIMITS = {
     "spread_buildings": (0, 1),
     "apartment_footprint": (16, 4000),
     "apartment_chance": (0.0, 1.0),
+    "apartment_furnishing": (0, 1),
+    "apartment_stair_balcony": (0, 2),
     # Build 42 has 32 levels above ground (WorldEd's MAX_WORLD_LEVELS is 64,
     # -32 to 31), and the vanilla map's tallest tower reaches level 29. tbx.py
     # always puts a roof floor on top of the last storey, and the roof takes
@@ -357,6 +371,7 @@ LIMITS = {
     # Not a range at all - the page asks /api/settings for the options -
     # but every knob gets an entry so the settings form can be built blind.
     "arch_style": (0, 3),
+    "project_russia_tiles": (0, 3),
     "height_mix": (0, 4),
     # The enrichment layers. String knobs carry an entry for the form's sake.
     "landcover": (0, 3),
@@ -371,7 +386,10 @@ LIMITS = {
 }
 
 BUILDING_ALIGNMENT_OPTIONS = ("real", "smart", "rectilinear", "rectangle")
+APARTMENT_LAYOUT_OPTIONS = ("classic", "auto", "landing", "corridor")
+APARTMENT_GROUND_FLOOR_OPTIONS = ("auto", "residential", "mixed")
 ARCH_STYLE_OPTIONS = ("auto", "cn", "off")
+PROJECT_RUSSIA_TILES_OPTIONS = ("auto", "on", "off")
 HEIGHT_MIX_OPTIONS = ("auto", "low", "middle", "tall", "even")
 LANDCOVER_OPTIONS = ("worldcover", "osm", "off")
 ELEVATION_OPTIONS = ("3dep", "flat")

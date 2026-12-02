@@ -436,7 +436,6 @@ def _generate(data):
                   slowRoads=slow_roads, nativeAccelerated=native_ok,
                   **({"estimatedSeconds": est_render} if est_render else {}))
     t_render_start = time.time()
-    render_stage = "chunks" if (approx_w // 300) * (approx_h // 300) > 144 else "roads"
 
     try:
         result = renderer.render(
@@ -471,14 +470,20 @@ def _generate(data):
             terrain_only=int(settings.terrain_only),
             landcover_for=landcover_for,
             climate=(layers.climate if layers else None),
+            # The country builds the ground its own way (back alleys in GB);
+            # "Default" architecture builds every country the game's way.
+            country=(layers.region if layers and settings.arch_style != "off" else None),
             winter_look=settings.winter_look,
             elevation=(layers.elevation if layers else None),
             elevation_span=((layers.report.get("elevation_3dep") or {}).get("span_m")
                             if layers else None),
             should_stop=_stopper(map_name),
-            progress=lambda done, total: _set_progress(map_name, stage=render_stage, done=done, total=total),
+            progress=lambda done, total: _set_progress(
+                map_name, stage="chunks", done=done, total=total, fraction=None),
+            road_progress=lambda done, total: _set_progress(
+                map_name, stage="roads", done=done, total=total, fraction=None),
             render_progress=lambda frac, note=None: _set_progress(
-                map_name, stage="render", fraction=frac, note=note),
+                map_name, stage="render", done=0, total=0, fraction=frac, note=note),
         )
     except knoxstop.Stopped:
         return _stopped(map_name, "generate")
@@ -502,6 +507,8 @@ def _generate(data):
     _set_progress(map_name, stage="done")
     mapstate.stamp(str(map_dir), "generate", took=total_time)
     from_addresses = 0
+    street_infill = 0
+    street_infill_report: dict = {}
     try:
         with open(map_dir / f"{map_name}_info.json", encoding="utf-8") as f:
             applied = json.load(f)
@@ -509,7 +516,11 @@ def _generate(data):
         applied["sketch_hash"] = _sketch_signature(drawn)
         applied["edits_hash"] = _edits_signature(changes)
         applied["drawn_only"] = drawn_only
-        applied["houses_infilled"] = int(gaps.get("added", 0))
+        # houses_infilled is the street infill's own count, written by the
+        # renderer; the gap fill's is kept beside it, not over it.
+        applied["houses_from_gap_fill"] = int(gaps.get("added", 0))
+        street_infill = int(applied.get("houses_infilled", 0))
+        street_infill_report = dict(applied.get("street_infill_report") or {})
         knoxfiles.write(str(map_dir / f"{map_name}_info.json"), applied)
     except (OSError, ValueError):
         pass
@@ -542,7 +553,10 @@ def _generate(data):
         # footprints or Overture, whichever answered - and when it added
         # nothing, why not, in a sentence the window can show as it stands.
         "fromGapFill": gaps.get("added", 0),
-        "fromStreetInfill": int(gaps.get("added", 0)),
+        "fromStreetInfill": street_infill,
+        # Why street infill left gaps empty, and what it made (the infill's own
+        # reasons: generator/rendering/infill.py), for the panel under the tiles.
+        "streetInfillReport": street_infill_report,
         "gapFillWhy": gaps.get("error") or gaps.get("why") or "",
         # What the optional data layers did (knoxdata/): which applied, the
         # suggested preset from real land cover, and the region/climate read.

@@ -8,8 +8,8 @@
 const SETTING_LABELS = {
   terrain_only:        ['Terrain only (no buildings)', 'Generates terrain, roads, railways, water and vegetation without placing any buildings.'],
   zombies_per_resident:['Zombies per person', 'Each person who lived or worked here becomes this many zombies.'],
-  m2_per_person:       ['Living space (m²)', 'Per resident. Less space means more crowded homes, so more zombies. About 50 in a city, 45 in a town, 60 in a suburb.'],
-  spawn_density:       ['Horde cap', 'Most zombies one 10×10 m spot can hold. Vanilla towns peak at 10.'],
+  m2_per_person:       ['Floor area per resident (m²)', 'Per resident. Less space means more crowded homes, so more zombies. About 50 in a city, 45 in a town, 60 in a suburb.'],
+  spawn_density:       ['Zombie spawn density cap', "Maximum spawn density per 10 × 10 block of tiles, before the game's population multiplier."],
   tree_density:        ['Woodland', 'Scales tree cover everywhere: the woods, the gardens and the scrub over open ground. Trees are cover to hide in.'],
   forest_density:      ['Forests', 'Scales every wood, on top of Woodland: the ones the mapper drew and the tree cover WorldCover finds. Thick forest round a thinly planted town, or the other way about.'],
   forest_stand_m:      ['Stand size', 'How big the clumps of forest and the clearings between them are, in metres.'],
@@ -32,17 +32,21 @@ const SETTING_LABELS = {
   true_map:            ['True map generation', 'On builds every address as mapped. Off keeps the real roads, rivers, woods and terrain, but leaves out half the houses and grows the rest into proper homes with yards. Named places are always built, at the game’s size.'],
   guaranteed_rifle:    ['Guaranteed rifle', 'On leaves one military rifle on the map: in an army building if there is one, else the police station, else a gun shop, else a house on the edge of town. A real town has no checkpoints for one to spawn in.'],
   min_size:            ['Smallest building', 'Buildings narrower than this many tiles are left out.'],
-  align_streets:       ['Straighten streets', 'On turns the map so the main street grid runs along the tiles - no staircase roads. Off keeps north up.'],
-  rotate_degrees:      ['Turn the map', 'Degrees to turn the whole area before it is built, on top of Straighten streets. Use it when the automatic angle picks the wrong grid.'],
+  align_streets:       ['Align map to streets', 'On turns the map so the main street grid runs along the tiles - no staircase roads. Off keeps north up.'],
+  rotate_degrees:      ['Turn the map', 'Manual map rotation in degrees. This is added to any automatic street alignment.'],
   straight_roads:      ['Road layout', 'As mapped draws roads as they are mapped on OpenStreetMap, smoothed to remove jagged tile edges - the default. Vanilla 45° grid builds every road from the ground up on Project Zomboid’s 8-way tile grid (0°, 45°, and 90° runs only, with 45° chamfered turns and no 2:1 or curved slopes). Knox County straight lays every road in straight runs along the tiles and on 45-degree diagonals, squaring off the short kinks between runs so a street stays on one grid line or one diagonal. Vanilla curves routes them the way the game’s own B42 map draws its streets: along the tiles, 45 degrees and the 2:1 slopes, with its curves and street shapes. Built-up streets square keeps streets lined with buildings on the grid, as the buildings are, and off them. The vanilla curves choices take a few minutes on a town.'],
   include_proposed_roads: ['Proposed roads', 'On includes roads marked as proposed in OpenStreetMap, even though they may not exist yet. Off leaves them out.'],
-  max_size:            ['Largest building', 'Footprints above this are skipped.'],
-  building_mix:        ['Mix of buildings', 'How Most buildings is shared out by kind, as percentages: house=40,shop=15,industrial=13 and so on. Leave it empty and the map keeps its own mix, whatever OpenStreetMap has there. Write “preset” for a typical town’s shares. A share the map cannot fill - 15% shops where there are twenty of them - goes to the kinds that can, so the number you asked for is still built; the log says what was asked for against what the ground could give. Names: house, apartment, shop, industrial, garage, farm, school, medical, police, church, civic, other.'],
-  spread_buildings:    ['Share between towns', 'On shares Most buildings evenly between the towns and villages on the map instead of over the map as one lump. A box with two cities and ten villages has nearly all its footprints in the cities, so a ceiling takes the villages away first and leaves ten hamlets of three houses. A village that has fewer buildings than its share hands the rest to the places that can use them.'],
-  max_buildings:       ['Most buildings', 'The most buildings the whole map may hold. 0 is no ceiling. Set it and the landmarks are kept - the police station, the school, the shops - while the houses are spaced out over the whole map until the count fits, so a big map is one worth driving across rather than one paved with houses. Fewer buildings is also the surest way to make a map quicker to build and lighter to play. It is a ceiling, not a quota: the finished map can come out a little under it, because some footprints are skipped for other reasons as well - too small to furnish, off the edge, under a road. Click a building under Change what is here to see which.'],
-  apartment_footprint: ['Flats above', 'An untagged footprint this big reads as flats.'],
+  max_size:            ['Maximum building section size', 'Buildings whose longest side exceeds this many tiles are generally split into sections.'],
+  building_mix:        ['Mix of buildings', 'Set percentages by building type, for example house=40 and shop=15. Leave blank to use the OpenStreetMap mix, or enter “preset” for a typical town. Unavailable shares go to other types. Types: house, apartment, shop, industrial, garage, farm, school, medical, police, church, civic, other.'],
+  spread_buildings:    ['Share between towns', 'Distribute the building limit across towns and villages. Places that cannot use their share give it to the others.'],
+  max_buildings:       ['Maximum building count', 'The most buildings the whole map may hold. 0 is no ceiling. Set it and the landmarks are kept - the police station, the school, the shops - while the houses are spaced out over the whole map until the count fits, so a big map is one worth driving across rather than one paved with houses. Fewer buildings is also the surest way to make a map quicker to build and lighter to play. It is a ceiling, not a quota: the finished map can come out a little under it, because some footprints are skipped for other reasons as well - too small to furnish, off the edge, under a road. Click a building under Change what is here to see which.'],
+  apartment_footprint: ['Footprint threshold for flats', 'Minimum footprint area for a building without a mapped type to qualify as flats.'],
   apartment_chance:    ['Flats chance', 'How often such a footprint really becomes flats.'],
-  vanilla_tiles:       ['Vanilla tiles only', 'On builds with the game’s own art only, leaving Erika’s Tiles out even when it is installed. A map built with the mod needs the mod to look right, so this is the one to turn on before handing a map to somebody who has not subscribed.'],
+  apartment_layout:    ['Apartment layout', 'Auto chooses the stairwell layout from the footprint and mapped entrances. Ground-floor overrides can also use the new planner in Classic mode.'],
+  apartment_furnishing:['Furnishing variety', 'Varies furniture, placement and finishes between flats and floors.'],
+  apartment_stair_balcony: ['Stairs via an open gallery', 'Auto uses a shared open balcony in newer buildings when the footprint fits it. On prefers it wherever it fits.'],
+  apartment_ground_floor: ['Ground floor of flats', 'Auto preserves a commercial ground floor when the standard layout calls for one. Mixed use plans homes and street-level businesses together.'],
+  vanilla_tiles:       ['Vanilla tiles only', 'On builds with the game’s own art only, leaving mod tile packs (Erika’s Tiles, Melos Tiles) out even when installed. A map built with those mods needs them to look right, so turn this on before handing a map to somebody who has not subscribed.'],
   height_mix:          ['Height mix', 'How tall the buildings OpenStreetMap says nothing about come out. As the place is lets the kind of building and the size of its footprint decide, which is the closest to the real thing. The rest shape that guess for the skyline you want. A building whose floors OSM does record keeps them whatever this says.'],
   max_levels:          ['Tallest building', 'Storeys, up to 31 - Build 42’s height limit, less the roof. OSM heights are capped to this. Tall cities take longer to compile.'],
   room_size:           ['Room size', 'Target room area in tiles before it gets split.'],
@@ -50,7 +54,7 @@ const SETTING_LABELS = {
   building_alignment:  ['Building alignment', 'Real preserves the mapped outline. Smart squares near-grid buildings. Rectilinear aligns the dominant wall direction while keeping the footprint shape. Rectangle uses a clean box.'],
   arch_style:         ['Architecture', 'Auto reads the map\u2019s own building names: a town written in Chinese gets flat-roofed masonry blocks, taller self-built houses and walk-up flats, the way it is really built there. Chinese forces that look. Default builds every town like the game\u2019s own Kentucky.'],
   neighbourhood_tiles: ['Neighbourhood', 'How far one set of materials reaches.'],
-  style_oddity:        ['Odd one out', 'How often a building breaks from its block.'],
+  style_oddity:        ['Building style variation', 'Chance that a building uses a different architectural style from its neighbours.'],
   parking_density:     ['Parking', 'Vehicles only ever spawn in a parking stall.'],
   basement_share:      ['Basements', 'The share of houses with a basement. Schools, hospitals, police stations and the like always get one.'],
   max_basement_depth:  ['Deepest basement', 'Levels a military base may go down, up to 32. 0 builds no basements at all.'],
@@ -61,6 +65,7 @@ const SETTING_LABELS = {
   hospitals:           ['Hospitals', 'HIFLD names and sizes real US hospitals on the map. OpenStreetMap only uses the map’s own tags.'],
   hospitals_place_missing: ['Place missing hospitals', 'On stamps a hospital where OpenStreetMap has none, if the ground allows.'],
   climate_flavor:      ['Climate flavour', 'Tints the map for its real NOAA climate. US only; needs pyarrow.'],
+  project_russia_tiles: ['Russian tiles', 'Auto and On use the Project Russia Tiles walls on maps built with the Russian profile, when the mod is installed. Other regions have no style that uses them yet, so On changes nothing there. Off never uses them.'],
   winter_look:         ['Winter look', 'Auto, on or off: snow-dusted ground and bare deciduous trees where the climate is cold.'],
 };
 
@@ -98,17 +103,17 @@ const SETTING_GROUPS = {
     title: 'Roads',
     main: ['true_map', 'straight_roads', 'align_streets'],
     advanced: [
-      ['Layout', ['rotate_degrees', 'include_proposed_roads', 'seed']],
+      ['Road network settings', ['rotate_degrees', 'include_proposed_roads', 'seed']],
     ],
   },
   buildings: {
     title: 'Buildings',
     main: ['max_buildings', 'fill_gaps', 'height_mix', 'max_levels', 'arch_style',
-           'vanilla_tiles'],
+           'project_russia_tiles', 'vanilla_tiles'],
     advanced: [
       ['Which footprints', ['min_size', 'max_size', 'fill_frontage', 'building_alignment',
                             'building_mix', 'spread_buildings']],
-      ['Flats', ['apartment_footprint', 'apartment_chance']],
+      ['Flats', ['apartment_layout', 'apartment_stair_balcony', 'apartment_furnishing', 'apartment_ground_floor', 'apartment_footprint', 'apartment_chance']],
       ['Look', ['neighbourhood_tiles', 'style_oddity']],
       ['Rooms', ['room_solver', 'room_size']],
       ['Basements', ['basement_share', 'max_basement_depth']],
@@ -209,7 +214,7 @@ function settingElement(key, label, hint, values, compact = false) {
          max="${hi}" step="1" value="${values[key]}"><button type="button"
          class="dice" title="Random seed">random</button></div>`
     : isChoice
-    ? `<select data-key="${key}">${choices.map(([value, name]) =>
+    ? `<select data-key="${key}" aria-label="${label}">${choices.map(([value, name]) =>
         `<option value="${value}"${value === values[key] ? ' selected' : ''}>${name}</option>`).join('')}</select>`
     : isSwitch
     ? ''
@@ -393,8 +398,8 @@ function buildSettingsForm(values) {
     tab.dataset.tab = name;
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-controls', `setting-panel-${name}`);
-    tab.innerHTML = (group.icon ? `<span class="setting-tab-icon" aria-hidden="true">${group.icon}</span>` : '')
-      + `<span class="setting-tab-name">${group.title}</span>`
+    tab.innerHTML = KnoxDraw.icon(name)
+      + `<span class="setting-tab-name ws-clip">${group.title}</span>`
       + '<span class="setting-tab-dot" title="Changed from the defaults for this kind of place" hidden></span>'
       + '<span class="setting-tab-count"></span>';
     tab.addEventListener('click', () => {
@@ -525,7 +530,7 @@ let openedMap = null;
 let importedSettings = null;
 
 function rememberMap(map) {
-  importedSettings = null;
+  if (map) importedSettings = null;
   openedMap = map;
   if (map && map.settings) {
     openedMap.settings = { ...map.settings };
@@ -536,13 +541,13 @@ function rememberMap(map) {
   // comes back as 0.20 and would be reported as a change nobody made. The
   // knobs are measured against what they were showing, and only the ones that
   // really move are sent, so the rest keep the value the map was made with.
-  openedMap.shown = readSettings();
+  if (map) map.shown = readSettings();
   showReapply();
   // Editing is about a map that exists, so it waits for one to be open. The
   // shapes of whichever map was open before are cleared rather than left to
   // be edited into a map they do not belong to.
   if (typeof editReady === 'function') {
-    editReady(map && openedMap ? openedMap.mapName : null);
+    editReady(map ? map.mapName : null);
     editLayer.clearLayers();
     pickEdit(null);
     mapEdits = { removed: [], moved: {}, tags: {} };

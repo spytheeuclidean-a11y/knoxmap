@@ -16,6 +16,8 @@ from ..osm import ROAD_HIERARCHY_BY_CODE
 # The grime was smooth dark patches on the road that read as shadows across it,
 # so it is off; set above 0 to bring it back.
 GRIME_SHARE = 0.0
+GRIME_CELL = 5                 # tiles across one patch of wear
+FURNITURE_SEED = 4321
 # Roads at least this wide get a faded edge line down each side.
 EDGE_LINE_MIN_WIDTH = 5
 # Straight edge runs shorter than this are staircase steps on a diagonal road;
@@ -134,7 +136,8 @@ def _long_runs(mask, min_len: int, axis: int):
 
 def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
                             road_hierarchy: Image.Image | None = None,
-                            buildings: Image.Image | None = None) -> dict:
+                            buildings: Image.Image | None = None,
+                            airstrip=None) -> dict:
     """Lamps, hydrants and drains along the kerbs; grime, cracks and litter.
 
     A generated street was clean tarmac, kerb and pavement and nothing else;
@@ -142,10 +145,21 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
     diagram. They go by the kerbs already painted: a lamp stands on the
     pavement one tile back from a straight kerb with its arm over the road, a
     hydrant likewise, a drain in the gutter in front of it.
+
+    `airstrip` is the runways and taxiways: a runway is tarmac like any other
+    to this pass, so it was given street lamps reaching out over it, a drain
+    in its gutter and a bench beside it. It keeps its edge lines - a real
+    runway has those - and nothing else.
     """
     import numpy as np
 
-    rng = np.random.default_rng(4321)
+    from .noise import (global_ids_of, global_origin, global_window_ids, hash01,
+                        lattices, noise_quantiles, smooth_noise)
+
+    # Every dice roll, every priority and every spacing cell below is worked
+    # out from global tile positions, so a chunk furnishes its streets as the
+    # whole map would.
+    gox, goy = global_origin()
     ground = np.asarray(landscape.convert("RGB"))
     vp = np.array(veg.convert("RGB"))
     h, w = ground.shape[:2]
@@ -236,6 +250,9 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
         empty &= ~pick
         edge_lines += int(pick.sum())
     counts["edge lines"] = edge_lines
+    # Past the edge lines, nothing stands on a runway or beside one.
+    if airstrip is not None:
+        empty &= ~airstrip
 
     # Along each straight edge of the carriageway, road on one side: the lamp
     # stands a tile or two off the tarmac (past the kerb or on the verge) with
@@ -312,7 +329,7 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
     for edge, (sx, sy), lamp in straight:
         kerb_mask = np.all(vp == edge, axis=2) | diag_kerbs[edge]
         ys, xs = np.nonzero(kerb_mask)
-        order = rng.permutation(len(xs))
+        order = np.argsort(hash01(global_ids_of(ys, xs), FURNITURE_SEED), kind="stable")
         for i in order.tolist():
             gx, gy = int(xs[i]), int(ys[i])     # the gutter square itself
             bx, by = gx + 2 * sx, gy + 2 * sy   # past the kerb or the verge
@@ -326,6 +343,10 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
                 across = carriageway(gx, gy, sx, sy)
                 limit = next(v for width, v in SPEED_BY_WIDTH if across >= width)
                 speed = C.SPEED_SIGNS[(limit, facing)]
+            # Props share the same candidate within a kerb iteration. A
+            # successful placement ends the iteration, so occupancy cannot
+            # change between searches for that candidate.
+            spots = {}
             for what, every, colour, at, partner in (
                     ("speed", spacing.get("speed", SPEED_SIGN_EVERY), speed, (bx, by), None),
                     ("lamp", spacing.get("lamp", LAMP_EVERY), lamp, (bx, by), None),
@@ -341,31 +362,40 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
                     # gaps between them, as they do along a real street.
                     ("pole", UTILITY_POLE_EVERY.get(hierarchy, 55), pole, (bx, by), None),
                     ("drain", spacing.get("drain", DRAIN_EVERY), C.STORM_DRAIN, (gx, gy), None)):
-                if every >= (1 << 29):
+                if colour is None or every >= (1 << 29):
                     continue
                 px, py = at
                 if what in ("hydrant", "bin", "mailbox", "kiosk", "postbox"):
-                    spot = beside_the_pavement(gx, gy, sx, sy)
+                    if beside_the_pavement not in spots:
+                        spots[beside_the_pavement] = beside_the_pavement(gx, gy, sx, sy)
+                    spot = spots[beside_the_pavement]
                     if spot is None:
                         continue
                     px, py = spot
                     if near_buildings is not None and not near_buildings[py, px]:
                         continue
                 elif what in ("speed", "lamp", "pole"):
-                    spot = off_the_pavement(gx, gy, sx, sy)
+                    if off_the_pavement not in spots:
+                        spots[off_the_pavement] = off_the_pavement(gx, gy, sx, sy)
+                    spot = spots[off_the_pavement]
                     if spot is None:
                         continue
                     px, py = spot
-                if colour is None or not (0 <= px < w and 0 <= py < h):
+                if not (0 <= px < w and 0 <= py < h):
                     continue
                 # Speed signs keep a spacing per facing: the north-south roads,
                 # met first, took every cell and left east-west ones none.
-                cell = (px // every, py // every, facing if what == "speed" else None)
+                cell = ((px + gox) // every, (py + goy) // every,
+                        facing if what == "speed" else None)
                 if cell in taken[what]:
                     continue
                 # A drain takes the gutter square from its edge line; other
                 # props need an empty sidewalk or verge tile, not a road or lot.
-                if what == "drain" and not np.array_equal(vp[py, px], edge):
+                # It is the one prop that does not ask whether the square is
+                # free, so the runway has to be refused it by name.
+                if what == "drain" and (not np.array_equal(vp[py, px], edge)
+                                        or (airstrip is not None
+                                            and airstrip[py, px])):
                     continue
                 if what != "drain" and (not empty[py, px] or driveable[py, px]
                                          or not roadside[py, px]):
@@ -387,18 +417,29 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
     # Wear comes in patches, as it does on a real road and on the vanilla
     # map; picked square by square it came out as a chequerboard. Smooth noise
     # - coarse random values, blurred up to full size - gives the patches.
-    coarse = Image.fromarray((rng.random((max(1, h // 5), max(1, w // 5))) * 255).astype(np.uint8))
-    noise = np.asarray(coarse.resize((w, h), Image.BICUBIC)
-                       .filter(ImageFilter.GaussianBlur(2)), dtype=np.float32)
-    level = (np.quantile(noise[asphalt], 1 - GRIME_SHARE)
-             if GRIME_SHARE > 0 and asphalt.any() else 256)
-    pick = asphalt & empty & (noise >= level)
+    # Smooth noise over the global tile grid, cut at the noise's own quantile
+    # over the whole map (noise.noise_quantiles), so the patches line up
+    # across chunks.
+    pick = np.zeros((h, w), dtype=bool)
+    if GRIME_SHARE > 0:
+        wear = ((GRIME_CELL, 1.0),)
+        wear_lats = lattices(h, w, wear, FURNITURE_SEED + 1)
+        level = noise_quantiles(wear, FURNITURE_SEED + 1, (1 - GRIME_SHARE,), (w, h))[0]
+        xs_all = np.arange(w, dtype=np.float32)
+        for top in range(0, h, 512):
+            bottom = min(h, top + 512)
+            pick[top:bottom] = smooth_noise(np.arange(top, bottom, dtype=np.float32),
+                                            xs_all, wear_lats) >= level
+        pick &= asphalt & empty
     out[pick] = C.ASPHALT_GRIME
     empty &= ~pick
     counts["grime"] = int(pick.sum())
     # Scattered things: each square rolls once, and each kind has its own band
     # of the roll, so no square gets two.
-    roll = rng.random((h, w))
+    roll = np.empty((h, w), dtype=np.float32)
+    for top in range(0, h, 512):
+        bottom = min(h, top + 512)
+        roll[top:bottom] = hash01(global_window_ids(top, bottom, 0, w), FURNITURE_SEED + 2)
     scattered = [(asphalt, CRACK_SHARE, C.ASPHALT_CRACKS, "cracks"),
                  (pavement, LITTER_SHARE, C.LITTER, "litter")]
     if _rule_ready("Manhole cover"):
@@ -427,7 +468,8 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
             dx, dy = (0, 1) if along_y else (1, 0)
             kerb_mask = np.all(vp == edge, axis=2) | diag_kerbs[edge]
             ys, xs = np.nonzero(kerb_mask)
-            for i in rng.permutation(len(xs)).tolist():
+            order = np.argsort(hash01(global_ids_of(ys, xs), FURNITURE_SEED + 3), kind="stable")
+            for i in order.tolist():
                 gx, gy = int(xs[i]), int(ys[i])
                 # A bench leans on a straight kerb. On a road at an angle the
                 # kerb steps a square at a time, so the squares either side of
@@ -446,7 +488,7 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
                 px, py = spot
                 if near_buildings is not None and not near_buildings[py, px]:
                     continue
-                cell = (px // BENCH_EVERY, py // BENCH_EVERY)
+                cell = ((px + gox) // BENCH_EVERY, (py + goy) // BENCH_EVERY)
                 if cell in taken["bench"]:
                     continue
                 run = [(px + k * dx, py + k * dy) for k in range(len(tiles))]

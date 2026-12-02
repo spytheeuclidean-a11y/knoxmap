@@ -52,6 +52,7 @@ import sys
 
 
 import tempfile
+import time
 
 
 import xml.etree.ElementTree as ET
@@ -296,9 +297,14 @@ class Checks:
         # --fast: the checks that render and build a whole town again look at
         # this and leave early. The cheap checks always run.
         self.fast = False
+        self.last = time.perf_counter()
 
     def __call__(self, ok: bool, what: str) -> None:
-        print(("  ok    " if ok else "  FAIL  ") + what)
+        # SELFTEST_TIMES=1: tag each check with the seconds since the one before.
+        now = time.perf_counter()
+        slow = f"  [{now - self.last:.0f}s]" if _os.environ.get("SELFTEST_TIMES") and now - self.last >= 3 else ""
+        self.last = now
+        print(("  ok    " if ok else "  FAIL  ") + what + slow)
         if not ok:
             self.failed += 1
 
@@ -318,9 +324,9 @@ def dense_town() -> list:
                          [(40, i * 70), (560, i * 70)]))
     for bx in range(1, 7):
         for by in range(1, 7):
-            x0, y0 = bx * 70 + 6, by * 70 + 6
+            x0, y0 = bx * 70 + 9, by * 70 + 9
             for n in range(7):
-                x = x0 + n * 7.5
+                x = x0 + n * 7.2
                 feats.append(way({"building": "house"}, box(x, y0, x + 7, y0 + 10)))
     for tags, corner in (({"amenity": "police", "name": "Town Police"}, (90, 300, 102, 309)),
                          ({"amenity": "fire_station", "name": "Fire Station"}, (120, 300, 133, 310)),
@@ -363,10 +369,17 @@ def _dense(check, work, renderer, build, Settings) -> None:
 
     true_rows, _ = got[1]
     laid_rows, laid_out = got[0]
-    n_true, n_laid = len(houses(true_rows)), len(houses(laid_rows))
+    # As mapped these are three-tile boxes, which the build now calls sheds
+    # (too_small_for_rooms); they are still the houses OSM drew.
+    mapped = [r for r in true_rows if r["kind"] in ("house", "shed")]
+    # Terraces drawn shoulder to shoulder overlap by a tile; the ones a neighbour
+    # cuts to scraps are refused as built ("cut"), but were still mapped.
+    with open(os.path.join(got[1][1], "dense_left_out.csv"), encoding="utf-8") as f:
+        cut = [r for r in _csv.DictReader(f) if r["reason"] == "cut" and r["building"] == "house"]
+    n_true, n_laid = len(mapped) + len(cut), len(houses(laid_rows))
     check(0.25 <= n_laid / max(1, n_true) <= 0.75,
           f"about half the houses are left out ({n_laid} of {n_true} kept)")
-    rooms_true, rooms_laid = median_rooms(houses(true_rows)), median_rooms(houses(laid_rows))
+    rooms_true, rooms_laid = median_rooms(mapped), median_rooms(houses(laid_rows))
     check(rooms_laid >= rooms_true + 2,
           f"and the ones that stay are proper houses "
           f"({rooms_true} rooms each as mapped, {rooms_laid} laid out for the game)")
@@ -455,16 +468,24 @@ def main(argv: list[str]) -> int:
         check(colours.get(C.PALE_CONCRETE, 0) > 0, "streets have pavements")
         print("bridges and monuments")
         import json as _json
+
+        from generator import structures as _structures
         raised = _json.load(open(os.path.join(out, "selftest_structures.json"), encoding="utf-8"))
         tiles = raised["tiles"]
-        check(any(t[3] == "Floor" and t[4].startswith("ramps_01") and t[2] == 0 for t in tiles)
-              and any(t[3] == "Floor" and t[2] == 1 for t in tiles),
-              "the flyover climbs on ramps to a deck a storey up")
         proj = renderer.Projector.build(SOUTH, WEST, NORTH, EAST, 1.0, -angle)
-        ax, ay = proj.to_px(*_ll(510, 400))
-        under = {ground.getpixel((int(ax) + dx, int(ay) + dy)) for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
-        check(C.DARKEST_ASPHALT not in under,
-              "the avenue runs on under the flyover instead of meeting it")
+        if _structures.ENABLE_FLYOVERS:
+            check(any(t[3] == "Floor" and t[4].startswith("ramps_01") and t[2] == 0 for t in tiles)
+                  and any(t[3] == "Floor" and t[2] == 1 for t in tiles),
+                  "the flyover climbs on ramps to a deck a storey up")
+            ax, ay = proj.to_px(*_ll(510, 400))
+            under = {ground.getpixel((int(ax) + dx, int(ay) + dy)) for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+            check(C.DARKEST_ASPHALT not in under,
+                  "the avenue runs on under the flyover instead of meeting it")
+        else:
+            check(raised.get("bridges", 0) == 0
+                  and not any(t[3] == "Floor" and t[4].startswith("ramps_01")
+                              and t[4] != _structures.BLOCK and t[2] == 0 for t in tiles),
+                  "elevated flyover bridges are disabled")
         bx, by = proj.to_px(*_ll(556, 455))
         cx, _ = proj.to_px(*_ll(567, 455))
 

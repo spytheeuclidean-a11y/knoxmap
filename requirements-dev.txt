@@ -12,6 +12,8 @@
 # awkward (`python -m pytest tests/test_placement.py -k leftovers`).
 ruff==0.17.4
 pytest==8.4.2
+# Runs the suite in parallel (addopts -n auto in pyproject.toml): ~30 min -> ~9.
+pytest-xdist==3.8.0
 
 # Where the tests do not reach. Report-only in checks.yml for now: the number
 # is worth having, a gate on it before anyone has read it is not.

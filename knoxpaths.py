@@ -928,6 +928,18 @@ def workshop_mod_installed(workshop_id: str, folder: str) -> bool:
 
 ERIKAS_TILES_WORKSHOP_ID = "3346506593"
 ERIKAS_TILES_MOD_ID = "Erikas_Tiles"
+MELOS_TILES_WORKSHOP_ID = "2879745353"
+MELOS_TILES_MOD_ID = "melos_tiles_for_miles_pack"
+PROJECT_RUSSIA_WORKSHOP_ID = "3832384016"
+PROJECT_RUSSIA_MOD_ID = "projectrussia_tiles_b42"
+WINGSMITH_WORKSHOP_ID = "3822736282"
+WINGSMITH_MOD_ID = "Wingsmith"
+LV200_AIRLINER_WORKSHOP_ID = "3824463369"
+LV200_AIRLINER_MOD_ID = "LV200Airliner"
+AIRPORT_REQUIRED_MODS = (
+    (WINGSMITH_MOD_ID, WINGSMITH_WORKSHOP_ID),
+    (LV200_AIRLINER_MOD_ID, LV200_AIRLINER_WORKSHOP_ID),
+)
 
 
 def erikas_tiles_media() -> Path | None:
@@ -948,6 +960,75 @@ def erikas_tiles_ready() -> bool:
     tools = mapping_tools_dir()
     return bool(erikas_tiles_media() and tools and
                 _exists(tools / "Tiles" / "2x" / "walls_decoration_paintings_erika_01.png"))
+
+
+def melos_tiles_media() -> Path | None:
+    """The media folder of Melos Tiles for Miles, if the mod is on this PC."""
+    for lib in _steam_libraries():
+        base = lib / "steamapps" / "workshop" / "content" / "108600" / MELOS_TILES_WORKSHOP_ID
+        if not _is_dir(base):
+            continue
+        for media in base.glob("mods/*/common/media"):
+            if _exists(media / "texturepacks" / "melos_tiles_for_miles1.pack"):
+                return media
+    return None
+
+
+def melos_tiles_ready() -> bool:
+    """Melos Tiles is installed and its sheets are in the map tools, so
+    buildings may use them (Setup extracts them)."""
+    tools = mapping_tools_dir()
+    return bool(
+        melos_tiles_media()
+        and tools
+        and _exists(tools / "Tiles" / "2x" / "melos_tiles_wall_deco_01.png")
+        and _exists(tools / "Tiles" / "2x" / "melos_tiles_walls_commercial_01.png")
+    )
+
+
+def project_russia_media() -> Path | None:
+    """The media folder of Project Russia Tiles, if the mod is on this PC.
+    Unlike Melos it has no common/ folder."""
+    for lib in _steam_libraries():
+        base = lib / "steamapps" / "workshop" / "content" / "108600" / PROJECT_RUSSIA_WORKSHOP_ID
+        media = base / "mods" / PROJECT_RUSSIA_MOD_ID / "media"
+        if _exists(media / "texturepacks" / "PRtiles.pack"):
+            return media
+    return None
+
+
+def project_russia_mod_dir() -> Path | None:
+    """The Workshop folder of Project Russia Tiles (the one holding mod.info)."""
+    media = project_russia_media()
+    return media.parent if media else None
+
+
+def project_russia_layout_bare() -> bool:
+    """The Workshop copy has neither 42/ nor common/, which Build 42 needs
+    before it lists a mod."""
+    mod = project_russia_mod_dir()
+    return bool(mod) and not _exists(mod / "42") and not _exists(mod / "common")
+
+
+def project_russia_shim_needed() -> bool:
+    """The mod is installed in that bare layout and there is no local copy of
+    it in the Zomboid mods folder yet (Setup makes a link-only one)."""
+    return (project_russia_layout_bare()
+            and not os.path.lexists(zomboid_user_dir() / "mods" / PROJECT_RUSSIA_MOD_ID))
+
+
+def project_russia_ready() -> bool:
+    """Project Russia Tiles is installed and its sheets are in the map tools.
+
+    One interior and one exterior sheet stand for the set: a partial Setup
+    extract can hold the first without the walls a building is drawn from."""
+    tools = mapping_tools_dir()
+    return bool(
+        project_russia_media()
+        and tools
+        and _exists(tools / "Tiles" / "2x" / "edit_ddd_RUS_Walls_house.png")
+        and _exists(tools / "Tiles" / "2x" / "podjezd_walls_outside_1.png")
+    )
 
 
 def elevators_mod_installed() -> bool:

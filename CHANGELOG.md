@@ -1,3 +1,315 @@
+## 1.8.7.2
+
+- **Melos and Erika tiles, larger garages, foyers and lived-in exteriors**
+  (#171, with #172 and #174 merged in; `knoxbuild/`, `generator/`).
+  - **Melos Tiles and Erika's Tiles** are read from their own `.tiles` files
+    and a 334-sheet catalogue. Buildings split roughly 18% Melos, 15% Erika and
+    the rest vanilla, with hipped or flat roofs on houses that use the mod walls.
+  - **Attached garages** are at least 5x5 so a full-size car fits; detached
+    garages are no longer shrunk below that. Houses without a garage can get a
+    roofed carport, a front porch or a back deck, and exterior wall lights and
+    AC units on the walls that face the camera.
+  - **Basements** put the stairwell against a wall where they can and keep a
+    one-tile ring round it clear of furniture. Wall art and posters are half as
+    dense.
+- **A chunked render matches the whole-map render** (#172). A map rendered in
+  chunks differed from the same map rendered whole (47% of vegetation tiles on
+  the 550x550 test map), so how a map looked depended on its size and the
+  chunk seams showed. Seeds, ids and density cuts no longer depend on a
+  chunk's own size or origin.
+- **Maps and workspace**
+  - **Switching maps, Auto placement and desktop downloads** (#179): a new
+    draft is detached from the map opened before it, Auto stops before Build if
+    Standalone placement is refused, a name with no supported characters gets a
+    usable identifier, and one click on the desktop download saves one ZIP.
+  - **Workspace polish** (#185): rows, progress and status bars stay stable when
+    labels grow, Tools and Properties have line icons, the 2.5D controls fit two
+    rows, and named places and saved-area actions appear when available.
+  - **Standalone label** (#189) stays visible in a narrow workspace, and the
+    progress card (#191) no longer reserves three lines for detail text that
+    is empty.
+  - **Launcher** (#190): `KnoxMap.bat` calls `Setup.bat` by its own folder, so
+    the repair step works when Windows does not search the current directory.
+  - **Fences** (#184): surveyed fence lines are kept alongside paved roads, open
+    at road crossings, clipped to the map outline and carried through quadrant
+    builds. Fence types and heights have drawing presets, and an optional
+    `fence_tiles.json` profile names external fence tiles. Existing projects
+    need a fresh Generate before Build.
+- **Speed and shared code**
+  - **Road preparation** (#182) is one implementation for both render paths,
+    with cancellation checks during routing; the output matched the old paths
+    byte for byte.
+  - **Road props, sparse TBX exports and cache scans** (#183): road props
+    508 ms to 192 ms, sparse structure TBX exports 116 ms to 36 ms, and a
+    2,000-file cache scan 463 ms to 180 ms.
+  - **Shop furniture** (#181) shares door clearance, placement and checkout
+    layout across the general, jewelry, electronics and gun shops; the output
+    is unchanged.
+  - **knoxroute strip worker** (#176) is shared; the footprint check and
+    release manifest were updated for it.
+  - **#188** merged #179 to #185 together and resolved their conflicts.
+- **Clean-up**
+  - Seven unused functions removed (#180), the shadowed `PRIVATE_ROOMS` in
+    `openings.py` (#177), the package-level setattr forwarder in the layout
+    package (#178), Erika's asset-family prefixes named once (#186) and a dead
+    `dryer` entry in `FRONT_CLEAR_ROLES` (#187). No behaviour change.
+- **Wall AC units stay off garage doors** (#192, `knoxbuild/yards.py`). A house's
+  door list leaves out its garage doors, so an AC unit could be placed on one.
+  Garage door tiles are avoided now, with the same one-tile margin as other doors.
+- **More house cellar types** (#193, `knoxbuild/basements.py`,
+  `knoxbuild/layout/`).
+  - Six new cellars: home gym (treadmills and weights when the room is big
+    enough), utility room, games room, guest suite, study and playroom.
+  - Floors follow the room: store rooms are always bare concrete, laundries
+    concrete or grey tile, bathrooms tiled, living areas carpet or wood.
+  - A house cellar's bare walls are drawn from grey block, painted block and
+    three plaster colours by its seed.
+  - A small gym falls back to a plain store-room set, and a bar needs a large room
+    to get its counter.
+- **The front door opens into a whole entry hall** (#194,
+  `knoxbuild/layout/openings.py`). A 2x2 foyer used to be cut out of the room the
+  door opens into, leaving a room inside a room. That room is now the hall. A
+  house's only kitchen, bathroom, bedroom or living room passes its kind to the
+  largest spare room instead of being lost.
+- **Carports have two posts at each corner** (#195, `knoxbuild/yards.py`). A
+  second post stands one tile in along the drive, so a carport has 8 posts, not
+  4. The open end stays clear for cars. No thicker post sprite exists in the
+  base game or the tile mods.
+
+- **Drainage, disused track and breakwaters: ground that was mapped and dropped**
+  (#173, #174, `generator/osm.py`, `generator/rendering/landcover.py`, `generator/renderer.py`,
+  `generator/rendering/roads.py`, `generator/chunked.py`,
+  `generator/rendering/infill.py`, `generator/rendering/widths.py`,
+  `tests/test_discarded_features.py`).
+  - **Drains, ditches, dams and weirs** were asked for and then answered with
+    nothing: `waterway` was fetched for every value, and only `river`,
+    `riverbank`, `canal` and `stream` got an answer. They are a dry channel of
+    clay now, drawn at their own width - a drain 1.5 m, a ditch 2.5 m - rather
+    than the 3 m fallback that made a field ditch as wide as a lane.
+    Deliberately **not** `C.WATER`: that colour is how the passes below know to
+    keep zombies out, turn doors away and stand no street furniture, so a
+    roadside ditch painted as water came out as a swimming pool nobody lived
+    beside.
+  - **Disused track** was painted as a working line: steel, sleepers and bare
+    ballast were laid down a railway nobody runs on. It keeps its bed and loses
+    its steel, in dirt with grass through it, and the section fitting no longer
+    plans tiles that would not be drawn. A **preserved** railway is left alone,
+    however disused it sounds: a heritage line is preserved because it still
+    runs trains on that steel.
+  - **Breakwaters and groynes** were piers: the same pale concrete, and the same
+    railing following the top of a walkway. They are rubble now, and no railing
+    follows them.
+  - All three reuse colours already bound to a tile rule. A new colour needs a
+    new rule in `Rules.txt`, and a rule naming artwork the player's Build 42
+    does not have stops the BMP-to-TMX conversion outright
+    (`worlded/patch_rules_b42_trees.py`), so the palette was the constraint here
+    and not the drawing.
+
+## 1.8.7.1
+
+- **Houses: halls, box rooms, dumpsters, fridge walls, jewelry rows and footprint shapes**
+  (#161, `knoxbuild/layout/furnishing.py`, `knoxbuild/works.py`, `knoxbuild/yards.py`, `knoxbuild/interiors.py`, `knoxbuild/footprint.py`, `knoxbuild/build.py`, `knoxbuild/why.py`, `generator/rendering/infill.py`).
+  - **Dumpsters** only stand on a south or east wall with both tiles inside the wall and clear ground at either end and in front, so they stop clipping corners, windows and alleys.
+  - **House halls** are furnished: up to 8 pieces along the inner walls, with every door and the stairs still reachable. A house's box room that is a way through gets shelves or a dresser rather than staying bare.
+  - **Shop coolers** are capped by room and building size, back wall first, and the wall continues as shelving. **Jewelry stores** get rows of glass cases with aisles instead of cases round every wall.
+  - **Footprint shapes:** once roads, neighbours and lots have cut a footprint, spurs are trimmed and only its biggest piece kept. A building left under 55% of what was drawn, or under 65% of its convex hull, is skipped with the new reason `cut`.
+  - **Footprint-file buildings on roads** that are more than half on a carriageway are dropped, and street-infill lots are squared to the tile axes, trimmed instead of dropped at corners, and given a neighbour's L or T outline. The results panel shows a "Street infill" report.
+  - **Small houses are sheds:** a house footprint with both sides 6 tiles or less is built as a shed.
+
+- **Attached garages on houses**
+  (#162, `knoxbuild/layout/openings.py`, `knoxbuild/layout/assemble.py`, `knoxbuild/yards.py`). About 30% of houses with room for one (80+ ground-floor tiles, 4+ rooms, a known street side) get an integral garage on the street front with a three-tile garage door and a tarmac drive to the road.
+
+- **Mapped entrances and rooms, and a flats planner**
+  (#163, `knoxbuild/layout/flat_planning.py`, `knoxbuild/layout/access.py`, `knoxbuild/layout/mixed_ground.py`, `knoxbuild/layout/lift_core.py`, `knoxbuild/layout/balconies.py`, `knoxbuild/pedestrian_access.py`, `knoxbuild/street_context.py`, `knoxbuild/uses.py`, `knoxbuild/settings.py`).
+  - Mapped entrances are bound to their facade first; closed, locked or foot-restricted doors are kept out of automatic placement, and a mapped door that could not be placed is reported.
+  - Flats are planned from stair and lift access outward, with landings, corridors, an optional open gallery and balconies. Ground floors can be shops, flats or mixed.
+  - Mapped rooms above the ground floor (a school's classrooms and bathrooms) now reach the shared planner.
+  - New **Settings -> Buildings -> Flats** options: Apartment layout (Classic is the default), ground floor of flats, stairs via an open gallery, and furnishing variety (off by default).
+
+- **Faster rendering**
+  (#164, #165, #166, `generator/renderer.py`, `generator/rendering/`). Woodland clearing around buildings skips footprints with no woodland nearby and projects outlines in one batch; roadside furniture searches each kind of position once per kerb; the road hierarchy is built in a background thread while the road details are painted. On a 7 x 13-cell test map the three passes went from 11.68 s to 4.89 s, 4.81 s to 3.65 s, and the full render from 35.83 s to 31.85 s. Outputs matched byte for byte. The renderer's peak memory rose from 644 MiB to 668 MiB.
+
+- **Household personas**
+  (#167, `knoxbuild/personas.py`, `knoxbuild/layout/furnishing.py`). A home draws one of 25 ways of living (pianist, runner, lifter, gamer, bookworm, home office, green thumb, collector, host, hoarder, minimalist, students, young parents, handyman, prepper and more), and about a quarter get a second. A persona changes what a room's wishlist asks for and what a spare office or storeroom becomes; the furnisher still places each piece where it fits. Picks are seeded per home, so every storey agrees. Hall furniture takes the persona's pieces, and `_furnish_hallway` now keeps all the bare hall floor connected.
+
+- **Garage interiors, roofs and gables; benches; wall art**
+  (#169, `knoxbuild/layout/furnishing.py`, `knoxbuild/layout/core.py`, `knoxbuild/layout/assemble.py`, `knoxbuild/tbx.py`, `knoxbuild/yards.py`).
+  - A house's garage has a concrete floor and keeps steel racking, filing cabinets and crates instead of dressers and counters. Mechanic bays in other buildings get concrete floors too.
+  - A garage's narrow side is made odd so its 30-degree roof covers the whole width with no flat strip. Gables use the caps of the house style built of the same wall, so brick garages no longer have cream gables.
+  - Benches by doors were drawn reversed on south and east walls; the two halves are now in the right order.
+  - Pictures, mirrors, posters and corkboards are dropped from behind tall furniture (bookcases, wardrobes, fridges). Dressers, counters, tables and seats keep theirs.
+  - Not done: a garage wider than 11 tiles across still gets a flat strip.
+
+- **Fix: undefined `rng` in the house hallway call, and flyover and selftest changes**
+  (#168, `knoxbuild/layout/furnishing.py`, `generator/structures.py`, `tools/selftest.py`). The call added in #163 passed a name that is only assigned later in the room loop, so `ruff` failed and a hallway built there would have raised. `tools/selftest.py` can now tag any check taking 3 s or more when run with `SELFTEST_TIMES=1`.
+
+## 1.8.7
+
+- **Airports**
+  (`generator/osm.py`, `generator/renderer.py`, `generator/rendering/landcover.py`,
+  `generator/rendering/widths.py`, `generator/rendering/furniture.py`,
+  `knoxbuild/build.py`, `knoxbuild/catalog.py`, `knoxbuild/fences.py`).
+  `aeroway` was neither downloaded nor painted, so an airfield came out as a
+  field with service roads across it.
+  - **The field is laid:** runways, taxiways, aprons and the aerodrome are
+    fetched and painted, runway over everything it crosses, and the aerodrome
+    is fenced.
+  - **The runway has its pale shoulder**, as the game's own airfield does.
+    `RUNWAY_SHOULDER_M` was written down and nothing painted it, so thirty
+    metres of bare tarmac in a field read as a very wide road.
+  - **Nothing grows between the runways.** The passes that scatter trees and
+    scrub over open grass had the largest sheet of open grass in the town to
+    work with, and the strip came out lined with trees on both sides. The
+    mapper's own woods inside the fence still stand.
+  - **Nothing stands beside the runway.** Street furniture goes by the tarmac,
+    not by what the tarmac is for, so a runway was given lamps reaching out
+    over it and a drain in its gutter. It keeps its edge lines.
+  - **A taxiway is marked yellow down the middle**, which is what tells it
+    from the runway it leads to when both are the same grey. Markings still
+    need the way to run along the tile grid: a diagonal runway gets none,
+    because the game ships no diagonal paint.
+  - **A hangar is one span:** one tall storey however high the mapper measured
+    it, one room rather than a row of offices and stockrooms, a flat bare roof
+    rather than a distribution shed's air handling units, pale walls and a
+    pane every tile. A terminal and a control tower are built as civic
+    buildings, and a hangar holds a hangar's worth of people, not an office
+    block's.
+  - **Aircraft parked on the aprons**
+    (`knoxbuild/aircraft.py`, `tools/make_map_mod.py`). [RKC]WINGSMITH
+    Aircraft is a framework, and every aircraft mod on it lists the places
+    one is found - all of them on the game's own map, so a generated
+    airfield stood empty however many were installed. The map mod now ships
+    a small Lua that hands the same thing to every registered aircraft:
+    stands on this map's biggest aprons, clear of the buildings, as absolute
+    world tiles - two to an airfield, since the mod puts one aircraft on
+    each place it is given and marks it done for every aircraft mod, and a
+    map with two airfields gets two at each. It does nothing at all without Wingsmith, and the aircraft
+    mod still checks each spot is clear before it puts anything on it.
+
+    A standalone map gets them too. Wingsmith switches spawning off for the
+    whole world unless the map it is playing names `Muldraugh, KY`, because
+    every place it knows is on the game's own map - and a standalone map
+    does not name Muldraugh at all, so none of this was ever reached. The
+    stands are on this map, so when this map is the one being played it is
+    told to carry on, and nobody else's world is touched.
+
+  - **A runway no longer looks like a very wide street**
+    (`generator/rendering/landcover.py`). It was painted the same grey as an
+    ordinary road and carried the same markings, so on the ground there was
+    nothing left to tell them apart. It is now the darkest surface the
+    palette has, between its pale shoulders, with the threshold bars at each
+    end - a silhouette nothing else on the map has. The taxiway keeps the
+    lighter grey, so those two read apart as well. (`DARK_ASPHALT`, not
+    `DARKEST_ASPHALT`: measured off `blends_street_01`, what the names map
+    to through Rules.txt runs PALE_CONCRETE 127, DARKEST_ASPHALT 122,
+    MEDIUM_ASPHALT 112, DARK_ASPHALT 102, so the darkest surface is the one
+    called dark and the palest is the one called concrete.)
+  - **The piano keys at each runway end**
+    (`generator/rendering/airfield.py`). A runway with nothing on it but a
+    centre line is a very wide road, and standing on one you could not tell
+    an airfield from a dual carriageway. Each end now carries the block of
+    threshold bars across its full width, and a long strip the pair of
+    aiming-point bars 300 m in. They are painted into the ground as pale
+    concrete rather than laid as line tiles: the game ships painted lines
+    for the north and west edge of a square and none on the diagonal, which
+    is where half of all runways land, and a ground marking rasterises at
+    any angle the way a road does. Wider than the real thing on purpose -
+    a 1.75 m stripe is one tile at 2 m a tile and reads as nothing.
+  - **A runway is one straight line on the Vanilla 45-degree grid**
+    (`generator/vanilla_grid.py`). Aeroway was the only thing left on the map
+    still rasterised at whatever angle the real one runs, so beside streets
+    snapped to 45 degrees the airfield was a set of ragged staircases. It
+    does not go through the street router - that answers a heading it cannot
+    make with a chamfer, and Bowman Field's two runways came back as
+    fourteen and twelve alternating legs - so a straight runway or taxiway is
+    laid as one straight line on the nearest of the eight headings, keeping
+    its length and its middle, and one that genuinely bends is left as the
+    map has it.
+  - **A hangar stands on a yard, not in a garden**
+    (`knoxbuild/yards.py`, `knoxbuild/works.py`). The passes that name the
+    kinds keeping their hard ground listed the works and the garage and not
+    the hangar, so it came out with a bed of shrubs and flowers against the
+    wall an aircraft is rolled through.
+
+- **Maps no longer land on top of the ones already installed**
+  (`knoxbuild/world.py`). Two fixes to the same thing:
+  - A compiled cell is named `<x>_<y>.lotheader`, the way the game's own
+    maps are. The pattern that read them back wanted a base name in front
+    of that, which nothing writes, so the scan found nothing at all and
+    every map was laid down on 70,0 over whatever was already there -
+    which is the one thing the packing exists to prevent.
+  - A map mod from the Workshop sits outside the Zomboid folder, so
+    looking only there missed every subscribed map. Steam's own library
+    folders are read as well now. The aircraft mods are what brought this
+    up: [RKC]BOEING 737-200 carries a cabin map at cell 100,9, inside the
+    run a second or third map would otherwise be given.
+
+- **Streets are as wide as the game's own**
+  (`generator/rendering/widths.py`, `generator/renderer.py`,
+  `generator/rendering/roads.py`, `generator/rendering/shape.py`,
+  `generator/rendering/parking.py`). The widths are in metres and divided by
+  the map's scale, so at 2 m a tile a 6 m street came out three tiles: one
+  car, no room to pass, and a town that read as a plan of itself rather than
+  a place. Measured on the squares of the game's own Muldraugh, the median
+  street is 8 tiles of asphalt - vanilla's roads are wider than the real
+  ones they stand for, because two cars have to pass on them. A road is now
+  never narrower than that, whatever the scale makes of its width, and the
+  pavement and verge are added after the floor so the kerbs, the road
+  hierarchy and the map's shape still agree about where the road ends. On a
+  2 m map the median street goes from 4 tiles to 9. A tagged `width=` or
+  `lanes=` still wins where it is wider.
+
+- **Airport runway markings, terminals, T-hangar bays, in-game map & required mods**
+  (#156, `generator/rendering/airfield.py`, `generator/rendering/widths.py`,
+  `knoxbuild/build.py`, `knoxbuild/interiors.py`, `knoxbuild/layout/assemble.py`,
+  `knoxbuild/worldmap.py`, `knoxpaths.py`, `tools/make_map_mod.py`, `web/system.py`).
+  - **FAA/ICAO runway markings and shoulders:** Narrowed `RUNWAY_SHOULDER_M` to
+    `3.5 m` and added angle-invariant side/edge stripes, split threshold piano
+    keys, dashed runway centerlines, aiming point bars, touchdown zones, and
+    taxiway hold-short bars on both line- and polygon-mapped runways.
+  - **Dedicated airport terminals:** Promoted `aeroway=terminal`,
+    `building=airport_terminal`, concourses, named terminal/FBO buildings, and
+    one compact untagged airfield building to `"terminal"` with glass curtain
+    walls, open concourse halls (no office cubicles), check-in/gate counter
+    banks, rows of gate waiting seating, baggage counters, and terminal amenities.
+  - **T-hangar bays & furnished wide hangars:** Split long narrow T-hangar rows
+    into individual ~14-tile aircraft bays with 3-tile roll-up bay doors and
+    clear aircraft stalls; added floor maintenance & cargo bays to wide
+    hangars; classified untagged `airfield`/`apron` buildings as hangars.
+  - **In-game world map & required mods:** Draws runways, taxiways, aprons,
+    airfields, and terminals on the in-game world/paper map, and automatically
+    requires `[RKC]WINGSMITH Aircraft` (`Wingsmith`, `3822736282`) and
+    `[RKC]BOEING 737-200 / RV-HOPE` (`LV200Airliner`, `3824463369`) in
+    `mod.info`, `SERVER SETUP.txt`, and `/api/server-setup` for maps with
+    airports.
+
+## 1.8.6.4
+
+- **Chunked large-map buildings, lighter compile workers, and Auto mode**
+  (#145, `knoxbuild/chunked_build.py`, `knoxbuild/build.py`, `knoxbuild/bitmaps.py`, `tools/map_source.py`, `templates/index.html`, `static/js/app.js`, `static/js/shell.js`).
+  - Splits building generation on maps larger than 12x12 cells into 4, 8, or 16+ quadrants along exact 300-tile cell boundaries with streaming bitmap slicing/stitching (`read_window()` / `write_window()`).
+  - Speeds up and lightens Python cell-source workers (`Rules.txt`/`Blends.txt` caching, `uint32` arrays, capped default workers) and adds **Auto** mode (with **Standalone** option) to run Generate, Build, Compile, and Install in sequence.
+
+- **Wall-hugging stairs, skyscraper stair cores, and Rust footprint placement**
+  (#146, `knoxbuild/layout/furnishing.py`, `knoxbuild/layout/assemble.py`, `knoxbuild/tower.py`, `knoxbuild/footprint.py`, `rust/knoxroute/src/footprints.rs`).
+  - Places stairs flush against a shaft wall (with opposite-wall fallback to avoid trapped doors), adds open-side stairwell railings (`_add_stair_railings()`), and gives skyscrapers a dedicated 1-tile-wide enclosed stair core.
+  - Ports the building footprint placement loop to `knoxroute --footprints` (`FootprintSession`) with bit-for-bit parity and automatic Python fallback.
+
+- **Native Rust cell-source compiler worker**
+  (#147, `rust/knoxlots/src/worker/`, `tools/native_source.py`, `tools/map_source.py`, `tools/compile_map.py`). Compiles KnoxMap cell sources natively in `knoxlots` for faster map compilation, with Python fallback when unavailable.
+
+- **Complete Russian and Spanish 1.8.6 localization**
+  (#148, #150, `lang/russian.txt`, `lang/espanol.txt`, `lang/english.txt`, `knoxbuild/designer.py`, `static/js/i18n.js`, `tools/make_lang_template.py`, `.knoxmap_files.json`). Completes Russian workspace and building editor translations, updates Spanish 1.8.6 translation coverage, and updates `.knoxmap_files.json`.
+
+- **Valid stair landings, exterior door depth, and wrapped top-floor railings**
+  (#149, `knoxbuild/layout/assemble.py`, `knoxbuild/layout/furnishing.py`, `knoxbuild/layout/openings.py`, `knoxbuild/tbx.py`, `knoxbuild/audit.py`). Ensures multi-storey staircases always land in a valid room (never onto a roof or 1-tile hall), trims upper-floor stairwell railings and wraps the top-floor far end, and avoids 1-tile-deep exterior doors.
+
+- **Reworked gun, jewelry, and electronics store interiors and chunked basement fixes**
+  (#152, `knoxbuild/interiors.py`, `knoxbuild/layout/shops.py`, `knoxbuild/uses.py`, `knoxbuild/chunked_build.py`). Increases retail gun store frequency, reworks gun, jewelry, and electronics store interiors, and preserves basement `levels`/`base_level` and `*_bsmt.tbx` placements across chunked quadrants.
+
+- **Native source worker and FootprintSession hardening**
+  (#153, `tools/native_source.py`, `tools/compile_map.py`, `knoxbuild/footprint.py`, `knoxbuild/build.py`, `tests/test_native_source.py`). Verifies plain 24-bit BMP pairs before selecting the native worker, uses system temp directories, logs `FootprintSession` fallback warnings, and expands Rust-vs-Python parity and constant-sync tests.
+
 ## 1.8.6.3
 
 - **Open map attribution links in the system browser**

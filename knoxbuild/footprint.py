@@ -8,6 +8,10 @@ and notches. Rectangle uses the minimum rotated rectangle as a clean box.
 from __future__ import annotations
 
 import math
+import os
+import struct
+import subprocess
+import sys
 
 import numpy as np
 import shapely
@@ -18,6 +22,9 @@ from shapely.geometry import Polygon
 SNAP_DEGREES = 8.0
 # A footprint filling this share of its rotated rectangle is a rectangle.
 RECTANGULAR_ENOUGH = 0.86
+# A house is boxed (Smart) when its outline fills this much of its smallest
+# enclosing rectangle: less is a deliberate wing or a courtyard, not a notch.
+HOUSE_BOX_FILL = 0.6
 MIN_TILES = 16
 RECTILINEAR_SIMPLIFY_TOLERANCE = 1.0
 
@@ -175,7 +182,7 @@ MIN_ROOM_SIDE = 5
 
 
 def split_row(fp: "Footprint", unit_tiles: int,
-              min_tiles: int = MIN_TILES) -> list["Footprint"]:
+              min_tiles: int = MIN_TILES, min_unit: int = 1) -> list["Footprint"]:
     """Cut a long footprint into one footprint per unit along its length.
 
     A row of shops or a terrace of houses is usually one polygon in
@@ -188,14 +195,24 @@ def split_row(fp: "Footprint", unit_tiles: int,
 
     The cuts are made on tile boundaries with no gap between units, so the row
     still covers exactly the tiles the real building covers.
+
+    No unit is cut narrower than `min_unit`: fewer, wider units instead.
     """
     along_x = fp.width >= fp.height
     length = fp.width if along_x else fp.height
-    units = max(1, int(round(length / max(1, unit_tiles))))
+    units = max(1, min(int(round(length / max(1, unit_tiles))), length // max(1, min_unit)))
     if units < 2:
         return [fp]
-    out: list[Footprint] = []
     edges = [round(length * k / units) for k in range(units + 1)]
+    return split_at(fp, edges, min_tiles)
+
+
+def split_at(fp: Footprint, edges: list[int], min_tiles: int = MIN_TILES, *,
+             along_x: bool | None = None) -> list[Footprint]:
+    """Slice a footprint at tile boundaries, along its long axis by default."""
+    if along_x is None:
+        along_x = fp.width >= fp.height
+    out: list[Footprint] = []
     for a, b in zip(edges, edges[1:]):
         if b - a < MIN_ROOM_SIDE:
             continue
@@ -213,7 +230,7 @@ def split_row(fp: "Footprint", unit_tiles: int,
         x0 = fp.x0 + (a if along_x else 0) + int(cols[0])
         y0 = fp.y0 + (0 if along_x else a) + int(rows[0])
         out.append(Footprint(x0, y0, part, fp.angle,
-                     fp.short_side, fp.long_side / units,
+                     fp.short_side, fp.long_side / (len(edges) - 1),
                      fp.point_origin, fp.point_rotation, fp.point_offset))
     return out or [fp]
 
@@ -415,29 +432,21 @@ def _clear_of(mask: np.ndarray, x0: int, y0: int, avoid: np.ndarray,
     return x0 + ox, y0 + oy
 
 
-def place(px: list[tuple[float, float]], occupied: np.ndarray,
-          min_side: float = 0, max_side: float = 1e9,
-          snap_degrees: float = SNAP_DEGREES,
-          avoid: np.ndarray | None = None,
-          lots: np.ndarray | None = None,
-          alignment: str = "smart"
-          ) -> tuple[Footprint | None, str]:
-    """Rasterise a projected footprint, claiming its tiles in `occupied`.
+def _prepare_mask(
+    px: list[tuple[float, float]],
+    min_side: float,
+    max_side: float,
+    snap_degrees: float,
+    alignment: str,
+    house_box_tiles: float | None = None,
+):
+    """Validate and rasterise a polygon into an initial grid mask.
 
-    Returns the footprint and why not when there is none: "small", "large",
-    "outside" or "taken". Size is judged on the real building's sides, before
-    anything is claimed, so a rejected building never blocks its neighbours.
-
-    Tiles another building already owns are left to it. Real neighbours share
-    walls; two buildings claiming the same tile would put one wall inside the
-    other.
-
-    `lots` is the ground already covered by a building's lot rectangle rather
-    than by its tiles (_clear_box). Passed in, the footprint is cut back until
-    its own rectangle stands clear of every other, and its rectangle is
-    claimed there in turn.
+    Returns ``(None, reason)`` when rejected on size, otherwise a tuple
+    ``(x0, y0, w, h, full_rect, mask, angle, short_side, long_side,
+    point_origin, point_rotation)``. When ``full_rect`` is True, ``mask`` is
+    ``None`` so native callers avoid allocating an all-True array.
     """
-    map_h, map_w = occupied.shape
     poly = _polygon(px)
     if poly.is_empty or poly.area <= 0:
         return None, "small"
@@ -458,7 +467,13 @@ def place(px: list[tuple[float, float]], occupied: np.ndarray,
     point_rotation = 0.0
     if alignment not in BUILDING_ALIGNMENT_OPTIONS:
         alignment = "smart"
-    box_alignment = alignment == "rectangle" or (
+    # Smart makes a house a box at any angle, as a street of real houses is:
+    # a diagonal house is turned to the grid rather than drawn as a staircase.
+    # A mansion, or any other building, keeps what it was drawn as.
+    house_box = (alignment == "smart" and house_box_tiles is not None
+                 and poly.area <= house_box_tiles
+                 and rect.area > 0 and poly.area / rect.area >= HOUSE_BOX_FILL)
+    box_alignment = alignment == "rectangle" or house_box or (
         alignment == "smart" and angle <= snap_degrees
         and (rectangular or snap_degrees >= 30))
     rectilinear_alignment = (alignment == "rectilinear"
@@ -484,13 +499,135 @@ def place(px: list[tuple[float, float]], occupied: np.ndarray,
         w, h = max(1, int(round(w))), max(1, int(round(h)))
         x0 = int(round(cx - w / 2))
         y0 = int(round(cy - h / 2))
+        return (x0, y0, w, h, True, None, angle, sides[0], sides[1],
+                point_origin, point_rotation), "ok"
+
+    minx, miny, maxx, maxy = poly.bounds
+    x0, y0 = int(math.floor(minx)), int(math.floor(miny))
+    x1, y1 = int(math.ceil(maxx)), int(math.ceil(maxy))
+    xs, ys = np.meshgrid(np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5)
+    mask = shapely.contains_xy(poly, xs, ys)
+    h, w = mask.shape
+    return (x0, y0, w, h, False, mask, angle, sides[0], sides[1],
+            point_origin, point_rotation), "ok"
+
+
+# What is left of a footprint after the roads, the neighbours and the lots have
+# each taken their share. A building cut in half by a road or a party wall has
+# no outside to put a wall round: the walls follow the mask, and a mask in
+# scraps, or a sliver, is a wall of corners and holes. One that keeps less than
+# this share of what it was drawn as is refused ("cut") rather than built.
+KEEP_SHARE_MIN = 0.55
+# ...and one whose remaining shape fills less than this share of its convex hull
+# (a crescent, a comb, a dumbbell) is refused the same way.
+SOLIDITY_MIN = 0.65
+SPUR_PASSES = 2
+
+
+def _largest_piece(mask: np.ndarray) -> np.ndarray:
+    """The biggest 4-connected piece of `mask`."""
+    h, w = mask.shape
+    seen = np.zeros((h, w), dtype=bool)
+    best: list[tuple[int, int]] = []
+    for sy, sx in zip(*np.nonzero(mask)):
+        if seen[sy, sx]:
+            continue
+        seen[sy, sx] = True
+        piece, todo = [], [(int(sy), int(sx))]
+        while todo:
+            y, x = todo.pop()
+            piece.append((y, x))
+            for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    todo.append((ny, nx))
+        if len(piece) > len(best):
+            best = piece
+    out = np.zeros_like(mask)
+    if best:
+        ys, xs = zip(*best)
+        out[list(ys), list(xs)] = True
+    return out
+
+
+def _solidity(mask: np.ndarray) -> float:
+    """Tiles of `mask` over the area of its convex hull, 1.0 for a rectangle."""
+    from shapely.geometry import MultiPoint
+    ys, xs = np.nonzero(mask)
+    corners = [(float(x + dx), float(y + dy)) for x, y in zip(xs, ys) for dx in (0, 1) for dy in (0, 1)]
+    hull = MultiPoint(corners).convex_hull.area
+    return float(mask.sum()) / hull if hull else 1.0
+
+
+def _settle(mask: np.ndarray, x0: int, y0: int,
+            intended: int, min_side: float = 0) -> tuple[np.ndarray | None, int, int, str]:
+    """A footprint as it will be built, or why not: its spurs trimmed, only its
+    biggest piece kept, and refused ("cut") if what is left is a scrap of what
+    it was drawn as, a shape no building has, or narrower than `min_side`
+    (at least 3: a room). `intended` is its tiles before anything cut into it.
+
+    The outline's own width is checked before it is placed; the map's edge or
+    the next building can leave a strip of it narrower still, and Anfield had
+    a house one tile wide and sixteen long standing in a terrace."""
+    if min(mask.shape) < max(3, min_side):
+        return None, x0, y0, "cut"
+    if mask.all():
+        return mask, x0, y0, "ok"
+    floor = max(MIN_TILES, intended * KEEP_SHARE_MIN)
+    if mask.sum() < floor:
+        return None, x0, y0, "cut"
+    m = mask.copy()
+    for _ in range(SPUR_PASSES):
+        padded = np.pad(m, 1)
+        near = (padded[:-2, 1:-1].astype(np.uint8) + padded[2:, 1:-1]
+                + padded[1:-1, :-2] + padded[1:-1, 2:])
+        spurs = m & (near <= 1)
+        if not spurs.any():
+            break
+        m &= ~spurs
+    m = _largest_piece(m)
+    if m.sum() < floor or _solidity(m) < SOLIDITY_MIN:
+        return None, x0, y0, "cut"
+    m, x0, y0 = _hug(m, x0, y0)
+    if min(m.shape) < max(3, min_side):
+        return None, x0, y0, "cut"
+    return m, x0, y0, "ok"
+
+
+def place(px: list[tuple[float, float]], occupied: np.ndarray,
+          min_side: float = 0, max_side: float = 1e9,
+          snap_degrees: float = SNAP_DEGREES,
+          avoid: np.ndarray | None = None,
+          lots: np.ndarray | None = None,
+          alignment: str = "smart",
+          settle: bool = True,
+          house_box_tiles: float | None = None
+          ) -> tuple[Footprint | None, str]:
+    """Rasterise a projected footprint, claiming its tiles in `occupied`.
+
+    Returns the footprint and why not when there is none: "small", "large",
+    "outside" or "taken". Size is judged on the real building's sides, before
+    anything is claimed, so a rejected building never blocks its neighbours.
+
+    Tiles another building already owns are left to it. Real neighbours share
+    walls; two buildings claiming the same tile would put one wall inside the
+    other.
+
+    `lots` is the ground already covered by a building's lot rectangle rather
+    than by its tiles (_clear_box). Passed in, the footprint is cut back until
+    its own rectangle stands clear of every other, and its rectangle is
+    claimed there in turn.
+    """
+    map_h, map_w = occupied.shape
+    prep, reason = _prepare_mask(px, min_side, max_side, snap_degrees, alignment,
+                                 house_box_tiles)
+    if prep is None:
+        return None, reason
+    (x0, y0, w, h, full_rect, mask, angle, short_side, long_side,
+     point_origin, point_rotation) = prep
+    if full_rect:
         mask = np.ones((h, w), dtype=bool)
-    else:
-        minx, miny, maxx, maxy = poly.bounds
-        x0, y0 = int(math.floor(minx)), int(math.floor(miny))
-        x1, y1 = int(math.ceil(maxx)), int(math.ceil(maxy))
-        xs, ys = np.meshgrid(np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5)
-        mask = shapely.contains_xy(poly, xs, ys)
+    intended = int(mask.sum())
 
     before_nudge = (x0, y0)
     if avoid is not None:
@@ -532,8 +669,301 @@ def place(px: list[tuple[float, float]], occupied: np.ndarray,
             if mask.sum() < MIN_TILES or min(mask.shape) < max(3, min_side):
                 return None, "taken"
 
+    # The tiles are taken before the shape is judged, as the compiled placer
+    # takes them (FootprintSession.place), so both leave the same ground to
+    # the buildings after.
     occupied[fy0:fy0 + mask.shape[0], fx0:fx0 + mask.shape[1]] |= mask
     if lots is not None:
         lots[fy0:fy0 + mask.shape[0], fx0:fx0 + mask.shape[1]] = True
-    return Footprint(fx0, fy0, mask, angle, sides[0], sides[1],
+    if settle:
+        mask, fx0, fy0, why = _settle(mask, fx0, fy0, intended, min_side)
+    if mask is None:
+        return None, why
+    return Footprint(fx0, fy0, mask, angle, short_side, long_side,
                      point_origin, point_rotation, point_offset), "ok"
+
+
+FILL_MAX_GROWTH = 2.0     # a box bigger than this times the footprint is not filled
+
+
+def footprint_outline(fp: Footprint) -> list[tuple[float, float]]:
+    """The outer edge of what the building occupies, in tile coordinates: the
+    footprint as it was placed, not the polygon it was traced from, which can
+    run across a road or stand turned off the grid."""
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+    cells = [box(fp.x0 + x, fp.y0 + y, fp.x0 + x + 1, fp.y0 + y + 1)
+             for y, x in zip(*np.nonzero(fp.mask))]
+    union = unary_union(cells)
+    parts = list(union.geoms) if hasattr(union, "geoms") else [union]
+    best = max(parts, key=lambda g: g.area)
+    return list(best.simplify(0).exterior.coords)[:-1]
+
+
+def fill_notches(fp: Footprint, occupied: np.ndarray, avoid: np.ndarray | None,
+                 lots: np.ndarray | None = None) -> None:
+    """Fill the wings and notches of a footprint in place, as far as the ground
+    is free: the tiles inside its smallest enclosing rectangle that no other building and no
+    road has. Real houses are boxes; the L, U and T outlines traced from
+    aerial imagery come out of the layout as a run of narrow one-room arms."""
+    m = fp.mask
+    if m.all():
+        return
+    from shapely.geometry import MultiPoint, Point
+    ys, xs = np.nonzero(m)
+    hull = MultiPoint([(float(x + dx), float(y + dy)) for x, y in zip(xs, ys)
+                       for dx in (0, 1) for dy in (0, 1)]).minimum_rotated_rectangle
+    if hull.area > FILL_MAX_GROWTH * m.sum():
+        return
+    h, w = m.shape
+    grow = np.zeros_like(m)
+    for y, x in zip(*np.nonzero(~m)):
+        if hull.contains(Point(x + 0.5, y + 0.5)):
+            grow[y, x] = True
+    if not grow.any():
+        return
+    sl = (slice(fp.y0, fp.y0 + h), slice(fp.x0, fp.x0 + w))
+    grow &= ~occupied[sl]
+    if avoid is not None:
+        grow &= ~(avoid[sl] >= ROAD_WEIGHT)
+    if not grow.any():
+        return
+    fp.mask = m | grow
+    occupied[sl] |= grow
+    if lots is not None:
+        lots[sl] |= grow
+
+
+_FP_MAGIC = b"KFP1"
+_FP_FLAG_AVOID = 1 << 0
+_FP_FLAG_LOTS = 1 << 1
+_FP_FLAG_INIT_OCC = 1 << 2
+_FP_FLAG_INIT_LOTS = 1 << 3
+_FP_CMD_QUIT = b"\x00"
+_FP_STATUS_REASON = {1: "road", 2: "outside", 3: "taken"}
+_FP_PLACE_HDR = struct.Struct("<BiiiidB")
+_FP_OK_HDR = struct.Struct("<iiiiiiB")
+
+
+def _read_exact(stream, n: int) -> bytes:
+    buf = bytearray(n)
+    view = memoryview(buf)
+    got = 0
+    while got < n:
+        chunk = stream.read(n - got)
+        if not chunk:
+            raise EOFError("knoxroute --footprints closed unexpectedly")
+        view[got:got + len(chunk)] = chunk
+        got += len(chunk)
+    return bytes(buf)
+
+
+class FootprintSession:
+    """Persistent `knoxroute --footprints` worker for batch footprint placement.
+
+    Loads `avoid`, `occupied`, and `lots` into the native process once and
+    keeps the caller's NumPy `occupied`/`lots` arrays in sync as buildings are
+    placed. Falls back transparently to Python `place()` when the native binary
+    is unavailable, predates `--footprints`, or `KNOXMAP_FOOTPRINT_RUST=0`.
+    """
+
+    def __init__(self, occupied: np.ndarray,
+                 avoid: np.ndarray | None = None,
+                 lots: np.ndarray | None = None,
+                 binary: str | None = None):
+        self._occupied = occupied
+        self._avoid = avoid
+        self._lots = lots
+        self._proc: subprocess.Popen | None = None
+        self.native = False
+        if os.environ.get("KNOXMAP_FOOTPRINT_RUST", "1") == "0":
+            return
+        self._start(binary)
+
+    def _start(self, binary: str | None) -> None:
+        if binary is None:
+            try:
+                from generator.roadgraph import rustsearch
+                binary = rustsearch.exe()
+            except Exception:
+                return
+        if not binary:
+            return
+        map_h, map_w = self._occupied.shape
+        if map_w <= 0 or map_h <= 0:
+            return
+
+        flags = 0
+        avoid_u8: np.ndarray | None = None
+        if self._avoid is not None:
+            if self._avoid.shape != (map_h, map_w):
+                return
+            if self._avoid.size and (int(self._avoid.min()) < 0 or int(self._avoid.max()) > 255):
+                return
+            avoid_u8 = np.ascontiguousarray(self._avoid, dtype=np.uint8)
+            flags |= _FP_FLAG_AVOID
+
+        occ_u8: np.ndarray | None = None
+        if self._occupied.any():
+            occ_u8 = np.ascontiguousarray(self._occupied, dtype=np.uint8)
+            flags |= _FP_FLAG_INIT_OCC
+
+        lots_u8: np.ndarray | None = None
+        if self._lots is not None:
+            if self._lots.shape != (map_h, map_w):
+                return
+            flags |= _FP_FLAG_LOTS
+            if self._lots.any():
+                lots_u8 = np.ascontiguousarray(self._lots, dtype=np.uint8)
+                flags |= _FP_FLAG_INIT_LOTS
+
+        kw: dict = {}
+        if sys.platform == "win32":
+            kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            proc = subprocess.Popen(
+                [binary, "--footprints"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                bufsize=0,
+                **kw,
+            )
+            assert proc.stdin is not None and proc.stdout is not None
+            proc.stdin.write(_FP_MAGIC)
+            proc.stdin.write(struct.pack("<iiB", map_w, map_h, flags))
+            if avoid_u8 is not None:
+                proc.stdin.write(memoryview(avoid_u8))
+            if occ_u8 is not None:
+                proc.stdin.write(memoryview(occ_u8))
+            if lots_u8 is not None:
+                proc.stdin.write(memoryview(lots_u8))
+            proc.stdin.flush()
+            ack = _read_exact(proc.stdout, 4)
+            if ack != _FP_MAGIC:
+                self._warn_fallback(proc, f"unexpected handshake {ack!r}")
+                self._kill(proc)
+                return
+            self._proc = proc
+            self.native = True
+        except Exception as exc:
+            self._warn_fallback(locals().get("proc"), f"startup failed: {exc}")
+            if "proc" in locals():
+                self._kill(proc)
+
+    @staticmethod
+    def _warn_fallback(proc: subprocess.Popen | None, detail: str) -> None:
+        err_text = ""
+        if proc is not None and proc.stderr is not None and proc.poll() is not None:
+            try:
+                err_text = proc.stderr.read().decode("utf-8", errors="replace").strip()
+            except Exception:
+                err_text = ""
+        msg = f"FootprintSession falling back to Python: {detail}"
+        if err_text:
+            msg = f"{msg} ({err_text})"
+        try:
+            import knoxlog
+            knoxlog.log.warning(msg)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _kill(proc: subprocess.Popen) -> None:
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+        try:
+            proc.terminate()
+            proc.wait(timeout=1.0)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+    def close(self) -> None:
+        proc = self._proc
+        self._proc = None
+        self.native = False
+        if proc is None:
+            return
+        try:
+            if proc.stdin is not None:
+                proc.stdin.write(_FP_CMD_QUIT)
+                proc.stdin.flush()
+                proc.stdin.close()
+            if proc.stdout is not None:
+                proc.stdout.close()
+            if proc.stderr is not None:
+                proc.stderr.close()
+            proc.wait(timeout=2.0)
+        except Exception:
+            self._kill(proc)
+
+    def __enter__(self) -> "FootprintSession":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+    def place(self, px: list[tuple[float, float]],
+              min_side: float = 0, max_side: float = 1e9,
+              snap_degrees: float = SNAP_DEGREES,
+              alignment: str = "smart",
+              settle: bool = True,
+              house_box_tiles: float | None = None) -> tuple[Footprint | None, str]:
+        if not self.native or self._proc is None:
+            return place(px, self._occupied, min_side=min_side, max_side=max_side,
+                         snap_degrees=snap_degrees, avoid=self._avoid,
+                         lots=self._lots, alignment=alignment, settle=settle,
+                         house_box_tiles=house_box_tiles)
+
+        prep, reason = _prepare_mask(px, min_side, max_side, snap_degrees, alignment,
+                                 house_box_tiles)
+        if prep is None:
+            return None, reason
+        (x0, y0, w, h, full_rect, mask, angle, short_side, long_side,
+         point_origin, point_rotation) = prep
+
+        try:
+            stdin = self._proc.stdin
+            stdout = self._proc.stdout
+            assert stdin is not None and stdout is not None
+            stdin.write(_FP_PLACE_HDR.pack(1, x0, y0, w, h, float(min_side), int(full_rect)))
+            if not full_rect:
+                mask_u8 = np.ascontiguousarray(mask, dtype=np.uint8)
+                stdin.write(memoryview(mask_u8))
+            stdin.flush()
+            status = _read_exact(stdout, 1)[0]
+            if status != 0:
+                return None, _FP_STATUS_REASON.get(status, "taken")
+            fx0, fy0, fw, fh, ox, oy, full_out = _FP_OK_HDR.unpack(_read_exact(stdout, _FP_OK_HDR.size))
+            if full_out:
+                out_mask = np.ones((fh, fw), dtype=bool)
+            else:
+                raw = _read_exact(stdout, fw * fh)
+                out_mask = np.frombuffer(raw, dtype=np.uint8).reshape((fh, fw)) != 0
+        except Exception as exc:
+            self._warn_fallback(self._proc, f"worker error: {exc}")
+            self.close()
+            return place(px, self._occupied, min_side=min_side, max_side=max_side,
+                         snap_degrees=snap_degrees, avoid=self._avoid,
+                         lots=self._lots, alignment=alignment, settle=settle,
+                         house_box_tiles=house_box_tiles)
+
+        # The compiled placer has already taken these tiles for good, so they
+        # stay taken here too, whatever is made of the footprint.
+        self._occupied[fy0:fy0 + fh, fx0:fx0 + fw] |= out_mask
+        if self._lots is not None:
+            self._lots[fy0:fy0 + fh, fx0:fx0 + fw] = True
+        if settle:
+            out_mask, fx0, fy0, why = _settle(out_mask, fx0, fy0, w * h if full_rect else int(mask.sum()),
+                                              min_side)
+        if out_mask is None:
+            return None, why
+        return Footprint(fx0, fy0, out_mask, angle, short_side, long_side,
+                         point_origin, point_rotation, (ox, oy)), "ok"

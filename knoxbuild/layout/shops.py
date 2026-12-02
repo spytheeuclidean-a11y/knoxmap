@@ -103,10 +103,15 @@ def _fit_out_sections(plan: Plan, rng: random.Random, sections: list[int],
             if plan.rooms[i - 1].kind not in interiors.STORES:
                 plan.rooms[i - 1].kind = uses[0][0]
         return
-    kinds = list(interiors.STORE_WEIGHTS)
-    rng.shuffle(kinds)
-    for n, i in enumerate(sections):
-        plan.rooms[i - 1].kind = kinds[n % len(kinds)]
+    used_kinds: set[str] = set()
+    for i in sections:
+        kind = interiors.store_kind(rng)
+        for _ in range(4):
+            if kind not in used_kinds:
+                break
+            kind = interiors.store_kind(rng)
+        used_kinds.add(kind)
+        plan.rooms[i - 1].kind = kind
     adj = _neighbours(plan)
     for i, room in enumerate(plan.rooms, 1):
         if room.kind == "grocerystorage" and not any(
@@ -339,21 +344,23 @@ ONE_OF_A_KIND = {"library", "gym", "kitchen", "diningroom", "lobby",
 # had bathrooms of up to 95 tiles: a row of toilets along one wall of an
 # empty tiled hall. A public toilet with its stalls fits in this.
 BATHROOM_MAX_AREA = 30
+FLAT_BATHROOM_MAX_AREA = 16
 
 
 def _trim_bathroom(plan: Plan, idx: int) -> None:
     """Cut an oversized bathroom down to BATHROOM_MAX_AREA, the rest storage."""
     r = plan.rooms[idx]
-    if r.kind != "bathroom" or r.is_core or r.is_shaft or r.area <= BATHROOM_MAX_AREA:
+    limit = FLAT_BATHROOM_MAX_AREA if plan.private_flats and r.unit else BATHROOM_MAX_AREA
+    if r.kind != "bathroom" or r.is_core or r.is_shaft or r.area <= limit:
         return
     if r.w >= r.h:
-        keep = max(MIN_ROOM, BATHROOM_MAX_AREA // r.h)
+        keep = max(MIN_ROOM, limit // r.h)
         if r.w - keep < MIN_ROOM:
             return
         new = Room(r.x0 + keep, r.y0, r.x1, r.y1, kind="storage", unit=r.unit)
         r.x1 = new.x0 - 1
     else:
-        keep = max(MIN_ROOM, BATHROOM_MAX_AREA // r.w)
+        keep = max(MIN_ROOM, limit // r.w)
         if r.h - keep < MIN_ROOM:
             return
         new = Room(r.x0, r.y0 + keep, r.x1, r.y1, kind="storage", unit=r.unit)

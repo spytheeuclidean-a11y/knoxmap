@@ -394,6 +394,14 @@ OVERPASS_FILTERS: Sequence[str] = (
     'way["leisure"="park"]',
     'way["leisure"="garden"]',
     'way["leisure"="pitch"]',
+    # airfields: the runway, what taxis along it and the apron it stands on.
+    # The terminal and the hangars come down as buildings like any others.
+    'way["aeroway"="runway"]',
+    'way["aeroway"="taxiway"]',
+    'way["aeroway"="apron"]',
+    'way["aeroway"="helipad"]',
+    'way["aeroway"="aerodrome"]',
+    'relation["aeroway"="aerodrome"]',
     # sand / beach
     'way["natural"="beach"]',
     'way["natural"="sand"]',
@@ -423,14 +431,20 @@ OVERPASS_FILTERS: Sequence[str] = (
     # Transmission towers. Every pylon in a county is a landmark over it, and
     # the lines between them are not drawn, so only the towers come down.
     'nwr["power"="tower"]',
+    # Street furniture and infrastructure for the Russian profile (the renderer
+    # drops these on every other map, see is_ru_street_only): bus stops and
+    # traffic lights, level crossings, power lines and substations, chimneys.
+    'node["highway"~"^(bus_stop|traffic_signals)$"]',
+    'node["railway"="level_crossing"]',
+    'way["power"~"^(line|minor_line)$"]',
+    'nwr["power"="substation"]',
+    'nwr["man_made"="chimney"]',
     # buildings
     'way["building"]',
     'relation["building"]',
     # Real interiors. Where a mapper drew the rooms inside a building, the
     # generated floor plan follows those walls instead of guessing (renderer
     # attaches them to the building, knoxbuild/layout cuts along them).
-    # Rooms are only drawn in public and commercial buildings - schools,
-    # hospitals, offices - so the payload is small next to the buildings.
     'way["indoor"~"^(room|corridor)$"]',
     # What the ground between buildings is used for. Without these a factory
     # yard, a schoolyard and a back garden all came out as the same wild grass,
@@ -455,7 +469,7 @@ OVERPASS_FILTERS: Sequence[str] = (
     # What the ground floors are: the pizza place, the bank, the pharmacy.
     # Mapped as points inside the building far more often than as the
     # building's own tags (knoxbuild/uses.py).
-    'node["shop"]',
+    'nwr["shop"]',
     'node["amenity"~"^(restaurant|fast_food|food_court|cafe|ice_cream|bar|pub|nightclub|'
     'biergarten|bank|bureau_de_change|post_office|pharmacy|dentist|doctors|clinic|'
     'veterinary|library|cinema|theatre|arts_centre|police|childcare|kindergarten|fuel|car_repair)$"]',
@@ -490,7 +504,22 @@ OVERPASS_FILTERS: Sequence[str] = (
 
 # Bumped whenever the filters above change, so a cached download made with
 # the old list is fetched again instead of silently lacking the new features.
-FILTERS_VERSION = 17
+FILTERS_VERSION = 19
+
+
+def is_ru_street_only(tags: dict, kind: str) -> bool:
+    """Whether a feature came down only for the Russian street furniture pass.
+
+    Maps of other countries never read these, so the renderer drops them and
+    those maps build exactly as before the filters above were added.
+    """
+    if kind == "node" and (tags.get("highway") in ("bus_stop", "traffic_signals")
+                           or tags.get("railway") == "level_crossing"):
+        return True
+    if tags.get("power") in ("line", "minor_line"):
+        return True
+    return ((tags.get("power") == "substation" or tags.get("man_made") == "chimney")
+            and "building" not in tags)
 
 
 @dataclass
@@ -1292,6 +1321,22 @@ def road_hierarchy(tags: dict) -> str | None:
     return HIGHWAY_HIERARCHY.get(str(tags.get("highway") or "").lower())
 
 
+# A track that carries no trains. It keeps its bed and loses its steel, so it
+# is drawn as a bed and no rail tile is laid on it (generator/rendering/roads.py,
+# generator/renderer.py).
+#
+# "preserved" is not here, however much it sounds like it: a preserved railway
+# is a heritage line that still runs trains on that steel. "abandoned" is not
+# here either because OVERPASS_FILTERS does not ask for it; a line torn up and
+# gone is not a line.
+DISUSED_RAIL_VALUES = frozenset({"disused"})
+
+
+def rail_is_disused(tags: dict) -> bool:
+    """True for a mapped railway that no longer runs on that steel."""
+    return (tags.get("railway") or "") in DISUSED_RAIL_VALUES
+
+
 def classify(tags: dict, area: bool = False) -> str | None:
     """Map OSM tags to a PZ feature category string. None = ignore.
 
@@ -1334,6 +1379,22 @@ def classify(tags: dict, area: bool = False) -> str | None:
             and tags.get("covered") in ("colonnade", "arcade", "yes")):
         return "plaza"
 
+    # An airfield, before the roads: a runway is drawn as a line like a road
+    # and is nothing like one - thirty metres of concrete that everything
+    # else gives way to. Without these an airport came out as a field with
+    # a few service roads on it.
+    aeroway = tags.get("aeroway")
+    if aeroway:
+        if aeroway in {"runway", "landingstrip"}:
+            return "runway"
+        if aeroway in {"taxiway", "taxilane"}:
+            return "taxiway"
+        if aeroway in {"apron", "helipad", "holding_position"}:
+            return "apron"
+        if aeroway == "aerodrome" and area:
+            return "airfield"
+        # terminal, hangar and tower are buildings, and are built as ones.
+
     h = tags.get("highway")
     if h:
         if h == "proposed":
@@ -1374,7 +1435,12 @@ def classify(tags: dict, area: bool = False) -> str | None:
         return "pool"
     if tags.get("natural") == "coastline":
         return "coastline"
-    if tags.get("man_made") in {"pier", "breakwater", "groyne"}:
+    # A breakwater or a groyne is rock thrown against the sea, not a walkway.
+    # Read as a pier it was painted the same pale concrete and given the same
+    # railing along its top, which is a jetty.
+    if tags.get("man_made") in {"breakwater", "groyne"}:
+        return "breakwater"
+    if tags.get("man_made") == "pier":
         return "pier"
     if tags.get("railway") in {"rail", "light_rail", "narrow_gauge", "disused", "preserved"}:
         return "railway"
@@ -1383,6 +1449,12 @@ def classify(tags: dict, area: bool = False) -> str | None:
         return "water"
     if landuse in {"reservoir", "basin"}:
         return "water"
+    # Drainage is water you can stand in. Every pass that keeps zombies out,
+    # turns a door away and stands no street furniture keys off C.WATER, so a
+    # roadside ditch painted as water came out as a swimming pool that nobody
+    # lived beside. It gets its own dry channel instead.
+    if tags.get("waterway") in {"drain", "ditch", "dam", "weir"}:
+        return "drainage"
     if landuse in {"forest"} or tags.get("natural") == "wood":
         return "forest"
     if tags.get("natural") in {"scrub", "heath"}:

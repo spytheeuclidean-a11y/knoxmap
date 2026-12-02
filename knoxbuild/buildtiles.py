@@ -322,6 +322,12 @@ def level_layers(b: Building, z: int) -> dict[tuple[int, int], list[tuple[str, s
         """
         return entry.get(variant) or entry.get(dname + "Window") or entry.get(dname, "")
 
+    def ext_here(x, y, dname):
+        """The exterior wall a window on this edge is cut out of: the one a wall
+        object over the edge brings, else the building's."""
+        custom = custom_walls.get((x, y, dname))
+        return (_entry(b, custom.get("Tile", 0)) if custom else {}) or ext
+
     def opening_wall(x, y, dname):
         """The wall tiles of edge dname of square (x, y), with its door or window variant."""
         o = opening_dir.get((x, y, dname))
@@ -333,8 +339,9 @@ def level_layers(b: Building, z: int) -> dict[tuple[int, int], list[tuple[str, s
         variant = f"{dname}Window{v}" if v else dname + "Window"
         if room(x, y) > 0:
             return wall_tiles(x, y, variant, fallback=dname + "Window")
-        k = variant if ext.get(variant) else dname + "Window"
-        return outside_tiles(ext.get(k, ""), overlay_tile(trim, dname, variant),
+        wall_ext = ext_here(x, y, dname)
+        k = variant if wall_ext.get(variant) else dname + "Window"
+        return outside_tiles(wall_ext.get(k, ""), overlay_tile(trim, dname, variant),
                              overlay_tile(grime, dname, variant))
 
     for o in openings.values():
@@ -366,8 +373,9 @@ def level_layers(b: Building, z: int) -> dict[tuple[int, int], list[tuple[str, s
         if r > 0:
             walls[(x, y)] = preserve_corner(wall_tiles(x, y, variant, fallback=dname + "Window"))
         else:
-            kind = variant if ext.get(variant) else dname + "Window"
-            walls[(x, y)] = preserve_corner(outside_tiles(ext.get(kind, ""),
+            wall_ext = ext_here(x, y, dname)
+            kind = variant if wall_ext.get(variant) else dname + "Window"
+            walls[(x, y)] = preserve_corner(outside_tiles(wall_ext.get(kind, ""),
                                                          overlay_tile(trim, dname, variant),
                                                          overlay_tile(grime, dname, variant)))
         if r == 0:
@@ -539,8 +547,12 @@ def compose_lots(lots, on_footprint=None) -> dict[tuple[int, int, int], list[str
                         old = []
                     elif any(layer == "floor" for layer, _ in old):
                         # A neighbouring lot's outside wall must not paint exterior
-                        # siding over an earlier lot's interior room wall.
-                        existing = {layer for layer, _ in old if layer in ("walls_west", "walls_north")}
+                        # siding over an earlier lot's interior room wall. A
+                        # corner on "walls" already covers both edges.
+                        existing = {layer for layer, _ in old} & WALL_REPLACES["walls"]
+                        existing.discard("walls_se")
+                        if "walls" in existing:
+                            existing.update(("walls_west", "walls_north"))
                         if existing:
                             skip = set(existing) | {"walls_se"}
                             if "walls_west" in existing:

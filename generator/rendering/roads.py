@@ -7,12 +7,13 @@ import math
 from PIL import Image, ImageDraw
 
 from .. import pz_colors as C
-from ..osm import OSMFeature, ROAD_HIERARCHY_CODES, road_hierarchy
+from ..osm import OSMFeature, ROAD_HIERARCHY_CODES, rail_is_disused, road_hierarchy
 from .crossings import paint_crossings
-from .geometry import _draw_roads, _feature_coords_px, _is_polygon, _pixel_width
+from .geometry import _draw_roads, _feature_coords_px, _is_polygon
 from .landcover import DENSE_COVERAGE, GREEN_CATEGORIES, MAX_PAVED_BLOCK
 from .projection import Projector
 from .widths import (ROAD_WIDTHS_M, _road_markings, _sidewalk_width_m,
+                     road_width_tiles,
                      _way_width_m)
 
 
@@ -27,10 +28,10 @@ def _road_hierarchy_image(buckets: dict[str, list[OSMFeature]], proj: Projector)
             for feat in buckets.get(cat, []):
                 if _is_polygon(feat) or road_hierarchy(feat.tags) != hierarchy:
                     continue
-                width = _way_width_m(feat, cat)
-                if cat in ROAD_WIDTHS_M:
-                    width += 2 * _sidewalk_width_m(feat, cat)
-                strokes.append((_pixel_width(width, proj.meters_per_tile), _feature_coords_px(feat, proj)))
+                extra = (_sidewalk_width_m(feat, cat) if cat in ROAD_WIDTHS_M
+                         else 0.0)
+                strokes.append((road_width_tiles(feat, cat, proj.meters_per_tile, extra),
+                                _feature_coords_px(feat, proj)))
         _draw_roads(image, strokes, code)
     return image
 
@@ -134,6 +135,41 @@ def _mark_two_tile_notches(fg, bg):
         out[1:-2, 1:-1] |= e_m
         out[2:-1, 1:-1] |= e_m
     return out
+
+
+# Soviet avenues are drawn as bundles of parallel carriageways, and between two
+# of them OSM's own geometry leaves a strip of grass a tile or two wide that
+# wanders with the rasterising and reads as a wobbly green thread. Real
+# medians are wider; anything up to this many tiles between two roads is
+# closed (Russia, Belarus and Kazakhstan only).
+RU_MEDIAN_SLIVER_TILES = 2
+
+
+def _close_median_slivers(landscape: Image.Image, asphalt, is_colour) -> None:
+    """Fill grass up to RU_MEDIAN_SLIVER_TILES wide that has asphalt on both
+    sides of it, along either axis, with the asphalt beside it."""
+    import numpy as np
+
+    w, h = landscape.size
+    strip, pad = 1024, RU_MEDIAN_SLIVER_TILES + 1
+    grass = (C.DARK_GRASS, C.MEDIUM_GRASS, C.LIGHT_GRASS)
+    for y0 in range(0, h, strip):
+        y1 = min(h, y0 + strip)
+        top, bottom = max(0, y0 - pad), min(h, y1 + pad)
+        ground = np.asarray(landscape.crop((0, top, w, bottom))).copy()
+        for axis in (1, 0):
+            g = ground if axis == 1 else ground.transpose(1, 0, 2)
+            road = is_colour(g, asphalt)
+            verge = is_colour(g, grass)
+            for run in range(1, RU_MEDIAN_SLIVER_TILES + 1):
+                mask = road[:, :-run - 1] & road[:, run + 1:]
+                for k in range(1, run + 1):
+                    mask &= verge[:, k:g.shape[1] - run - 1 + k]
+                ys, xs = np.nonzero(mask)
+                for y, x in zip(ys.tolist(), xs.tolist()):
+                    g[y, x + 1:x + 1 + run] = g[y, x]
+        rows = slice(y0 - top, y0 - top + (y1 - y0))
+        landscape.paste(Image.fromarray(ground[rows]), (0, y0))
 
 
 def _smooth_road_edges(landscape: Image.Image, asphalt, is_colour) -> None:
@@ -316,7 +352,10 @@ def paint_rails(draw, buckets: dict[str, list[OSMFeature]], proj: Projector, sho
                         draw.point((px, py), fill=rail_colour(sheet, tile))
         return
 
-    for ring in rail_paths(buckets.get("railway", []), proj):
+    # A track carrying no trains gets no steel. Its bed was already painted
+    # overgrown by the landscape pass (renderer.py, DISUSED_RAIL_FILL).
+    for ring in rail_paths([f for f in buckets.get("railway", [])
+                            if not rail_is_disused(f.tags)], proj):
         paint_track(draw, ring, should_stop)
 
 
@@ -359,7 +398,7 @@ def _paint_kerbs(veg: Image.Image, landscape: Image.Image, asphalt, is_colour) -
 
 def _paint_road_details(veg: Image.Image, landscape: Image.Image,
                         buckets: dict[str, list[OSMFeature]], proj: Projector,
-                        smooth_edges: bool = True) -> None:
+                        smooth_edges: bool = True, country: str | None = None) -> None:
     """Kerbs where pavement meets the road, and lines down two-lane roads.
 
     Asphalt ran straight into the pavement with nothing between them, and a
@@ -382,6 +421,8 @@ def _paint_road_details(veg: Image.Image, landscape: Image.Image,
             mask |= same
         return mask
 
+    if country in RU_COUNTRIES:
+        _close_median_slivers(landscape, asphalt, is_colour)
     if smooth_edges:
         _smooth_road_edges(landscape, asphalt, is_colour)
     _paint_kerbs(veg, landscape, asphalt, is_colour)
@@ -397,7 +438,7 @@ def _paint_road_details(veg: Image.Image, landscape: Image.Image,
     # make a tile-grid zigzag.
     mpt = proj.meters_per_tile
     marks = []
-    for cat in ("road_major", "road_medium", "road_minor"):
+    for cat in ("road_major", "road_medium", "road_minor", "runway", "taxiway"):
         for feat in buckets.get(cat, []):
             if _is_polygon(feat):
                 continue
@@ -468,10 +509,42 @@ def _paint_road_details(veg: Image.Image, landscape: Image.Image,
 
 
 DENSE_APRON_TILES = 6
+# Homes and what stands in their yards get no apron, dense block or not: a
+# house's yard is dressed on its lawn (knoxbuild/yards.py), and paved to the
+# fence line it was a back yard of bare concrete. Their footprints still count
+# towards how built-up the block is.
+UNPAVED_BUILDINGS = {"house", "detached", "semidetached_house", "terrace", "bungalow",
+                     "cabin", "residential", "farm", "static_caravan",
+                     "shed", "garage", "garages", "carport"}
+# In Great Britain most houses are mapped as plain building=yes (5,376 of
+# Cambourne's outlines): up to this size one is a house there, and gets no
+# apron either (docs/REGIONAL_PROFILES.md, GB step 3).
+GB_HOUSE_MAX_M2 = 250.0
+# ...and so is a terraced row mapped as one outline: long, and no deeper than
+# a house (Anfield: rows of 4 to 13 houses, 300 to 1,000 m2, were paved round).
+GB_ROW_MAX_DEPTH_M = 14.0
+GB_ROW_MAX_M2 = 2500.0
+GB_ROW_RATIO = 2.2
+# Russian micro-districts: slabs stand in open lawn courtyards, so flats of any
+# size get no apron. Kept equal to regional.COUNTRY_REGIONS' "ru" countries by a
+# test; the generator does not import knoxbuild.
+RU_COUNTRIES = frozenset({"RU", "BY", "KZ"})
+
+
+def _is_british_row(poly, m2: float) -> bool:
+    """A long, shallow outline: a row of houses, not a works or a block of flats."""
+    if poly.area * m2 > GB_ROW_MAX_M2:
+        return False
+    corners = list(poly.minimum_rotated_rectangle.exterior.coords)[:4]
+    sides = sorted(((corners[i][0] - corners[i - 1][0]) ** 2
+                    + (corners[i][1] - corners[i - 1][1]) ** 2) ** 0.5 for i in range(1, 4))
+    short, long = sides[0] * m2 ** 0.5, sides[-1] * m2 ** 0.5
+    return 0 < short <= GB_ROW_MAX_DEPTH_M and long >= short * GB_ROW_RATIO
 
 
 def _pave_dense_ground(landscape: Image.Image, building_feats: list[OSMFeature],
-                       buckets: dict[str, list[OSMFeature]], proj: Projector) -> None:
+                       buckets: dict[str, list[OSMFeature]], proj: Projector,
+                       country: str | None = None) -> None:
     """Pave tight courtyards and aprons around built-up urban blocks.
 
     Land OSM says nothing about is painted as wild grass, which is right in the
@@ -502,12 +575,21 @@ def _pave_dense_ground(landscape: Image.Image, building_feats: list[OSMFeature],
               polygonize(unary_union(streets + [frame.exterior]))]
     blocks = [b for b in blocks if not b.is_empty and b.area > 50]
 
-    footprints = []
+    m2 = proj.meters_per_tile ** 2
+    footprints, paved_round = [], []
     for feat in building_feats:
+        tag = (feat.tags.get("building") or "").lower()
+        home = tag in UNPAVED_BUILDINGS
         for ring in _feature_coords_px(feat, proj):
             if len(ring) >= 3:
                 poly = Polygon(ring)
-                footprints.append(poly if poly.is_valid else poly.buffer(0))
+                poly = poly if poly.is_valid else poly.buffer(0)
+                footprints.append(poly)
+                british_house = (country == "GB" and tag in ("yes", "")
+                                 and (poly.area * m2 <= GB_HOUSE_MAX_M2
+                                      or _is_british_row(poly, m2)))
+                russian_flats = country in RU_COUNTRIES and tag in ("apartments", "yes", "")
+                paved_round.append(not (home or british_house or russian_flats))
     if not footprints:
         return
     tree = STRtree(footprints)
@@ -516,11 +598,12 @@ def _pave_dense_ground(landscape: Image.Image, building_feats: list[OSMFeature],
     pd = ImageDraw.Draw(paved)
     any_paved = False
     for block in blocks:
-        hits = [footprints[i].intersection(block) for i in tree.query(block)]
+        found = list(tree.query(block))
+        hits = [footprints[i].intersection(block) for i in found]
         covered = sum(g.area for g in hits)
         if block.area > MAX_PAVED_BLOCK or covered / block.area < DENSE_COVERAGE:
             continue
-        apron = unary_union([g for g in hits if not g.is_empty])
+        apron = unary_union([g for i, g in zip(found, hits) if paved_round[i] and not g.is_empty])
         if apron.is_empty:
             continue
         apron = apron.buffer(DENSE_APRON_TILES).intersection(block)
@@ -575,24 +658,44 @@ def _weather_roads(landscape: Image.Image, proj: Projector) -> None:
     Patches go on asphalt only - they are skipped over grass, water, pavement
     and building footprints, so nothing outside the carriageway is touched.
     """
-    import random
+    from .noise import block_ids, global_origin, hash01
 
     asphalt = {C.MEDIUM_ASPHALT, C.DARK_ASPHALT, C.DARKEST_ASPHALT}
     px = landscape.load()
-    rng = random.Random(20250913)
-    # One patch per 1500 tiles of map. Denser than this and the roads read as
-    # bombed rather than worn.
-    attempts = max(1, (proj.width * proj.height) // 1500)
-    for _ in range(attempts):
-        cx = rng.randrange(proj.width)
-        cy = rng.randrange(proj.height)
-        if px[cx, cy] not in asphalt:
-            continue
-        shade = rng.choice((C.DARK_POTHOLE, C.LIGHT_POTHOLE))
-        radius = rng.randint(1, 3)
-        for y in range(max(0, cy - radius), min(proj.height, cy + radius + 1)):
-            for x in range(max(0, cx - radius), min(proj.width, cx + radius + 1)):
-                if (x - cx) ** 2 + (y - cy) ** 2 > radius * radius:
-                    continue
-                if px[x, y] in asphalt:
-                    px[x, y] = shade
+    # One patch per cell of 39 x 39 tiles (about one per 1500). Denser than
+    # this and the roads read as bombed rather than worn. The cells sit on the
+    # global grid and every roll is a hash of the cell, so a chunk wears the
+    # same patches the whole map would. A patch whose centre is outside the
+    # window is not drawn here: the chunk that has it in its core draws it,
+    # and the halo is wider than a patch.
+    cell = 39
+    ox, oy = global_origin()
+    r0, c0 = oy // cell, ox // cell
+    rows = (oy + proj.height - 1) // cell - r0 + 1
+    cols = (ox + proj.width - 1) // cell - c0 + 1
+    ids = block_ids(r0, rows, c0, cols)
+    at_x = hash01(ids, 20250913)
+    at_y = hash01(ids, 20250914)
+    which = hash01(ids, 20250915)
+    size = hash01(ids, 20250916)
+    for row in range(rows):
+        for col in range(cols):
+            cx = (c0 + col) * cell + int(at_x[row, col] * cell) - ox
+            cy = (r0 + row) * cell + int(at_y[row, col] * cell) - oy
+            if not (0 <= cx < proj.width and 0 <= cy < proj.height):
+                continue
+            if px[cx, cy] not in asphalt:
+                continue
+            shade = (C.DARK_POTHOLE, C.LIGHT_POTHOLE)[int(which[row, col] * 2)]
+            radius = 1 + int(size[row, col] * 3)
+            _wear_patch(px, proj, asphalt, cx, cy, radius, shade)
+
+
+def _wear_patch(px, proj, asphalt, cx: int, cy: int, radius: int, shade) -> None:
+    """One round blot of `shade` on the asphalt around (cx, cy)."""
+    for y in range(max(0, cy - radius), min(proj.height, cy + radius + 1)):
+        for x in range(max(0, cx - radius), min(proj.width, cx + radius + 1)):
+            if (x - cx) ** 2 + (y - cy) ** 2 > radius * radius:
+                continue
+            if px[x, y] in asphalt:
+                px[x, y] = shade

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import random
 
-from . import catalog as C
+from . import catalog as C, personas
 
 OPPOSITE = {"N": "S", "S": "N", "W": "E", "E": "W"}
 STEP = {"N": (0, -1), "S": (0, 1), "W": (-1, 0), "E": (1, 0)}
@@ -76,11 +76,16 @@ _LIKE = {
                                 "front": ["shop_case"]}),
     "departmentstore": ("clothingstore", {"wall": ["shop_shelf", "clothes_rack"]}),
     "sportstore": ("clothingstore", {"wall": ["metal_rack", "shop_shelf"], "front": ["mannequin_male"]}),
-    "jewelrystore": ("pharmacy", {"rows": "shop_display", "wall": ["shop_case"], "front": ["mirror"]}),
+    "jewelrystore": ("pharmacy", {"rows": "shop_display", "wall": ["shop_case"],
+                                  "back": ["shop_display", "filing_cabinet_pale"],
+                                  "front": ["mirror", "plant"]}),
     "camerastore": ("pharmacy", {"rows": "shop_display", "wall": ["shop_shelf_white"]}),
     "musicstore": ("bookstore", {"front": ["shop_case"]}),
     "movierental": ("bookstore", {"wall": ["shop_shelf"]}),
-    "gunstore": ("toolstore", {"rows": "shop_display", "wall": ["metal_rack"]}),
+    "gunstore": ("toolstore", {"rows": "shop_display",
+                               "wall": ["gun_locker", "shop_display", "metal_rack"],
+                               "back": ["gun_locker", "crate"],
+                               "counter": "shop_display", "front": ["mannequin_male"]}),
     "gardenstore": ("toolstore", {"front": ["plant", "plant"], "wall": ["shop_shelf_wood", "plant"]}),
     "armysurplus": ("toolstore", {"rows": "metal_rack", "wall": ["clothes_rack", "metal_rack"],
                                   "front": ["shop_display"]}),
@@ -98,7 +103,9 @@ _LIKE = {
                                     "wall": ["shop_shelf_wood", "shop_display"],
                                     "front": ["mirror"]}),
     "sewingstore": ("clothingstore", {"rows": "shop_display", "wall": ["shop_shelf_wood"]}),
-    "electronicsstore": ("camerastore", {"wall": ["shop_shelf", "shop_case"]}),
+    "electronicsstore": ("toolstore", {"rows": "shop_shelf", "wall": ["metal_rack", "shop_shelf_white"],
+                                      "back": ["counter_2", "shop_fridge_white"],
+                                      "counter": "shop_counter", "front": ["tv", "radio"]}),
     "housewarestore": ("generalstore", {"wall": ["shop_shelf_wood", "dresser"]}),
     "cornerstore": ("conveniencestore", {"produce": 2}),
     "optometrist": ("pharmacy", {"front": ["mirror"]}),
@@ -145,7 +152,7 @@ STORE_WEIGHTS = {
     "gardenstore": 1, "bakery": 2, "butcher": 1, "musicstore": 1,
     "movierental": 1, "giftstore": 1, "toystore": 1, "candystore": 1,
     "artstore": 1, "petstore": 1, "camerastore": 1, "jewelrystore": 1,
-    "gunstore": 1, "hunting": 1, "armysurplus": 1,
+    "gunstore": 3, "hunting": 1, "armysurplus": 1,
 }
 # Rows of shelving need this much floor, and the rows this much space apart
 # (the shelf and a two-tile aisle).
@@ -160,6 +167,13 @@ MAX_STANDS = 6
 # A bank of coolers takes this share of its wall; display cases, this many rows.
 BANK_SHARE = 0.6
 MAX_CASE_ROWS = 2
+# Coolers in one shop, in tiles: a tile for every this many of the room's, and
+# no more than a few for every this many of the whole building's, so a corner
+# shop is not mostly fridge and a small unit in a big building is not either.
+COOLER_PER_ROOM_TILES = 30
+COOLER_PER_BUILDING_TILES = 200
+COOLER_BASE = 4
+MIN_COOLERS = 2
 
 
 def is_cooler(role: str) -> bool:
@@ -337,57 +351,266 @@ def furnish_service_bay(plan, idx: int, room, rng: random.Random,
     return True
 
 
+class _StoreFloor:
+    """Furniture placement and aisle clearance for a shop's sales floor."""
+
+    def __init__(self, plan, idx: int, cells: set, front: str,
+                 door_tiles: set, keep_clear: set):
+        self.plan = plan
+        self.idx = idx
+        self.cells = cells
+        self.frame = Frame(cells, front)
+        self.placed: set[tuple[int, int]] = set()
+        doors = cells.intersection(door_tiles)
+        # A tile's clearance round every door into the room.
+        self.blocked = set(keep_clear)
+        self.blocked.update((x + dx, y + dy) for x, y in doors
+                            for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+        self.door_along = next(
+            (a for a in range(self.frame.length) if self.frame.xy(a, 0) in doors),
+            self.frame.length // 2,
+        )
+
+    def fits(self, role, x, y, orient) -> list[tuple[int, int]] | None:
+        return _fits(self.plan, self.idx, role, x, y, orient, self.blocked | self.placed)
+
+    def put(self, role, x, y, orient, *, ring=False) -> bool:
+        footprint = self.fits(role, x, y, orient)
+        if footprint is None:
+            return False
+        self.plan.furniture.append((role, x, y, orient))
+        self.placed.update(footprint)
+        if ring:
+            self.placed.update((x + dx, y + dy) for x, y in footprint
+                               for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+        return True
+
+    def place_checkouts(self, counter: str, *, wide_at: int = 9,
+                        count: int = 1, chair: bool = False) -> None:
+        """Place a short run parallel to the front, with space on both sides."""
+        L = _layout()
+        frame = self.frame
+        back = OPPOSITE[frame.front]
+        orient = L._facing(counter, back)
+        run = 3 if frame.length >= wide_at else 2
+        door = self.door_along
+        for start in (door + 2, door - 1 - run, 1, frame.length - run - 1):
+            spots = [frame.xy(start + k, 2) for k in range(run)]
+            if not all(self.fits(counter, x, y, orient) for x, y in spots):
+                continue
+            for x, y in spots:
+                self.put(counter, x, y, orient)
+            middle = run // 2
+            x, y = spots[middle]
+            self.plan.furniture.append(("register", x, y, L._facing("register", back)))
+            if chair:
+                self.put("chair", *frame.xy(start + middle, 1), L._facing("chair", frame.front))
+            self.placed.update(frame.xy(start + k, d)
+                               for k in range(-1, run + 1) for d in (1, 3))
+            count -= 1
+            if count == 0:
+                break
+
+
+def _furnish_jewelrystore(floor: _StoreFloor) -> bool:
+    """Boutique jewelry showroom: rows of glass cases across the floor, a back
+    line of cases, appraisal/checkout counter, mirrors, plants and seating."""
+    L = _layout()
+    plan, idx = floor.plan, floor.idx
+    frame = floor.frame
+    front = frame.front
+    back_to = OPPOSITE[front]
+    left, right = (("W", "E") if frame.along_x else ("N", "S"))
+    put = floor.put
+
+    # 1. Checkout & appraisal counter near the front entrance.
+    floor.place_checkouts("shop_counter", chair=True)
+
+    # 2. Back vault/consultation line: display cases, safe/filing cabinet, seating.
+    back_orient = L._facing("shop_display", back_to)
+    for a in range(1, frame.length - 1):
+        bx, by = frame.xy(a, frame.depth - 1)
+        if a == 1 and put("filing_cabinet_pale", bx, by, back_orient):
+            continue
+        if a % 4 == 0 and put("armchair", bx, by, back_orient):
+            continue
+        if a % 4 != 3:      # runs of three, so the back wall is not one long case
+            put("shop_display", bx, by, back_orient)
+        ax, ay = frame.xy(a, frame.depth - 2)
+        if (ax, ay) in floor.cells:
+            floor.placed.add((ax, ay))
+
+    # 3. Side walls stay bare but for mirrors and paintings on the N/W ones: a
+    # shop with its cases down every wall is a corridor, not a showroom.
+    for side, along in ((left, 0), (right, frame.length - 1)):
+        if side in ("N", "W"):
+            for d in range(2, frame.depth - 1, 3):
+                _hang(plan, idx, "mirror" if d % 2 == 0 else "painting",
+                      *frame.xy(along, d), side)
+
+    # 4. Rows of glass cases across the floor, in short runs of four with a
+    # two-tile cross-aisle between runs and two tiles of aisle between rows.
+    # Rows stop a tile short of the side walls, so there is a walkway down both.
+    # shortcut: a room too shallow for a row (depth < 8) just has none.
+    row_orient = L._facing("shop_display", front)
+    for d in range(4, frame.depth - 3, 3):
+        for a in range(2, frame.length - 2):
+            if (a - 2) % 6 >= 4:
+                continue
+            ix, iy = frame.xy(a, d)
+            if put("shop_display", ix, iy, row_orient) and d == 4 and a == 2:
+                plan.furniture.append(("register", ix, iy, L._facing("register", front)))
+
+    # 5. Front window accents: indoor plants.
+    for a in (1, frame.length - 2):
+        px, py = frame.xy(a, 0)
+        put("plant", px, py, L._facing("plant", front))
+    return True
+
+
+def _furnish_electronicsstore(floor: _StoreFloor) -> bool:
+    """Electronics & appliance showroom: TV/audio wall stands, appliance row,
+    central demo tables, tech-support desk, and media/accessory shelving."""
+    L = _layout()
+    plan = floor.plan
+    frame = floor.frame
+    front = frame.front
+    back_to = OPPOSITE[front]
+    left, right = (("W", "E") if frame.along_x else ("N", "S"))
+    put = floor.put
+
+    # 1. Checkout & tech-support counter near the front.
+    floor.place_checkouts("shop_counter")
+
+    # 2. Back wall: TV & audio demo stands alternating with metal inventory racks.
+    back_orient = L._facing("counter_2", back_to)
+    inward_orient = L._facing("tv", back_to)
+    a = 1
+    while a < frame.length - 1:
+        bx, by = frame.xy(a, frame.depth - 1)
+        if a % 3 == 1 and put("counter_2", bx, by, back_orient):
+            top_role = "tv" if (a // 3) % 2 == 0 else "radio"
+            if inward_orient in C.FURNITURE.get(top_role, {}):
+                plan.furniture.append((top_role, bx, by, inward_orient))
+            a += 1
+        elif put("metal_rack", bx, by, L._facing("metal_rack", back_to)):
+            a += len(C.FURNITURE["metal_rack"][L._facing("metal_rack", back_to)])
+        else:
+            a += 1
+
+    # 3. Side walls: left wall = appliance line (washer, dishwasher, microwave, fridge);
+    #    right wall = white display shelving & TV/audio stands.
+    appliances = ["washer", "dishwasher", "shop_fridge_white", "counter_2"]
+    for d in range(2, frame.depth - 1):
+        lx, ly = frame.xy(0, d)
+        app = appliances[(d - 2) % len(appliances)]
+        orient = L._facing(app, left)
+        if put(app, lx, ly, orient) and app == "counter_2":
+            m_orient = L._facing("microwave", left)
+            if m_orient in C.FURNITURE.get("microwave", {}):
+                plan.furniture.append(("microwave", lx, ly, m_orient))
+        rx, ry = frame.xy(frame.length - 1, d)
+        r_role = "shop_shelf_white" if d % 2 == 0 else "shop_shelf"
+        put(r_role, rx, ry, L._facing(r_role, right))
+
+    # 4. Center floor: demo tables with TVs/radios in front, media shelving behind.
+    if frame.length >= 7 and frame.depth >= 7:
+        for a in range(2, frame.length - 2, 3):
+            tx, ty = frame.xy(a, 4)
+            t_orient = L._facing("table", front)
+            if put("table", tx, ty, t_orient, ring=True):
+                demo = "tv" if a % 2 == 0 else "radio"
+                d_orient = L._facing(demo, front)
+                if d_orient in C.FURNITURE.get(demo, {}):
+                    plan.furniture.append((demo, tx, ty, d_orient))
+        for a in range(2, frame.length - 2, 3):
+            for d in range(6, frame.depth - 2):
+                sx, sy = frame.xy(a, d)
+                s_orient = L._facing("shop_shelf", left)
+                put("shop_shelf", sx, sy, s_orient)
+
+    # 5. Front tech-corner snack/accent piece.
+    for role, a in (("vending_snacks", 1), ("plant", frame.length - 2)):
+        fx, fy = frame.xy(a, 0)
+        put(role, fx, fy, L._facing(role, front))
+    return True
+
+
+def _furnish_gunstore(floor: _StoreFloor, rng: random.Random) -> bool:
+    """Firearms & ammo shop: gun lockers along walls, glass display counters,
+    ammo/accessory shelving, crates, and a checkout register."""
+    L = _layout()
+    plan = floor.plan
+    frame = floor.frame
+    front = frame.front
+    back_to = OPPOSITE[front]
+    left, right = (("W", "E") if frame.along_x else ("N", "S"))
+    put = floor.put
+
+    # 1. Glass display checkout counter near the front.
+    floor.place_checkouts("shop_display", wide_at=8)
+
+    # 2. Back wall: bank of gun lockers + stacked crates.
+    back_orient = L._facing("gun_locker", back_to)
+    for a in range(1, frame.length - 1):
+        bx, by = frame.xy(a, frame.depth - 1)
+        if a == frame.length - 2 and put("crate", bx, by, L._facing("crate", back_to)):
+            if rng.random() < 0.6:
+                plan.furniture.append(("crate_top", bx, by, L._facing("crate_top", back_to)))
+            continue
+        put("gun_locker", bx, by, back_orient)
+
+    # 3. Side walls: alternating gun lockers, glass cases, and metal/wood racks.
+    for side, along in ((left, 0), (right, frame.length - 1)):
+        for d in range(1, frame.depth - 1):
+            sx, sy = frame.xy(along, d)
+            if d % 3 == 1 and put("gun_locker", sx, sy, L._facing("gun_locker", side)):
+                continue
+            if d % 3 == 2 and put("shop_display", sx, sy, L._facing("shop_display", side)):
+                continue
+            rack = "metal_rack" if side in ("N", "W") else "shop_display"
+            put(rack, sx, sy, L._facing(rack, side))
+
+    # 4. Central glass display island in larger gun stores.
+    if frame.length >= 7 and frame.depth >= 7:
+        mid_a0 = max(2, frame.length // 2 - 1)
+        mid_a1 = min(frame.length - 3, frame.length // 2 + 1)
+        mid_d = frame.depth // 2
+        for a in range(mid_a0, mid_a1 + 1):
+            ix, iy = frame.xy(a, mid_d)
+            put("shop_display", ix, iy, L._facing("shop_display", front))
+
+    # 5. Front window display.
+    fx, fy = frame.xy(max(1, frame.length - 2), 0)
+    put("mannequin_male", fx, fy, L._facing("mannequin_male", back_to))
+    return True
+
+
 def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
                   keep_clear: set, street: str | None) -> bool:
     """Fit out a shop's sales floor. False if the room is too small to."""
-    L = _layout()
-    spec = STORES[room.kind]
+    kind = room.kind
+    spec = STORES[kind]
     cells = _cells(plan, idx, room)
-    if len(cells) < MIN_SALES_FLOOR:
+    if len(cells) < (12 if kind == "gunstore" else MIN_SALES_FLOOR):
         return False
     front = _front_side(plan, idx, cells, street)
-    frame = Frame(cells, front)
-    blocked = set(keep_clear)
-    # A tile's clearance round every door into the room.
-    for dx, dy in door_tiles:
-        if (dx, dy) in cells:
-            blocked |= {(dx + i, dy + j) for i in (-1, 0, 1) for j in (-1, 0, 1)}
-    placed: set[tuple[int, int]] = set()
+    floor = _StoreFloor(plan, idx, cells, front, door_tiles, keep_clear)
+    if kind == "jewelrystore":
+        return _furnish_jewelrystore(floor)
+    if kind == "electronicsstore":
+        return _furnish_electronicsstore(floor)
+    if kind == "gunstore":
+        return _furnish_gunstore(floor, rng)
 
-    def put(role, x, y, orient, ring=False) -> bool:
-        got = _fits(plan, idx, role, x, y, orient, blocked | placed)
-        if got is None:
-            return False
-        plan.furniture.append((role, x, y, orient))
-        placed.update(got)
-        if ring:
-            placed.update((cx + i, cy + j) for cx, cy in got for i in (-1, 0, 1) for j in (-1, 0, 1))
-        return True
-
-    # The till counter: just inside the door, in a short run parallel to the
-    # shop front, with its register, and room behind it for the cashier.
-    doors_in = [(x, y) for x, y in door_tiles if (x, y) in cells]
-    front_tiles = [(a, frame.xy(a, 0)) for a in range(frame.length)]
-    door_along = next((a for a, xy in front_tiles if xy in doors_in), frame.length // 2)
-    counter = spec["counter"]
+    L = _layout()
+    frame = floor.frame
     back_to = OPPOSITE[front]
-    run = 3 if frame.length >= 9 else 2
+    placed = floor.placed
+    put = floor.put
     # A wide supermarket has more than one till open.
     tills_wanted = 2 if spec.get("tills", 1) > 1 and frame.length >= 16 else 1
-    tills = 0
-    for start in (door_along + 2, door_along - 1 - run, 1, frame.length - run - 1):
-        spots = [frame.xy(start + k, 2) for k in range(run)]
-        orient = L._facing(counter, back_to)
-        if all(_fits(plan, idx, counter, x, y, orient, blocked | placed) for x, y in spots):
-            for x, y in spots:
-                put(counter, x, y, orient)
-            mx, my = spots[len(spots) // 2]
-            plan.furniture.append(("register", mx, my, L._facing("register", back_to)))
-            # The cashier's tile behind, and a tile in front for customers.
-            placed.update(frame.xy(start + k, d) for k in range(-1, run + 1) for d in (1, 3))
-            tills += 1
-            if tills >= tills_wanted:
-                break
+    floor.place_checkouts(spec["counter"], count=tills_wanted)
 
     # A service counter along the back wall - the deli, the pharmacist's, the
     # butcher's - with the staff's tile behind it and the customers' in front.
@@ -399,7 +622,7 @@ def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
         for span in (min(6, frame.length // 3), 4, 3):
             for start in [frame.length - span - 1, 1] + list(range(2, frame.length - span - 1)):
                 spots = [frame.xy(start + k, frame.depth - 3) for k in range(span)]
-                if all(_fits(plan, idx, service, x, y, orient, blocked | placed)
+                if all(floor.fits(service, x, y, orient)
                        for x, y in spots):
                     for x, y in spots:
                         put(service, x, y, orient)
@@ -410,16 +633,23 @@ def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
             if done:
                 break
 
+    building_tiles = sum(1 for row in plan.grid for v in row if v)
+    coolers_left = max(MIN_COOLERS, min(len(cells) // COOLER_PER_ROOM_TILES,
+                                        COOLER_BASE + building_tiles // COOLER_PER_BUILDING_TILES))
+
     # Along the walls. Each wall is walked tile by tile, fitting one piece after
     # another so they stand in a line.
     def fill_wall(side: str, roles: list[str]):
+        nonlocal coolers_left
         if not roles:
             return
         # Coolers are not shelves: one kind, side by side along the wall, as in
         # a real shop, then the rest of the wall is shelving.
         coolers = [r for r in roles if is_cooler(r)]
         roles = [r for r in roles if not is_cooler(r)]
-        bank_role = rng.choice(coolers) if coolers else None
+        bank_role = rng.choice(coolers) if coolers and coolers_left > 0 else None
+        # Where the bank stops the wall goes on as shelving, not bare.
+        roles = roles or [r for r in spec["wall"] if not is_cooler(r)] or ["shop_shelf"]
         line = sorted((c for c in cells if L._room_at(plan, c[0] + STEP[side][0], c[1] + STEP[side][1]) != idx),
                       key=lambda c: (c[0], c[1]))
         on_wall = set(line)
@@ -437,7 +667,7 @@ def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
                 return False
             placed.update(front)
             return True
-        bank_left = (len(line) if not roles else round(len(line) * BANK_SHARE)) if bank_role else 0
+        bank_left = min(round(len(line) * BANK_SHARE), coolers_left) if bank_role else 0
         k = 0
         i = 0
         while i < len(line):
@@ -470,7 +700,9 @@ def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
             if all(c in on_wall for c in L._cells_for(role, x, y, orient)) and \
                     put_on_wall(role, x, y, orient):
                 if role == bank_role and bank_left > 0:
-                    bank_left -= len(C.FURNITURE[role][orient])
+                    size = len(C.FURNITURE[role][orient])
+                    bank_left -= size
+                    coolers_left -= size
                 else:
                     k += 1
                 i += len(C.FURNITURE[role][orient])
@@ -481,7 +713,8 @@ def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
     # or it is one kind of shelf from the door to the back.
     narrow = frame.length < 2 + ROW_EVERY + 2
     sides = [s for s in STEP if s not in (front, back_to)]
-    for side in STEP:
+    # The back wall first: it is where the coolers go, and they are limited.
+    for side in sorted(STEP, key=lambda s: s != back_to):
         if side == front:
             continue
         if side == back_to:
@@ -557,7 +790,7 @@ def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
             parts = [("chair", frame.xy(a - 1, 3)), ("chair", frame.xy(a + 1, 3)),
                      ("round_table", frame.xy(a, 3))]
             sides = ["W" if frame.along_x else "N", "E" if frame.along_x else "S", "N"]
-            if all(_fits(plan, idx, role, x, y, L._facing(role, side), blocked | placed)
+            if all(floor.fits(role, x, y, L._facing(role, side))
                    for (role, (x, y)), side in zip(parts, sides)):
                 for (role, (x, y)), side in zip(parts, sides):
                     put(role, x, y, L._facing(role, side), ring=(role == "round_table"))
@@ -1034,7 +1267,8 @@ def one_wood(building, rng: random.Random) -> None:
 
 
 def bed_against_wall(plan, idx: int, room, slots, occupied: set, door_tiles: set,
-                     bed: str, side_table: str | None, keeps_open=None) -> bool:
+                     bed: str, side_table: str | None, keeps_open=None,
+                     rng: random.Random | None = None) -> bool:
     """A bed with its head to a wall and a bedside table on each side, on the
     longest stretch of inside wall that takes it. A spot or a bedside table
     that keeps_open(tiles) refuses is skipped."""
@@ -1042,8 +1276,11 @@ def bed_against_wall(plan, idx: int, room, slots, occupied: set, door_tiles: set
     by_side: dict[str, list] = {}
     for x, y, facing in slots:
         by_side.setdefault(facing, []).append((x, y))
-    order = sorted(by_side, key=lambda s: (any(not L._room_at(plan, x + STEP[s][0], y + STEP[s][1])
-                                                for x, y in by_side[s]), -len(by_side[s])))
+    order = list(by_side)
+    if rng is not None:
+        rng.shuffle(order)
+    order.sort(key=lambda s: (any(not L._room_at(plan, x + STEP[s][0], y + STEP[s][1])
+                                  for x, y in by_side[s]), -len(by_side[s])))
     has_tables = side_table and side_table in C.FURNITURE
 
     def table_fits(fx, fy, t_or, taken):
@@ -1060,7 +1297,9 @@ def bed_against_wall(plan, idx: int, room, slots, occupied: set, door_tiles: set
         orient = L._facing(bed, side)
         if orient != side:
             continue
-        tiles = sorted(by_side[side])
+        # Try from either end of the wall in a flat, still preferring a spot
+        # with space for the bedside tables.
+        tiles = sorted(by_side[side], reverse=rng is not None and rng.random() < 0.5)
         for x, y in tiles[len(tiles) // 3:] + tiles[:len(tiles) // 3]:
             cells = L._cells_for(bed, 0, 0, orient)
             w = max(cx for cx, _ in cells)
@@ -2048,6 +2287,160 @@ def furnish_industrial_floor(plan, idx: int, room, rng: random.Random, occupied:
     return ["metal_rack", "crate", "filing_cabinet", "corkboard", "water_cooler"]
 
 
+def furnish_terminal(plan, idx: int, room, rng: random.Random, occupied: set, no_go: set,
+                     keeps_open=None) -> list[str] | None:
+    """Airport terminal concourse: check-in counter banks, gate podiums,
+    back-to-back rows of gate waiting seating, baggage counter, and amenities."""
+    cells = _cells(plan, idx, room)
+    if len(cells) < 24 or min(room.w, room.h) < 5:
+        return None
+    front = _front_side(plan, idx, cells, None)
+    back = OPPOSITE[front]
+    frame = Frame(cells, front)
+
+    # 1. Check-in / ticket counter bank(s) toward the back/airside wall and
+    # gate boarding podium(s) near the front/airside doors.
+    counters_placed = 0
+    counter_d = max(2, frame.depth - 3)
+    counter_len = min(6, max(3, frame.length // 4))
+    bank_starts = [max(2, frame.length // 2 - counter_len // 2)]
+    if frame.length >= 16:
+        bank_starts = [2, max(2, frame.length - counter_len - 2)]
+    for start_a in bank_starts:
+        if start_a + counter_len > frame.length - 1:
+            continue
+        tiles = [frame.xy(start_a + k, counter_d) for k in range(counter_len)]
+        if _counter_with_register(plan, idx, tiles, back, occupied, no_go, keeps_open,
+                                   add_register=True, add_chair=True):
+            counters_placed += 1
+
+    # 2. Baggage drop / claim counter strip near one side of the concourse.
+    if frame.length >= 14 and frame.depth >= 7:
+        bag_a = frame.length - 3
+        for d in range(2, min(frame.depth - 3, 6)):
+            x, y = frame.xy(bag_a, d)
+            if _put(plan, idx, "counter", x, y, back, occupied, no_go, keeps_open):
+                if d % 2 == 0 and bag_a + 1 < frame.length - 1:
+                    _put(plan, idx, "crate", *frame.xy(bag_a + 1, d), "N",
+                         occupied, no_go, keeps_open)
+
+    # 3. Back-to-back rows of gate waiting chairs across the concourse floor,
+    # leaving perimeter walkways and a central concourse aisle.
+    seats_placed = 0
+    mid = frame.length // 2
+    max_seat_d = max(3, counter_d - 1)
+    row_idx = 0
+    for d in range(2, max_seat_d, 2):
+        # Pairs of rows every 3rd step (gap at row_idx % 3 == 2 for walking aisles).
+        if row_idx % 3 == 2:
+            row_idx += 1
+            continue
+        facing = front if row_idx % 3 == 0 else back
+        for a in range(2, frame.length - 3):
+            if frame.length >= 12 and mid - 1 <= a <= mid + 1:
+                continue  # Central concourse walkway.
+            if a % 6 == 0 and a > 2:
+                continue  # Cross-aisles between gate seating blocks.
+            x, y = frame.xy(a, d)
+            if _put(plan, idx, "chair", x, y, facing, occupied, no_go, keeps_open):
+                seats_placed += 1
+        row_idx += 1
+
+    # 4. Terminal vending, water cooler, plants, and bins along side walls.
+    for a in (1, frame.length - 2):
+        for d, kind in ((1, "plant"), (2, "vending"), (3, "vending_snacks"),
+                        (max(2, counter_d - 1), "water_cooler"), (counter_d, "bin")):
+            if 0 < a < frame.length - 1 and 0 < d < frame.depth - 1:
+                _put(plan, idx, kind, *frame.xy(a, d), front, occupied, no_go, keeps_open)
+
+    if counters_placed == 0 and seats_placed < 3:
+        return None
+    return ["vending", "vending_snacks", "water_cooler", "plant", "bin", "tv", "clock"]
+
+
+def furnish_hangar(plan, idx: int, room, rng: random.Random, occupied: set, no_go: set,
+                   keeps_open=None) -> list[str] | None:
+    """Aircraft hangar: perimeter maintenance racks/crates plus organized floor
+    work islands (workbenches, parts racks, cargo pallets) with rolling aisles."""
+    L = _layout()
+    cells = _cells(plan, idx, room)
+    if len(cells) < 24 or min(room.w, room.h) < 5:
+        return None
+    front = _front_side(plan, idx, cells, None)
+    back = OPPOSITE[front]
+    frame = Frame(cells, front)
+    blocked = set(no_go) | _bay_lane_cells(plan, idx, cells)
+
+    placed = 0
+    # 1. Maintenance log desk in one back corner.
+    desk_placed = False
+    for wall in (back, "N", "W"):
+        if desk_placed:
+            break
+        for wx, wy in _against(plan, idx, cells, wall)[1:4]:
+            if (wx, wy) in blocked:
+                continue
+            orient = L._facing("desk_dark", wall)
+            ax, ay = L._wall_anchor("desk_dark", wx, wy, orient, wall)
+            if _put_desk_set(plan, idx, "desk_dark", ax, ay, wall, occupied, blocked, keeps_open):
+                desk_placed = True
+                placed += 1
+                break
+
+    # 2. Aviation maintenance bays along the back and side walls.
+    side_walls = [w for w in ("N", "S", "E", "W") if w != front]
+    kit = ("metal_rack", "counter", "crate", "metal_rack", "crate")
+    for wall in side_walls:
+        run = _against(plan, idx, cells, wall)
+        for i, (wx, wy) in enumerate(run[1:-1]):
+            if i % 3 == 2:
+                continue  # Keep breathing room between tool/storage bays.
+            if (wx, wy) in blocked:
+                continue
+            item = kit[i % len(kit)]
+            item_orient = L._facing(item, wall) if item != "crate" else "N"
+            if _put(plan, idx, item, wx, wy, item_orient, occupied, blocked, keeps_open):
+                placed += 1
+                if item == "crate" and rng.random() < 0.5 and "crate_top" in C.FURNITURE:
+                    plan.furniture.append(("crate_top", wx, wy, "N"))
+
+    # 3. Interior floor maintenance & cargo islands with a central rolling aisle
+    # for large wide maintenance hangars. Smaller T-hangar bays (<= 320 tiles or
+    # narrow <= 20 tiles) keep their center clear for parked aircraft.
+    if len(cells) > 320 and min(room.w, room.h) > 20 and frame.length >= 10 and frame.depth >= 8:
+        rack_orient = "W" if frame.along_x else "N"
+        mid = frame.length // 2
+        row_idx = 0
+        for d in range(3, frame.depth - 3, 4):
+            mode = row_idx % 3
+            for a in range(3, frame.length - 3):
+                # Keep a central rolling aisle down the middle of wide hangars.
+                if frame.length >= 16 and mid - 2 <= a <= mid + 2:
+                    continue
+                # Leave cross-walkways between floor islands.
+                if (a - 3) % 5 >= 3:
+                    continue
+                x, y = frame.xy(a, d)
+                if (x, y) in blocked:
+                    continue
+                if mode == 0:
+                    if _put(plan, idx, "metal_rack", x, y, rack_orient, occupied, blocked, keeps_open):
+                        placed += 1
+                elif mode == 1:
+                    if _put(plan, idx, "counter", x, y, front, occupied, blocked, keeps_open):
+                        placed += 1
+                else:
+                    if _put(plan, idx, "crate", x, y, "N", occupied, blocked, keeps_open):
+                        placed += 1
+                        if rng.random() < 0.65 and "crate_top" in C.FURNITURE:
+                            plan.furniture.append(("crate_top", x, y, "N"))
+            row_idx += 1
+
+    if placed < 2:
+        return None
+    return ["metal_rack", "crate", "counter", "bin", "clock", "water_cooler"]
+
+
 # ---- who lives here -----------------------------------------------------------
 #
 # A home's rooms used to be the same whoever lived in them. A household is
@@ -2080,14 +2473,42 @@ def household(rng: random.Random, plan) -> dict:
     roll = rng.random()
     family = FAMILY_SHARE.get(plan.kind, 0.3)
     kind = "family" if roll < family else "retired" if roll < family + retired else "adults"
-    return {"kind": kind, "teen": kind == "family" and rng.random() < TEEN_SHARE,
+    home = {"kind": kind, "teen": kind == "family" and rng.random() < TEEN_SHARE,
             "siblings": kind == "family" and rng.random() < SIBLINGS_SHARE,
             "baby": kind == "family" and rng.random() < BABY_SHARE}
+    # And how they live (knoxbuild/personas.py): a pianist, a hoarder, a gamer.
+    profile = plan.profile
+    who = {"household": kind, "plan_kind": plan.kind,
+           "wealth": getattr(profile, "wealth", 0.5), "wear": getattr(profile, "wear", 0.4),
+           "setting": getattr(profile, "setting", "suburban"), "age": age}
+    home["persona"] = personas.pick(rng, who)
+    home["persona2"] = personas.second(rng, who, home["persona"])
+    return home
 
 
 def for_household(base: list[str], room, home: dict, kid_rooms: dict,
                   rng: random.Random) -> list[str]:
-    """The room's wishlist for who lives there."""
+    """The room's wishlist for who lives there, and how they live."""
+    out = _for_family(base, room, home, kid_rooms, rng)
+    if room.kind == "hall":
+        return out           # a hall's pieces are chosen by hall_pieces
+    for name in (home.get("persona"), home.get("persona2")):
+        out = personas.apply(out, room.kind, name, rng)
+    return out
+
+
+def hall_pieces(pieces: tuple, home: dict, rng: random.Random) -> tuple:
+    """A hall's pieces, with what the household adds."""
+    out = list(pieces)
+    for name in (home.get("persona"), home.get("persona2")):
+        out = personas.apply(out, "hall", name, rng)
+    # A piece the hall already tries is not tried twice: more pieces than the
+    # hall was sized for leave a pocket of floor no one can reach.
+    return tuple(dict.fromkeys(out))
+
+
+def _for_family(base: list[str], room, home: dict, kid_rooms: dict,
+                rng: random.Random) -> list[str]:
     posters = list(getattr(C, "POSTERS", ()))
     kind = room.kind
     if home["kind"] == "retired":
@@ -2158,7 +2579,7 @@ def extras(base: list[str], room, rng: random.Random) -> list[str]:
 
 
 def dress_room(plan, idx: int, room, rng: random.Random, door_edges: set,
-               no_go: set, keeps_open, walk: set) -> None:
+               no_go: set, keeps_open, walk: set, stairs=()) -> None:
     """Small things on what the room already has: a coffee maker and a
     toaster on the worktop and a clock on the wall above it, a mirror over
     the basin, a radio or a telephone in place of a spare lamp, a lamp on
@@ -2206,7 +2627,7 @@ def dress_room(plan, idx: int, room, rng: random.Random, door_edges: set,
             if item in L.NORTH_WEST_ONLY and o in ("S", "E"):
                 continue
             cells = L._cells_for(item, x, y, o)
-            if any(L._room_at(plan, cx, cy) != idx for cx, cy in cells):
+            if any(L._room_at(plan, cx, cy) != idx or (cx, cy) in stairs for cx, cy in cells):
                 continue
             edges = {L._wall_edge(cx, cy, o) for cx, cy in cells}
             if not (edges & walls):
@@ -2234,7 +2655,8 @@ def dress_room(plan, idx: int, room, rng: random.Random, door_edges: set,
         # fridge, a wardrobe - or of a toilet, sat on from there.
         taken |= {(cx + STEP[OPPOSITE[o]][0], cy + STEP[OPPOSITE[o]][1])
                   for role, x, y, o in plan.furniture
-                  if L._room_at(plan, x, y) == idx and (L._needs_front(role) or role == "toilet")
+                  if L._room_at(plan, x, y) == idx and (L._needs_front(role) or role == "toilet"
+                                                          or role.startswith("shop_shelf"))
                   for cx, cy in L._cells_for(role, x, y, o)}
         spots = [(x, y, side) for x, y, side in on_walls()
                  if side in C.FURNITURE[item] and (x, y) not in taken

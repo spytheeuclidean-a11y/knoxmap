@@ -146,6 +146,8 @@ def refine_owned(landscape, grid, owned) -> None:
 LANDSCAPE_ORDER = [
     # Broad land use first, so anything more specific inside it - a pitch in a
     # schoolyard, a car park on an industrial estate - is painted over it.
+    # An airfield is mown grass with everything else laid on top of it.
+    "airfield",
     "residential",    # gardens and yards
     "commercial",     # pavement in front of shops
     "industrial",     # rough grass; the works' yards are paved later
@@ -168,10 +170,15 @@ LANDSCAPE_ORDER = [
     # every bridge, leaving no way over. Above land use, which it still wins.
     "water",
     "pool",
+    # A ditch, a drain, a dam or a weir: a dry channel of clay. Above the land
+    # use, so a drain cut across a field shows; below every road and path, so
+    # one crossing it is still a bridge and not a stripe down the middle.
+    "drainage",
     "railway",        # gravel track bed; roads cross it at level crossings
     "dirt_path",      # thin dirt line
     "paved_path",     # footway, pavement, cycleway
-    "pier",           # jetties and breakwaters, over the water
+    "pier",           # jetties, over the water
+    "breakwater",     # rock groynes and breakwaters, over the water too
     "parking",        # car park tarmac
     "plaza",          # paved pedestrian square
     "pedestrian",     # pedestrian zone, paved wall to wall
@@ -179,6 +186,12 @@ LANDSCAPE_ORDER = [
     "road_minor",
     "road_medium",
     "road_major",     # widest, so it wins at junctions
+    # The airport, over the service roads that run round it: the apron is
+    # laid first, then the taxiways on it, then the runway over everything.
+    # A road crossing a live runway is a road that was painted too late.
+    "apron",
+    "taxiway",
+    "runway",
     # Building footprints are not painted at all. They used to be dirt, which
     # showed as a brown fringe wherever the placed building and the painted
     # footprint disagreed by a tile - and the building's own floor covers the
@@ -187,7 +200,20 @@ LANDSCAPE_ORDER = [
 
 # Waterways drawn from a centre line, when no area is mapped around them.
 # A river is usually mapped with its banks too, which paints over this.
-WATERWAY_WIDTH_M = {"river": 12.0, "canal": 8.0, "stream": 2.0}
+# Drainage is drawn from its centre line like a waterway and it is the
+# narrowest water a town has: a storm drain is a pipe trench, a field ditch a
+# step across. On the 3 m fallback they came out as wide as a lane.
+WATERWAY_WIDTH_M = {"river": 12.0, "canal": 8.0, "stream": 2.0,
+                    "ditch": 2.5, "drain": 1.5, "dam": 4.0, "weir": 3.0}
+
+# The bed of a track that carries no trains: it keeps its shape and loses its
+# steel, so it is ballast with grass through it rather than bare dirt.
+#
+# An existing colour on purpose. A new RGB would need a new rule in Rules.txt
+# naming a tile, and a rule naming artwork the player's Build 42 does not have
+# stops the BMP-to-TMX conversion outright
+# (worlded/patch_rules_b42_trees.py); the palette is otherwise free.
+DISUSED_RAIL_FILL = C.DIRT_GRASS
 
 
 LANDSCAPE_FILL = {
@@ -197,6 +223,11 @@ LANDSCAPE_FILL = {
     "dirt_path": C.DIRT,
     "paved_path": C.PALE_CONCRETE,
     "pier": C.PALE_CONCRETE,
+    # Rubble, not the pale concrete of a pier: a breakwater is a wall of stone
+    # thrown into the sea, and it read as a promenade.
+    "breakwater": C.GRAVEL_DIRT,
+    # A dry channel. C.WATER would carry swimming, no spawns and no props.
+    "drainage": C.CLAY,
     # Dirt, not lightgravel: a rail bed is bare earth and gravel, and the pale
     # gravel strip read as a sandy footpath across the whole map.
     "railway": C.DIRT,
@@ -234,6 +265,37 @@ LANDSCAPE_FILL = {
     "playground": C.SAND,
     "track": C.CLAY,
     "pool": C.WATER,
+    # Taken from the game's own airfield, which is the thing a player will
+    # compare this to: the runway and the taxiways are grey asphalt like any
+    # road, with a pale shoulder either side of the runway and a dashed
+    # white line down it; the apron is the big pale slab. Drawn the other
+    # way round - a white runway on dark aprons - it reads as a car park
+    # with a path through it.
+    #
+    # The grass is the ordinary green, as it is in the game's own airfield.
+    # Nothing grows on it because the planting passes are handed the
+    # aerodrome's own outline and keep off it, not because the colour was
+    # chosen to dodge them - the pale grass they do dodge is a wheat field,
+    # and the strip came out standing in a crop
+    # (renderer._mown_mask, generator/rendering/vegetation.py).
+    "airfield": C.MEDIUM_GRASS,
+    "apron": C.PALE_CONCRETE,
+    "taxiway": C.MEDIUM_ASPHALT,
+    # The runway is the darkest surface the palette has, which is what makes
+    # it read as a runway rather than a very wide street: painted the same
+    # grey as a road, with the same markings, there was nothing left to tell
+    # them apart. Dark strip, pale shoulder either side, pale bars at each
+    # end - that silhouette is an airfield and nothing else. The taxiway
+    # keeps its lighter grey, so those two are told apart as well.
+    #
+    # DARK_ASPHALT, not DARKEST_ASPHALT. The names here do not run the way
+    # the tiles do - measured off blends_street_01, the mean brightness of
+    # what each one maps to through Rules.txt is: PALE_CONCRETE 127 ("Medium
+    # Asphalt", street), DARKEST_ASPHALT 122 ("Gravel Asphalt", street4),
+    # MEDIUM_ASPHALT 112 ("Smooth Asphalt", street3), DARK_ASPHALT 102
+    # ("Dark Asphalt (main roads)", street2). The darkest is DARK_ASPHALT,
+    # and the palest thing on the map is the one called concrete.
+    "runway": C.DARK_ASPHALT,
 }
 
 # Categories knoxbuild needs as areas, to tell what a building standing in
@@ -241,7 +303,15 @@ LANDSCAPE_FILL = {
 # not a house.
 AREA_CATEGORIES = {"residential", "commercial", "industrial", "military",
                    "schoolyard", "hospital_grounds", "worship_grounds",
-                   "cemetery", "parking", "sports", "park", "playground"}
+                   "cemetery", "parking", "sports", "park", "playground",
+                   "airfield", "apron"}
+# A building site already built on is drawn as a neighbourhood, not bare
+# dirt: OSM keeps landuse=construction on a new estate long after its houses
+# are up and mapped, and Cambourne's finished streets stood in fields of
+# earth. A site counts as built on with this many mapped buildings in it, or
+# this share of it under them.
+BUILT_SITE_BUILDINGS = 5
+BUILT_SITE_COVERAGE = 0.05
 # Drawn onto the vegetation bitmap rather than the ground.
 VEG_CATEGORIES = {"forest", "scrub", "tree_single", "hedge", "orchard",
                   "cemetery", "wetland"}
@@ -262,4 +332,44 @@ DENSE_COVERAGE = 0.40
 MAX_PAVED_BLOCK = 200 * 200
 # Mapped green space keeps its grass however built-up the area around it is.
 GREEN_CATEGORIES = {"park", "grass", "sports", "cemetery", "orchard", "farmland",
-                    "wetland", "hospital_grounds"}
+                    "wetland", "hospital_grounds", "airfield"}
+
+
+def built_sites(dirt_feats, building_feats, proj) -> list:
+    """The landuse=construction areas in `dirt_feats` that are already built
+    on (BUILT_SITE_BUILDINGS, BUILT_SITE_COVERAGE), from the mapped buildings."""
+    from shapely import STRtree
+    from shapely.geometry import Polygon
+
+    from .geometry import _feature_coords_px, _is_polygon
+
+    sites = [f for f in dirt_feats
+             if f.tags.get("landuse") == "construction" and _is_polygon(f)]
+    if not sites or not building_feats:
+        return []
+    shapes = []
+    for feat in building_feats:
+        for ring in _feature_coords_px(feat, proj):
+            if len(ring) >= 3:
+                poly = Polygon(ring)
+                shapes.append(poly if poly.is_valid else poly.buffer(0))
+    if not shapes:
+        return []
+    tree = STRtree(shapes)
+    built = []
+    for site in sites:
+        for ring in _feature_coords_px(site, proj):
+            if len(ring) < 3:
+                continue
+            area = Polygon(ring)
+            area = area if area.is_valid else area.buffer(0)
+            if area.is_empty or area.area <= 0:
+                continue
+            inside = [shapes[i] for i in tree.query(area)
+                      if area.contains(shapes[i].representative_point())]
+            covered = sum(s.area for s in inside)
+            if (len(inside) >= BUILT_SITE_BUILDINGS
+                    or covered >= BUILT_SITE_COVERAGE * area.area):
+                built.append(site)
+                break
+    return built
