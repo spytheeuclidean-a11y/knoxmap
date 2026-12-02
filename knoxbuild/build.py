@@ -1643,6 +1643,10 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             centres[i] = (centre.x, centre.y)
             surroundings.append((centre.x, centre.y, poly.area,
                                  levels_from_tags(tags, settings)))
+    def _is_user_drawn(idx: int) -> bool:
+        oid = (geo["features"][idx].get("properties") or {}).get("osm_id")
+        return isinstance(oid, int) and not isinstance(oid, bool) and -1_000_000_000 < oid < 0
+
     order.sort()
     # A town laid out for the game rather than copied from the survey: about
     # half the ordinary houses left out and what stays grown to a size worth
@@ -1675,7 +1679,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                     centre = centres.get(i)
                     if centre is not None:
                         kind = areas.kind_for(centre[0], centre[1], int(-_neg_area))
-            notable = is_notable(tags, kind)
+            notable = is_notable(tags, kind) or _is_user_drawn(i)
             # Only housing can be thinned, so only housing has to be checked
             # for the shop or surgery mapped inside it; anything else is a
             # landmark already. A throwaway `taken` set, because the real one
@@ -1765,6 +1769,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     # buildings inside it are placed leaves them "taken" - a campus mapped as one
     # building would lose every house and hall standing in it, where before it
     # was simply left out and they all stayed. Placed last, it takes what is free.
+    # User-drawn buildings always claim their footprint before OSM/Overture/infill ones.
+    order.sort(key=lambda item: (0 if _is_user_drawn(item[1]) else 1, item[0], item[1]))
     deferred_large: list = []
 
     def candidates():
@@ -1963,6 +1969,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               special = "civic"
               levels = min(levels, THEATRE_MAX_LEVELS)
           elif special in ("shop", "restaurant") and uses and levels >= 3 and \
+                  not _is_user_drawn(i) and \
                   btag not in ("retail", "commercial", "supermarket", "shop", "kiosk"):
               # A pizza place in a five-storey building is flats over a pizza
               # place, not a five-storey pizza place - unless the building is

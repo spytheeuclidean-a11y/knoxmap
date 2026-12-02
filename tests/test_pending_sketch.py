@@ -183,6 +183,40 @@ class PendingSketch(unittest.TestCase):
         self.assertIsNone(response2.get_json().get('terrain'))
         render2.assert_not_called()
 
+    def test_user_drawn_building_takes_priority_over_larger_overlapping_house(self):
+        self.build_patch.stop()
+        # Larger OSM/infill house covering the same spot as a smaller drawn restaurant.
+        geo_path = self.map / 'test_buildings.geojson'
+        geo_path.write_text(json.dumps({
+            'type': 'FeatureCollection',
+            'features': [
+                {
+                    'type': 'Feature',
+                    'properties': {'building': 'house', 'osm_id': 99999},
+                    'geometry': {'type': 'Polygon', 'coordinates': [[
+                        [-84.120805, 9.980195], [-84.120595, 9.980195],
+                        [-84.120595, 9.980405], [-84.120805, 9.980405],
+                        [-84.120805, 9.980195],
+                    ]]},
+                },
+                {
+                    'type': 'Feature',
+                    'properties': {'building': 'yes', 'amenity': 'restaurant', 'osm_id': -1},
+                    'geometry': {'type': 'Polygon', 'coordinates': [[
+                        [-84.1208, 9.9802], [-84.1206, 9.9802],
+                        [-84.1206, 9.9804], [-84.1208, 9.9804],
+                        [-84.1208, 9.9802],
+                    ]]},
+                },
+            ],
+        }), encoding='utf-8')
+        from knoxbuild.build import build as build_buildings
+        from knoxbuild.settings import Settings
+        build_buildings(str(self.map), settings=Settings.from_dict(self.settings))
+        placements = (self.map / 'test_placements.csv').read_text(encoding='utf-8')
+        self.assertIn(',restaurant,', placements)
+        self.assertNotIn(',house,', placements)
+
 
 if __name__ == '__main__':
     unittest.main()
