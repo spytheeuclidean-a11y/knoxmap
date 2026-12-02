@@ -98,4 +98,10 @@ rust/knoxlots/fixtures/
 # Design notes and scratch from the superpowers workflow, never shipped.
 docs/superpowers/
 .superpowers/
+
+# Local LLM interior viewer & MCP inspection tool (kept local only)
+knoxbuild/interior_view.py
+tools/view_interior.py
+tools/interior_mcp.py
+tests/test_interior_view.py
 .test_timings.json

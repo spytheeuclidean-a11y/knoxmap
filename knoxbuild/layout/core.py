@@ -186,7 +186,7 @@ ROOM_STYLE = {
                   "sofa", "tv", "shelf", "plant", "painting"]),
     "bedroom": (C.FLOOR_CARPET_BLUE, "Bedroom",
                 ["double_bed", "wardrobe", "dresser_alt", "sidetable", "lamp",
-                 "painting", "mirror", "dresser", "bookshelf", "plant"]),
+                 "painting", "mirror", "bookshelf", "plant"]),
     "bathroom": (C.FLOOR_TILE_PALE, "Bathroom",
                  ["toilet", "bath", "sink", "mirror", "bath_mat", "shelf", "shower"]),
     "dining": (C.FLOOR_WOOD, "Dining Room",
