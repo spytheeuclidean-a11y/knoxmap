@@ -1583,3 +1583,8 @@ The in-game map (M) is missing. Install the map again. If it is still missing, s
 The selection limits where features are generated: = Объекты создаются в пределах выделения:
 Update the installed map with the latest compiled files = Обновить установленную карту файлами последней сборки
 Server configured: = Сервер настроен:
+Duplicate the picked shape (Ctrl+D, or Ctrl+C / Ctrl+V) = Дублировать выбранную фигуру (Ctrl+D или Ctrl+C / Ctrl+V)
+Now a {label}. Press Save changes to keep it. = Теперь это {label}. Нажмите «Сохранить изменения», чтобы сохранить.
+Removed. Press Save changes to keep it. = Удалено. Нажмите «Сохранить изменения», чтобы сохранить.
+{kind} copied. Press Ctrl+V to paste. = {kind}: скопировано. Нажмите Ctrl+V, чтобы вставить.
+{kind} pasted. Drag it by its corners, or nudge with the arrow keys. = {kind}: вставлено. Перетащите за углы или подвиньте стрелками.
