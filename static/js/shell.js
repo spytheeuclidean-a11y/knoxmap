@@ -271,7 +271,7 @@
         + item('Close this map', () => closeTab(currentMap), { key: 'Ctrl+W', off: !open })
         + item('Delete this map', () => (typeof deleteMap === 'function' ? deleteMap(currentMap) : null), { off: !open })
         + '<hr>' + label('Saved areas')
-        + item('Save this area…', () => { goHome(); $('presetName').focus(); }, { off: !currentRect })
+        + item('Save this area…', () => { goHome(); $('presetsPanel').open = true; $('presetName').focus(); }, { off: !currentRect })
         + item('Export to a file…', () => click('presetExport'), { off: !currentRect })
         + item('Import a file…', () => click('presetImport'))
         + item('Copy a link to this area', () => click('presetShare'), { off: !currentRect })

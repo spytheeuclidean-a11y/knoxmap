@@ -288,6 +288,8 @@ PRESETS_FILE = BASE_DIR / "presets.json"
 _PRESETS_LOCK = threading.Lock()
 MAX_PRESETS = 200
 MAX_PRESET_POINTS = 5000
+MAX_SKETCH_FEATURES = 5000
+MAX_SKETCH_POINTS = 50000
 
 
 class PresetsUnreadableError(Exception):
@@ -352,6 +354,89 @@ def _count_points(shape: dict) -> int:
     return walk(shape.get("coordinates") or [])
 
 
+def _clean_point(pt) -> list[float] | None:
+    import math
+    if (not isinstance(pt, (list, tuple)) or len(pt) < 2
+            or isinstance(pt[0], bool) or isinstance(pt[1], bool)):
+        return None
+    try:
+        lon, lat = float(pt[0]), float(pt[1])
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not (math.isfinite(lon) and math.isfinite(lat)):
+        return None
+    return [round(lon, 12), round(lat, 12)]
+
+
+def _clean_sketch(sketch: dict) -> tuple[dict | None, str | None]:
+    """Validate and normalise hand-drawn GeoJSON features for a saved area."""
+    if not isinstance(sketch, dict) or sketch.get("type") != "FeatureCollection":
+        return None, "Drawn features must be a GeoJSON FeatureCollection."
+    raw_features = sketch.get("features")
+    if not isinstance(raw_features, list):
+        return None, "Drawn features must contain a features list."
+    if not raw_features:
+        return None, None
+    if len(raw_features) > MAX_SKETCH_FEATURES:
+        return None, f"An area can hold at most {MAX_SKETCH_FEATURES:,} drawn features."
+    cleaned = []
+    total_points = 0
+    for item in raw_features:
+        if not isinstance(item, dict) or item.get("type") != "Feature":
+            return None, "Each drawn item must be a GeoJSON Feature."
+        props = item.get("properties")
+        geom = item.get("geometry")
+        if not isinstance(props, dict) or not isinstance(geom, dict):
+            return None, "A drawn feature is missing properties or geometry."
+        clean_props: dict = {}
+        kind = props.get("kind")
+        if isinstance(kind, str) and kind.strip():
+            clean_props["kind"] = kind.strip()
+        tags = props.get("tags")
+        if isinstance(tags, dict):
+            clean_tags = {str(k): str(v) for k, v in tags.items()
+                          if k and v is not None}
+            if clean_tags:
+                clean_props["tags"] = clean_tags
+        if not clean_props:
+            return None, "A drawn feature is missing its kind."
+        gtype = geom.get("type")
+        coords = geom.get("coordinates")
+        if gtype == "Point":
+            pt = _clean_point(coords)
+            if pt is None:
+                return None, "A drawn point has invalid coordinates."
+            total_points += 1
+            clean_coords = pt
+        elif gtype == "LineString" and isinstance(coords, list):
+            pts = [_clean_point(p) for p in coords]
+            if len(pts) < 2 or any(p is None for p in pts):
+                return None, "A drawn line needs at least two valid points."
+            total_points += len(pts)
+            clean_coords = pts
+        elif gtype == "Polygon" and isinstance(coords, list) and coords:
+            clean_rings = []
+            for ring in coords:
+                if not isinstance(ring, list):
+                    return None, "A drawn polygon has an invalid ring."
+                pts = [_clean_point(p) for p in ring]
+                if len(pts) < 3 or any(p is None for p in pts):
+                    return None, "A drawn polygon ring needs at least three valid points."
+                total_points += len(pts)
+                clean_rings.append(pts)
+            clean_coords = clean_rings
+        else:
+            return None, "A drawn feature has an unsupported shape."
+        if total_points > MAX_SKETCH_POINTS:
+            return None, f"Drawn features can hold at most {MAX_SKETCH_POINTS:,} points."
+        cleaned.append({
+            "type": "Feature",
+            "properties": clean_props,
+            "geometry": {"type": gtype, "coordinates": clean_coords},
+        })
+    return {"type": "FeatureCollection", "features": cleaned}, None
+
+
 def _validate_area(data: dict, *, default_scale: float | None = None,
                    require_settings: bool = True) -> tuple[dict | None, str | None]:
     """Shared validator for both local saved areas and exported presets."""
@@ -409,13 +494,23 @@ def _validate_area(data: dict, *, default_scale: float | None = None,
     kind = data.get("preset") or given.get("preset")
     if not isinstance(kind, str) or kind not in PRESETS:
         kind = None
-    return {
+    sketch = None
+    if data.get("sketch") is not None:
+        sketch, problem = _clean_sketch(data["sketch"])
+        if problem:
+            return None, problem
+    out = {
         "name": name,
         "south": south, "west": west, "north": north, "east": east,
         "metersPerTile": tidy_scale(scale),
         "shape": shape, "preset": kind,
         "settings": Settings.from_dict({**given, **({"preset": kind} if kind else {})}).to_dict(),
-    }, None
+    }
+    if sketch:
+        out["sketch"] = sketch
+    if data.get("drawnOnly"):
+        out["drawnOnly"] = True
+    return out, None
 
 
 def _portable_preset(data: dict) -> tuple[dict | None, str | None]:

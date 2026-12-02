@@ -166,6 +166,23 @@ class PendingSketch(unittest.TestCase):
                 self.assertEqual(json.loads(path.read_text(encoding='utf-8')), {'original': True})
                 self.assertFalse(Path(str(path) + '.part').exists())
 
+    def test_saved_edits_trigger_terrain_refresh_on_build(self):
+        edit_res = self.client.post('/api/edits/test', json={
+            'removed': [12345], 'moved': {}, 'tags': {},
+        })
+        self.assertEqual(edit_res.status_code, 200)
+        with patch.object(generation.renderer, 'render', wraps=generation.renderer.render) as render:
+            response = self.build(EMPTY)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertIsNotNone(response.get_json().get('terrain'))
+        render.assert_called_once()
+        # A second build with the same edits should not refresh terrain again.
+        with patch.object(generation.renderer, 'render', wraps=generation.renderer.render) as render2:
+            response2 = self.build(EMPTY)
+        self.assertEqual(response2.status_code, 200, response2.get_json())
+        self.assertIsNone(response2.get_json().get('terrain'))
+        render2.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

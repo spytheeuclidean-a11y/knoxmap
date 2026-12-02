@@ -291,7 +291,7 @@ function pickEdit(layer) {
     editLayer.removeLayer(layer);
     pickEdit(null);
     showEditCount();
-    noteEdit('Removed. It will be gone the next time the map is generated.');
+    noteEdit('Removed. Press Save changes to keep it.');
   });
   document.getElementById('editRetag').addEventListener('change', ev => {
     const entry = sketchPalette.find(e => e.id === ev.target.value);
@@ -300,7 +300,7 @@ function pickEdit(layer) {
     layer.osmTags = { ...entry.tags };
     showEditCount();
     pickEdit(layer);
-    noteEdit(`Now a ${entry.label.toLowerCase()}.`);
+    noteEdit(`Now a ${entry.label.toLowerCase()}. Press Save changes to keep it.`);
   });
 }
 
