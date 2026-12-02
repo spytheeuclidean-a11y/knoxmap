@@ -73,12 +73,14 @@ def _survivor(rows: list[dict]) -> dict | None:
                   (cx, cy)), r["file"]))
 
 
-def choose(rows: list[dict], gunshops: set[str]) -> dict | None:
+def choose(rows: list[dict], gunshops: set[str], stores: set[str] = frozenset()) -> dict | None:
     """The building to put the rifle in, or None when there is nowhere at all.
 
     `rows` is the placements the build just made; `gunshops` the file names of
-    the buildings OSM said sell weapons.
+    the buildings OSM said sell weapons; `stores` those of the grocery stores
+    (knoxbuild/grocery_stores.py), which never get it.
     """
+    rows = [r for r in rows if r["file"] not in stores]
     if not rows:
         return None
     for want in PRIORITY:

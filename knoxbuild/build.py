@@ -1146,6 +1146,9 @@ def _make_one(job: tuple, room_limit: int | None = None) -> tuple:
                 plan = room_solver.plan_for_job(job)
             except Exception:  # noqa: BLE001 - that house keeps Build's own layout
                 plan = None
+        if style and style.get("superstore"):
+            from . import grocery_stores
+            plan = grocery_stores.plan_for_job(job)
         if plan is None:
             def lay_out(settings):
                 return build_building(w, h, levels=levels, commercial=commercial, seed=seed,
@@ -1625,8 +1628,12 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     apartment_sites = {}
     basement_roll_spans = {}
     street_side = _street_finder(out_dir, map_name, road_hierarchy)
+    from . import grocery_stores, gun_counter
+    country = regional.map_country(out_dir, map_name)
+    store_fronts = grocery_stores.Fronts(out_dir, map_name) if settings.grocery_stores else None
     stations: list[tuple] = []   # petrol stations, for their pumps
     gunshops: set[str] = set()   # and the buildings OSM says sell weapons
+    stores: set[str] = set()     # and the grocery stores: no guns in those
     canopies: list[list] = []    # and the canopies over their forecourts
     decided: list[tuple] = []    # and what the map needs to know about it
     surroundings: list[tuple[float, float, float, int | None]] = []
@@ -1899,6 +1906,10 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           uses = uses_of(inside)
           special = _business_kind(special, uses)
           special = mall_by_name(special, tags, uses, real_m2)
+          grocery = bool(store_fronts and here.grocery_stores and not oversize
+                         and grocery_stores.is_store(tags, inside, w, h, fp.tiles))
+          if grocery:
+              special = "shop"
           if special == "garage":
               sheds += 1
           entrance_points = _entrances_inside(points, px)
@@ -1987,6 +1998,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               offices = ("office", "office") in uses or btag == "office" or re.search(
                   r"\b(tower|building|plaza|center|centre|exchange)\b", tags.get("name") or "", re.I)
               special = "civic" if offices else "apartment"
+          if grocery:
+              special, levels, hotel = "shop", 1, False
           local_density = context.density(cx, cy)
           profile = BuildingProfile.infer(tags, special, local_density, real_m2,
                                           levels, seed + i * 31)
@@ -2021,6 +2034,12 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           if profile.wear < 0.18 and style.get("grime"):
               style = dict(style)
               style.pop("grime", None)
+          if grocery:                # laid out by knoxbuild/grocery_stores.py
+              # (Russian maps hang their own shop signs: knoxbuild/ru_signs.py)
+              style = dict(style, superstore="unsigned" if region == "ru" else True)
+              counter = gun_counter.wanted(here, country, fp.tiles)
+              if counter:
+                  style["gun_counter"] = counter
 
           name = tags.get("name") or ""
           real_name = name if is_notable(tags, special) else ""
@@ -2062,6 +2081,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               if len(stock_units) > 1:
                   basement_roll_spans[len(jobs)] = len(stock_units)
               units = [fp]
+          elif grocery:
+              units = [fp]
           else:
               # Terraces and rows of shops share one mapped footprint. The
               # units stand wall to wall, with their own ways in from the street.
@@ -2100,7 +2121,9 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                        name or f"{map_name} building {i}")
               if planned_flats and len(units) > 1 and not name:
                   label += f" ({n + 1})"
-              if ("gunstore", "storage") in unit_uses:
+              if grocery:
+                  stores.add(fname)
+              elif ("gunstore", "storage") in unit_uses:
                   gunshops.add(fname)
               # A hand-built building for this plot: one its zone names, or one
               # built to stand in for this kind of building where that kind is
@@ -2129,7 +2152,9 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                            # the house in front if it stands at the back of a lot.
                            ((free_way_side(ux0, uy0, uw, uh, occupied, road_weight)
                              if btag in ("garage", "garages") or special == "garage"
-                             else None) or street_side(ux0, uy0, uw, uh)),
+                             else None) or street_side(ux0, uy0, uw, uh)
+                            if not grocery else store_fronts.side(
+                                ux0, uy0, uw, uh, entrances_by_unit[n], street_side(ux0, uy0, uw, uh))),
                            # Shops under flats where the town is built up.
                            not planned_flats and local_density >= RETAIL_DENSITY,
                            # What the ground floor really is, and a hotel's rooms.
@@ -2474,7 +2499,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     if _stitch_out is None:
         gun_cache = guns.write(
             out_dir, map_name,
-            guns.choose(rows, gunshops) if settings.guaranteed_rifle else None,
+            guns.choose(rows, gunshops, stores) if settings.guaranteed_rifle else None,
             origin(), CELL_SIZE)
     say("Front paths, yards and porch lights", 0.62)
     from .yards import paint_paths
@@ -2681,6 +2706,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             "peopled": peopled,
             "outlines": outlines,
             "gunshops": gunshops,
+            "stores": stores,
             "split_large": split_large,
             "skipped_large": skipped["large"],
         })

@@ -185,6 +185,7 @@ def build_chunked(
     total_split = 0
     total_skipped_large = 0
     gunshops: set[str] = set()
+    stores: set[str] = set()
     # (x0, y0, mask) in map tiles of every building a finished part kept: the
     # parts after it build around them (build's _taken).
     taken: list = []
@@ -360,6 +361,7 @@ def build_chunked(
                 all_outlines.append(([(px + hx0, py + hy0) for px, py in ring], kind, name))
             for gf in stitch.get("gunshops", ()):
                 gunshops.add(prefix + gf)
+            stores.update(prefix + name for name in stitch.get("stores", ()))
             total_split += int(stitch.get("split_large", 0))
             total_skipped_large += int(stitch.get("skipped_large", 0))
 
@@ -367,7 +369,7 @@ def build_chunked(
         set_origin(map_origin)
         gun_cache = guns.write(
             out_dir, map_name,
-            guns.choose(all_rows, gunshops) if settings.guaranteed_rifle else None,
+            guns.choose(all_rows, gunshops, stores) if settings.guaranteed_rifle else None,
             origin(), CELL_SIZE,
         )
 
