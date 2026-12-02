@@ -1,3 +1,56 @@
+## 1.8.7.3
+
+- **British regional profile (`gb`)** (#208–#219, #222–#227, #229–#234, #236–#237).
+  - Automatic Great Britain detection with brick and render house styles,
+    two-storey terraces and semis at their own width, terraced rows split into
+    units, front hedges and garden boundaries, long back gardens with sheds,
+    fewer attached garages, lock-up garages, kerbside parking, back alleys with
+    gates and cross-links, white net curtains, front windows on every storey,
+    and stairways kept clear of narrow-house furniture.
+- **Russian regional profile (`ru`) and Project Russia Tiles** (#239–#243,
+  #246–#259, #261).
+  - Automatic Russia profile and **Project Russia Tiles** support (including a
+    link-only workshop shim and large-map/server support), Soviet apartment
+    series with colour bands, standing balconies, loggias and entrances,
+    measured storey tables, private-sector houses, dacha plots, courtyards with
+    benches/mailboxes/playgrounds, street furniture, shop fascias and signs,
+    churches/graves/monuments, quarantine checkpoints, and closed grass slivers
+    between carriageways.
+- **Big Grocery Store Planner & gun counters** (#264, `knoxbuild/grocery_stores.py`,
+  `knoxbuild/gun_counter.py`).
+  - Large grocery stores, supercenters, and wholesale clubs are laid out like
+    Gigamarts (carts, checkouts, aisles, frozen food, counters, stock rooms,
+    and departments), with a configurable US supercenter gun counter
+    (`grocery_stores`, `gun_counter`).
+- **Sports pitches and playgrounds** (#262, `knoxbuild/sports.py`).
+  - Mapped tennis courts, soccer pitches, basketball/netball courts, cricket
+    nets, and playgrounds are built with the game's own lines, nets, goals,
+    chain-link fences, and swings (`sports_pitches`).
+- **Map editor, saving, and build fixes**
+  - **Saved areas, map edits, and copy/paste** (#265): **Save this area…** /
+    Export / Share now save and restore hand-drawn features (`sketch`) and
+    **Only what I draw** (`drawnOnly`); **Generate buildings** automatically
+    refreshes terrain when saved map edits change; user-drawn buildings take
+    priority over overlapping OSM/Overture/infill footprints and keep their
+    drawn kind (`restaurant`, `cafe`, `pub`, `shop`) instead of turning
+    residential; added `Ctrl+C` / `Ctrl+V` (and `Ctrl+D`) copy/paste in the
+    map drawing editor (#160).
+  - **Basements** (#263): wall pieces split by a basement stair hall's wall are
+    removed cleanly.
+  - **Houses, garages, and interiors** (#200, #217, #245): integral garage bays
+    at street corners, windows placed in street fronts first, and light switches
+    in stair-end halls.
+  - **Rendering, Overture, fences, and paper map** (#202, #204, #206–#207,
+    #221, #238): dense-block concrete apron fix, building sites already built on
+    drawn as residential, paper map keeps streets, Overture skips footprints
+    covering mapped buildings, fences stay off drawn road tarmac, and closed
+    footways render as line loops rather than paved areas.
+- **Localization, stability, and CI** (#198–#199, #201, #205, #220, #235, #244,
+  #260).
+  - Contextual UI translations and language switching (#205), sentence-case UI
+    step notes (#260), Windows file-replace retries (#220), parallel pytest by
+    default (#235), and CI/lint fixes (#198, #199).
+
 ## 1.8.7.2
 
 - **Melos and Erika tiles, larger garages, foyers and lived-in exteriors**
