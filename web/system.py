@@ -305,10 +305,10 @@ def _setup_report() -> dict:
                 "KnoxMap's own .venv folder: python -m pip install duckdb. Worth it "
                 "where your town is half missing from OSM; nothing else needs it."},
         {"id": "room_solver", "ok": _ortools_ready(),
-         "label": "OR-Tools (optional)",
-         "fix": "Needed only for Planned house rooms, which lays each house out whole "
-                "with a constraint solver. Install it into the Python inside KnoxMap's "
-                "own .venv folder: python -m pip install ortools. Nothing else needs it."},
+         "label": "OR-Tools solver",
+         "fix": "Setup installs it: Planned house rooms and the British layout's gardens, "
+                "shops and pubs use it. If it is missing, install it into the Python inside "
+                "KnoxMap's own .venv folder: python -m pip install ortools."},
         {"id": "erikas_tiles", "ok": knoxpaths.erikas_tiles_ready(),
          "label": "Erika's Tiles (optional)",
          "fix": f"Subscribe to it on the Steam Workshop and run {setup} again for glass shop "

@@ -21,3 +21,7 @@ pywebview==6.2.1
 # Reads ESA WorldCover land cover (knoxdata/worldcover.py): what grows on
 # ground OpenStreetMap leaves blank. Prebuilt wheels for Windows, Linux, macOS.
 rasterio==1.5.2
+# The constraint solver behind Planned house rooms and the British layout's
+# gardens, shops and pubs (knoxbuild/room_solver.py, knoxbuild/uk). Python 3.15
+# has no wheels for it yet; there those steps do without it, as they always could.
+ortools==9.15.6755; python_version < "3.15"

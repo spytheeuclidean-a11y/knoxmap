@@ -80,7 +80,8 @@ class WhatSetupInstalls(unittest.TestCase):
 
     def test_the_pins_are_versions_and_not_ranges(self):
         for line in self.requirements():
-            name, _, version = line.partition("==")
+            # An environment marker ("; python_version < ...") says where, not which version.
+            name, _, version = line.split(";", 1)[0].strip().partition("==")
             self.assertRegex(version, r"^\d+(\.\d+)+$", f"{name} is not pinned to a version")
 
     def test_the_window_is_in_there(self):
