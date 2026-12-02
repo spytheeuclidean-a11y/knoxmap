@@ -245,18 +245,19 @@ class OpenFloor:
         self.keep = self.patch[min(anchor)] if anchor else None
         self.off = sum(k for n, k in enumerate(self.size) if n != self.keep)
 
-    def keeps_open(self, new):
+    def keeps_open(self, new, pocket=None):
+        limit = self.pocket if pocket is None else pocket
         new = set(new)
         if new & self.walk:
             return False
         if self.free is None:
             self._patches()
         if self.keep is None:
-            return keeps_floor_open(self.cells, self.blocked, self.walk, new, self.pocket)
+            return keeps_floor_open(self.cells, self.blocked, self.walk, new, limit)
         gone = new & self.free
         if not gone:
-            return self.off <= self.pocket
+            return self.off <= limit
         if self._splits(gone, new):
-            return keeps_floor_open(self.cells, self.blocked, self.walk, new, self.pocket)
+            return keeps_floor_open(self.cells, self.blocked, self.walk, new, limit)
         # No patch is cut in two: each one the new tiles touch just shrinks.
-        return self.off - sum(self.patch[t] != self.keep for t in gone) <= self.pocket
+        return self.off - sum(self.patch[t] != self.keep for t in gone) <= limit

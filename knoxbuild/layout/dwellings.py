@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 FLAT_PLANS = {
     # A one-room flat is a bedsit: somewhere to sleep, not a sofa and nothing.
     1: ["bedroom"],
-    2: ["kitchen", "bathroom"],
+    2: ["openplan", "bathroom"],
     3: ["kitchen", "bedroom", "bathroom"],
     4: ["livingroom", "kitchen", "bedroom", "bathroom"],
     # From five rooms up the flat gets a little hall to open them off. Knox
@@ -670,6 +670,11 @@ def _assign_flat_kinds(plan: Plan, hotel: bool = False,
         # Some flats are open plan: one room for the kitchen and the living
         # room together rather than a wall between them.
         open_plan = u in plan.open_units
+        if (open_plan and len(ordered) >= 3 and not hotel
+                and plan.rooms[ordered[0] - 1].area < 16
+                and plan.rooms[ordered[1] - 1].area >= 16
+                and ordered[1] in entry):
+            ordered[0], ordered[1] = ordered[1], ordered[0]
         kinds = ((FLAT_PLANS_OPEN if open_plan else FLAT_PLANS)
                  .get(len(ordered)))
         if hotel:

@@ -1026,7 +1026,7 @@ CENTRE_GROUPS: dict[str, tuple[list[tuple[str, int, int, str]], int]] = {
     "livingroom": ([("rug_wide", 0, 1, "W"), ("sofa", 0, 0, "N"), ("armchair", 3, 2, "E"),
                     ("coffee_table", 0, 2, "N"), ("tv", 1, 4, "S")], 1),
     "motelroom": ([("double_bed", 0, 0, "W"), ("sidetable", 0, 2, "W"),
-                   ("tv", 3, 0, "E"), ("armchair", 3, 2, "W")], 1),
+                   ("tv", 3, 0, "E"), ("armchair", 3, 2, "E")], 1),
     # An open-plan flat: the same seating, set out in the middle of the floor,
     # because the cooking end has the walls.
     "openplan": ([("rug_wide", 0, 1, "W"), ("sofa", 0, 0, "N"),
@@ -1947,7 +1947,7 @@ def _furnish(plan: Plan, storey_rng: random.Random,
         floor = FR.OpenFloor(room_cells, walk, POCKET_TILES)
         counted = [start]
 
-        def keeps_open(tiles) -> bool:
+        def keeps_open(tiles, allow_pocket: bool = True) -> bool:
             """Whether a new blocking piece on `tiles` leaves the walkway clear
             and cuts off no patch of floor bigger than a pocket. Only this
             room's pieces have gone in since `start`, and only by appending
@@ -1956,7 +1956,11 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                 if _blocks(role):
                     floor.block(_cells_for(role, x, y, o))
             counted[0] = len(plan.furniture)
-            return floor.keeps_open(tiles)
+            if allow_pocket:
+                return floor.keeps_open(tiles)
+            if floor.free is None:
+                floor._patches()
+            return floor.keeps_open(tiles, pocket=floor.off)
         # Nothing standing goes in the stair hall or corridor: a flat's front
         # door and the only way past the flight both run through it, and one
         # bookcase beside the stairs closes the corridor.
@@ -2090,13 +2094,15 @@ def _furnish(plan: Plan, storey_rng: random.Random,
         trade = (TRADE_LAYOUTS.get(r.kind)
                  if (plan.kind not in HOME_KINDS or r.kind in HOME_TRADE_ROOMS)
                  and plan.kind != "apartment" else None)
-        if trade is None and r.kind in ("storage", "officestorage") and plan.kind == "industrial":
+        if trade is None and r.kind in ("storage", "officestorage", "mechanic", "garage", "toolstore") and plan.kind in ("industrial", "basement_industrial"):
             trade = "furnish_industrial_floor"      # shelving runs and crates, like a warehouse
         trade_fitted = False
         commercial_kitchen = r.kind in interiors.COMMERCIAL_KITCHENS
-        if r.kind in ("garage", "mechanic", "firegarage") and interiors.furnish_service_bay(
-                plan, idx, r, rng, door_tiles, keep_clear,
-                mechanic=(r.kind in ("mechanic", "firegarage"))):
+        if (r.kind in ("garage", "mechanic", "firegarage")
+                and not (plan.kind and plan.kind.startswith("basement_"))
+                and interiors.furnish_service_bay(
+                    plan, idx, r, rng, door_tiles, keep_clear,
+                    mechanic=(r.kind in ("mechanic", "firegarage")))):
             interiors.dress_room(plan, idx, r, random.Random(f"{room_seed}:dress"),
                                  door_edges, no_go, keeps_open, walk)
             continue
@@ -2115,6 +2121,8 @@ def _furnish(plan: Plan, storey_rng: random.Random,
             base = interiors.furnish_salon(plan, idx, r, rng, occupied, no_go, keeps_open)
         elif trade is not None:
             got = getattr(interiors, trade)(plan, idx, r, rng, occupied, no_go, keeps_open)
+            if got is None and r.kind == "toolstore" and plan.kind in ("industrial", "basement_industrial"):
+                got = interiors.furnish_industrial_floor(plan, idx, r, rng, occupied, no_go, keeps_open)
             if got is not None:
                 base, trade_fitted = got, True
         elif eatery:
@@ -2420,47 +2428,52 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                 (tx - _STEP[o][0], ty - _STEP[o][1]) for t, tx, ty, o in plan.furniture
                 if t == "toilet" and o in _STEP and _room_at(plan, tx, ty) == idx}
             rank = spot_rank(role)
-            for (x, y, wanted) in (floor_slots if rank is None else sorted(floor_slots, key=rank)):
-                if role in NORTH_WEST_ONLY and wanted in ("S", "E"):
-                    continue
-                orient = _facing(role, wanted)
-                ax, ay = _wall_anchor(role, x, y, orient, wanted)
-                cells = _cells_for(role, ax, ay, orient)
-                if any(c in occupied or c in no_go or c in toilet_fronts for c in cells):
-                    continue
-                # A bed or a stove may stand in the sleeve round the way
-                # through; a dresser or a plant may not, or the way through
-                # is a needle's eye between two tall pieces.
-                # A piece the profile places by rule may too: in a 12-tile
-                # flat room the sleeve is most of the floor.
-                if (sleeve and FR.priority(role, r.kind) != FR.ESSENTIAL and rank is None
-                        and any(c in sleeve for c in cells)):
-                    continue
-                if any(_room_at(plan, cx, cy) != idx for cx, cy in cells):
-                    continue
-                front = set()
-                if _needs_front(role):
-                    # A fridge, a stove or a wardrobe is opened from the tile
-                    # in front of it; that tile stays floor.
-                    fx, fy = {"N": (0, 1), "S": (0, -1), "W": (1, 0), "E": (-1, 0)}[wanted]
-                    front = {(cx + fx, cy + fy) for cx, cy in cells} - set(cells)
-                    if any(c in occupied or _room_at(plan, *c) != idx for c in front):
+            ordered_slots = floor_slots if rank is None else sorted(floor_slots, key=rank)
+            # Prefer slots outside the walkway sleeve first; only fall back to
+            # 1-tile pieces in the sleeve when no non-sleeve spot exists, still
+            # strictly keeping `no_go` (doors + walkway) and floor connectivity clear.
+            passes = (False, True) if (sleeve and FR.priority(role, r.kind) != FR.ESSENTIAL and rank is None) else (True,)
+            for allow_sleeve in passes:
+                for (x, y, wanted) in ordered_slots:
+                    if role in NORTH_WEST_ONLY and wanted in ("S", "E"):
                         continue
-                if role == "crate" and (len(crates) >= crate_cap or any(
-                        n in crates for cx, cy in cells
-                        for n in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)))):
-                    continue
-                # Nothing standing that shuts off a patch of the floor.
-                if _blocks(role) and not keeps_open(cells):
-                    continue
-                occupied.update(cells)
-                occupied.update(front)
-                plan.furniture.append((role, ax, ay, orient))
-                if role == "crate":
-                    crates.update(cells)
-                    if rng.random() < CRATE_STACKED:
-                        plan.furniture.append(("crate_top", ax, ay, orient))
-                return
+                    orient = _facing(role, wanted)
+                    ax, ay = _wall_anchor(role, x, y, orient, wanted)
+                    cells = _cells_for(role, ax, ay, orient)
+                    if any(c in occupied or c in no_go or c in toilet_fronts for c in cells):
+                        continue
+                    if sleeve and FR.priority(role, r.kind) != FR.ESSENTIAL and rank is None:
+                        in_sleeve = any(c in sleeve for c in cells)
+                        if in_sleeve and (not allow_sleeve or len(cells) > 1):
+                            continue
+                    if any(_room_at(plan, cx, cy) != idx for cx, cy in cells):
+                        continue
+                    front = set()
+                    if _needs_front(role):
+                        # A fridge, a stove or a wardrobe is opened from the tile
+                        # in front of it; that tile stays floor.
+                        fx, fy = {"N": (0, 1), "S": (0, -1), "W": (1, 0), "E": (-1, 0)}[wanted]
+                        front = {(cx + fx, cy + fy) for cx, cy in cells} - set(cells)
+                        if any(c in occupied or _room_at(plan, *c) != idx for c in front):
+                            continue
+                    if role == "crate" and (len(crates) >= crate_cap or any(
+                            n in crates for cx, cy in cells
+                            for n in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)))):
+                        continue
+                    # Nothing standing that shuts off a patch of the floor;
+                    # non-essential pieces (dressers, plants, etc.) may not cut off
+                    # any new floor tiles at all.
+                    allow_pocket = FR.priority(role, r.kind) == FR.ESSENTIAL
+                    if _blocks(role) and not keeps_open(cells, allow_pocket=allow_pocket):
+                        continue
+                    occupied.update(cells)
+                    occupied.update(front)
+                    plan.furniture.append((role, ax, ay, orient))
+                    if role == "crate":
+                        crates.update(cells)
+                        if rng.random() < CRATE_STACKED:
+                            plan.furniture.append(("crate_top", ax, ay, orient))
+                    return
 
         # Most important first, so a plant cannot take the fridge's place:
         # the whiteboard, the centre group if it holds an essential (the
@@ -2490,13 +2503,22 @@ def _furnish(plan: Plan, storey_rng: random.Random,
         if centre_first:
             centre()
         # A bed goes head to a wall between its bedside tables.
-        if r.kind in ("bedroom", "kidsbedroom"):
+        studio = (r.kind == "openplan" and r.unit
+                  and not any(rm.unit == r.unit and rm.kind in ("bedroom", "kidsbedroom")
+                              for rm in plan.rooms))
+        if r.kind in ("bedroom", "kidsbedroom") or studio:
             bed = next((role for role in wishlist if role in (pal.get("double_bed"), pal.get("bed"))
                         or role.startswith(("double_bed", "bed", "bunk_bed"))), None)
-            if bed and interiors.bed_against_wall(plan, idx, r, slots, occupied, no_go,
-                                                  bed, "nightstand", keeps_open, placement_rng):
-                wishlist.remove(bed)
-                if "sidetable" in wishlist:
+            if studio and bed is None:
+                bed = pal.get("bed", "bed")
+                if bed not in C.FURNITURE:
+                    bed = "bed"
+            if bed and interiors.bed_against_wall(
+                    plan, idx, r, slots, occupied, no_go, bed,
+                    None if studio else "nightstand", keeps_open, placement_rng):
+                if bed in wishlist:
+                    wishlist.remove(bed)
+                if not studio and "sidetable" in wishlist:
                     wishlist.remove("sidetable")
                 # The bedside lamp on a bedside table, not on a chest of its
                 # own somewhere else in the room.
@@ -2757,6 +2779,21 @@ KIND_FLOOR_CHOICES = {
     "garage": {
         "garage": ["concrete"],
         "mechanic": ["concrete"],
+    },
+    "industrial": {
+        "warehouse":     ["concrete", "civic_scuff"],
+        "mechanic":      ["concrete"],
+        "garage":        ["concrete"],
+        "storage":       ["concrete", "civic_scuff"],
+        "toolstore":     ["concrete", "civic_scuff"],
+        "lobby":         ["civic_hall", "civic_pale", "concrete"],
+        "office":        ["civic_pale", "civic_grey", "office_grey"],
+        "officestorage": ["civic_scuff", "concrete"],
+        "breakroom":     ["civic_pale", "civic_worn"],
+        "lockerroom":    ["civic_scuff", "civic_pale"],
+        "security":      ["civic_pale", "civic_grey"],
+        "janitor":       ["civic_scuff", "concrete"],
+        "bathroom":      ["tile_white", "civic_pale"],
     },
     "school": {
         "classroom":    ["wood_pale", "school_pale", "school_warm"],
