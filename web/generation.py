@@ -44,6 +44,10 @@ def _sketch_signature(drawn) -> str:
     return hashlib.sha256(json.dumps(drawn, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+def _edits_signature(edits) -> str:
+    return hashlib.sha256(json.dumps(mapedits.clean(edits), sort_keys=True).encode("utf-8")).hexdigest()
+
+
 @bp.route("/api/generate", methods=["POST"])
 def generate():
     return _generate(_json_body())
@@ -510,6 +514,7 @@ def _generate(data):
             applied = json.load(f)
         from_addresses = applied.get("houses_from_addresses", 0)
         applied["sketch_hash"] = _sketch_signature(drawn)
+        applied["edits_hash"] = _edits_signature(changes)
         applied["drawn_only"] = drawn_only
         # houses_infilled is the street infill's own count, written by the
         # renderer; the gap fill's is kept beside it, not over it.
@@ -640,28 +645,35 @@ def api_buildings():
     except OSError as exc:
         return failed(f"Could not save this map's settings: {exc}.", 500, exc)
     terrain = None
+    applied = knoxfiles.read(str(map_dir / f"{map_dir.name}_info.json"), "what the map is", default={})
+    changes = _load_edits(map_dir)
+    edits_changed = (applied.get("edits_hash") != _edits_signature(changes)
+                     if "edits_hash" in applied else mapedits.count(changes) > 0)
+    sketch_changed = False
     if "sketch" in data:
         drawn = data["sketch"]
         if not isinstance(drawn, dict) or not isinstance(drawn.get("features"), list):
             return jsonify({"error": "Expected a GeoJSON FeatureCollection."}), 400
-        applied = knoxfiles.read(str(map_dir / f"{map_dir.name}_info.json"), "what the map is", default={})
         drawn_only = bool(data.get("drawnOnly", applied.get("drawn_only", False)))
-        changed = (applied.get("sketch_hash") != _sketch_signature(drawn)
-                   or bool(applied.get("drawn_only")) != drawn_only)
+        sketch_changed = (applied.get("sketch_hash") != _sketch_signature(drawn)
+                          or bool(applied.get("drawn_only")) != drawn_only)
         # Old maps with no sketches need no terrain refresh on their first Build.
         if "sketch_hash" not in applied and not drawn["features"] and not _load_sketch(map_dir).get("features"):
-            changed = drawn_only != bool(applied.get("drawn_only"))
-        if changed:
-            if not applied.get("bbox"):
-                return jsonify({"error": "Generate the map before building its drawings."}), 400
-            log.info("buildings %s: applying changed drawings before building", map_dir.name)
-            refreshed = make_response(_generate({
-                **applied["bbox"], "mapName": map_dir.name,
-                "metersPerTile": applied["meters_per_tile"], "shape": applied.get("shape"),
-                "settings": settings.to_dict(), "sketch": drawn, "drawnOnly": drawn_only}))
-            if refreshed.status_code >= 400:
-                return refreshed
-            terrain = refreshed.get_json()
+            sketch_changed = drawn_only != bool(applied.get("drawn_only"))
+    else:
+        drawn = _load_sketch(map_dir)
+        drawn_only = bool(applied.get("drawn_only", False))
+    if sketch_changed or edits_changed:
+        if not applied.get("bbox"):
+            return jsonify({"error": "Generate the map before building its drawings."}), 400
+        log.info("buildings %s: applying changed drawings/edits before building", map_dir.name)
+        refreshed = make_response(_generate({
+            **applied["bbox"], "mapName": map_dir.name,
+            "metersPerTile": applied["meters_per_tile"], "shape": applied.get("shape"),
+            "settings": settings.to_dict(), "sketch": drawn, "drawnOnly": drawn_only}))
+        if refreshed.status_code >= 400:
+            return refreshed
+        terrain = refreshed.get_json()
     log.info("buildings %s: started", map_dir.name)
     # Say so now if this PC cannot hold the map's bitmaps, rather than after
     # minutes of work. Free memory moves, so only a 32-bit Python's hard 2 GB

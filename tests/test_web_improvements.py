@@ -78,6 +78,87 @@ class SavedAreaProtectionAndValidationTests(unittest.TestCase):
         bad_lat = {**bad, "east": -79.99, "north": 86.0}
         self.assertEqual(self.client.post("/api/presets", json=bad_lat).status_code, 400)
 
+    def test_save_and_validate_preserve_drawn_sketch_and_drawn_only(self):
+        sketch = {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "properties": {"kind": "house"},
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [[
+                            [-79.995, 40.004], [-79.994, 40.004],
+                            [-79.994, 40.005], [-79.995, 40.005],
+                            [-79.995, 40.004],
+                        ]],
+                    },
+                },
+                {
+                    "type": "Feature",
+                    "properties": {"kind": "residential"},
+                    "geometry": {
+                        "type": "LineString",
+                        "coordinates": [[-79.996, 40.003], [-79.993, 40.003]],
+                    },
+                },
+            ],
+        }
+        payload = {
+            "name": "HandDrawnTown",
+            "south": 40.0, "west": -80.0, "north": 40.01, "east": -79.99,
+            "metersPerTile": 1.0,
+            "sketch": sketch,
+            "drawnOnly": True,
+        }
+        r_save = self.client.post("/api/presets", json=payload)
+        self.assertEqual(r_save.status_code, 200)
+        saved = r_save.get_json()["saved"]
+        self.assertEqual(saved["sketch"], sketch)
+        self.assertTrue(saved["drawnOnly"])
+
+        listed = self.client.get("/api/presets").get_json()["presets"]
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0]["sketch"], sketch)
+        self.assertTrue(listed[0]["drawnOnly"])
+
+        r_val = self.client.post("/api/presets/validate", json={
+            **payload, "format": "knoxmap-preset", "version": 1, "settings": {},
+        })
+        self.assertEqual(r_val.status_code, 200)
+        validated = r_val.get_json()["preset"]
+        self.assertEqual(validated["sketch"], sketch)
+        self.assertTrue(validated["drawnOnly"])
+
+    def test_empty_sketch_is_omitted_and_invalid_sketch_rejected(self):
+        base = {
+            "name": "PlainTown",
+            "south": 40.0, "west": -80.0, "north": 40.01, "east": -79.99,
+            "metersPerTile": 1.0,
+        }
+        r_empty = self.client.post("/api/presets", json={
+            **base,
+            "sketch": {"type": "FeatureCollection", "features": []},
+            "drawnOnly": False,
+        })
+        self.assertEqual(r_empty.status_code, 200)
+        saved = r_empty.get_json()["saved"]
+        self.assertNotIn("sketch", saved)
+        self.assertNotIn("drawnOnly", saved)
+
+        r_bad = self.client.post("/api/presets", json={
+            **base,
+            "sketch": {
+                "type": "FeatureCollection",
+                "features": [{
+                    "type": "Feature",
+                    "properties": {},
+                    "geometry": {"type": "Point", "coordinates": [-79.995, 40.005]},
+                }],
+            },
+        })
+        self.assertEqual(r_bad.status_code, 400)
+
 
 class ForecastRefinementTests(unittest.TestCase):
     def test_forecast_refines_build_and_compile_by_buildings_and_floors(self):

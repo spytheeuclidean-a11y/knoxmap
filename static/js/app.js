@@ -1003,6 +1003,14 @@ function haversineKm(lat1, lon1, lat2, lon2) {
 
 let savedAreas = [];
 
+function areaDrawingState() {
+  const extra = {};
+  const sketch = typeof sketchGeoJSON === 'function' ? sketchGeoJSON() : null;
+  if (sketch && sketch.features && sketch.features.length) extra.sketch = sketch;
+  if (document.getElementById('drawnOnly')?.checked) extra.drawnOnly = true;
+  return extra;
+}
+
 function currentPortablePreset() {
   if (!currentRect) throw new Error('Draw an area first.');
   const b = rectBounds(currentRect);
@@ -1012,6 +1020,7 @@ function currentPortablePreset() {
       || document.getElementById('mapName').value.trim() || 'Shared area',
     south: b.s, west: b.w, north: b.n, east: b.e,
     shape: selectionShape(), metersPerTile: readScale(), settings: settingsForRequest(),
+    ...areaDrawingState(),
   };
 }
 
@@ -1045,6 +1054,9 @@ function applyPortablePreset(p) {
     buildSettingsForm({ ...settingsMeta.defaults, ...p.settings });
   }
   openedMap = null;
+  if (typeof loadSketchGeoJSON === 'function') loadSketchGeoJSON(p.sketch || null);
+  const drawnOnlyEl = document.getElementById('drawnOnly');
+  if (drawnOnlyEl) drawnOnlyEl.checked = !!p.drawnOnly;
   importedSettings = { settings: p.settings, shown: readSettings() };
   showReapply();
   fixScaleField();
@@ -1206,6 +1218,7 @@ document.getElementById('presetSave').addEventListener('click', async () => {
         name, south: b.s, west: wrapLon(b.w), north: b.n, east: wrapLon(b.e),
         shape: selectionShape(), metersPerTile: readScale(),
         settings: settingsForRequest(),
+        ...areaDrawingState(),
       }),
     });
     const data = await res.json();

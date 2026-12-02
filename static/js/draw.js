@@ -55,6 +55,7 @@
     let kind = null, handler = null, picked = null, editing = false;
     let rect = false, geometry = null;
     let history = [], at = -1, rev = 0;
+    let clipboard = null, pasteCount = 0;
 
     // ---- measuring ---------------------------------------------------------
     const dist = (a, b) => (crsSimple ? Math.hypot(a.lat - b.lat, a.lng - b.lng)
@@ -248,25 +249,62 @@
       group.eachLayer(l => { if (l.kdKind) fn(l, l.kdKind); });
     }
 
+    const offsetPts = (pts, dx, dy) => pts.map(([lat, lng]) => {
+      // A fixed few pixels, so it lands visibly beside the original at any
+      // zoom, in the world's degrees or the sheet's metres alike.
+      const pt = map.latLngToLayerPoint([lat, lng]).add([dx, dy]);
+      const q = map.layerPointToLatLng(pt);
+      return [q.lat, q.lng];
+    });
+
+    function spawnCopy(entry, step) {
+      const copyLayer = build({
+        type: entry.type,
+        pts: offsetPts(entry.pts, 20 * step, 20 * step),
+      });
+      if (!copyLayer) return null;
+      const meta = entry.meta === undefined ? undefined
+        : o.cloneMeta(JSON.parse(JSON.stringify(entry.meta)));
+      add(entry.kind, copyLayer, true, meta);
+      pick(copyLayer);
+      return copyLayer;
+    }
+
+    function copy() {
+      if (!picked) return false;
+      clipboard = {
+        kind: picked.kdKind,
+        type: typeOf(picked),
+        pts: (picked.getLatLng ? [picked.getLatLng()] : ringOf(picked))
+          .map(p => [p.lat, p.lng]),
+        meta: picked.kdMeta === undefined ? undefined
+          : JSON.parse(JSON.stringify(picked.kdMeta)),
+      };
+      pasteCount = 0;
+      o.note(`${o.label(clipboard.kind)} copied. Press Ctrl+V to paste.`);
+      return true;
+    }
+
+    function paste() {
+      if (!clipboard) return false;
+      pasteCount += 1;
+      if (!spawnCopy(clipboard, pasteCount)) return false;
+      o.note(`${o.label(clipboard.kind)} pasted. Drag it by its corners, or nudge with the arrow keys.`);
+      return true;
+    }
+
     function duplicate() {
       if (!picked) return;
-      const k = picked.kdKind;
-      const off = ([lat, lng]) => {
-        // A fixed few pixels, so it lands visibly beside the original at any
-        // zoom, in the world's degrees or the sheet's metres alike.
-        const pt = map.latLngToLayerPoint([lat, lng]).add([20, 20]);
-        const q = map.layerPointToLatLng(pt);
-        return [q.lat, q.lng];
+      const entry = {
+        kind: picked.kdKind,
+        type: typeOf(picked),
+        pts: (picked.getLatLng ? [picked.getLatLng()] : ringOf(picked))
+          .map(p => [p.lat, p.lng]),
+        meta: picked.kdMeta,
       };
-      const item = { type: typeOf(picked),
-                     pts: (picked.getLatLng ? [picked.getLatLng()] : ringOf(picked))
-                       .map(p => off([p.lat, p.lng])) };
-      const copy = build(item);
-      if (!copy) return;
-      add(k, copy, true, picked.kdMeta === undefined ? undefined
-        : o.cloneMeta(JSON.parse(JSON.stringify(picked.kdMeta))));
-      pick(copy);
-      o.note(`${o.label(k)} copied. Drag it by its corners, or nudge with the arrow keys.`);
+      if (spawnCopy(entry, 1)) {
+        o.note(`${o.label(entry.kind)} copied. Drag it by its corners, or nudge with the arrow keys.`);
+      }
     }
 
     // ---- picking -----------------------------------------------------------
@@ -397,12 +435,22 @@
       if (!o.active()) return;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName || '')) return;
       const mod = ev.ctrlKey || ev.metaKey;
-      if (mod && ev.key.toLowerCase() === 'z') {
+      const key = ev.key.toLowerCase();
+      if (mod && key === 'z') {
         ev.preventDefault();
         if (ev.shiftKey) redo(); else undo();
-      } else if (mod && ev.key.toLowerCase() === 'y') {
+      } else if (mod && key === 'y') {
         ev.preventDefault();
         redo();
+      } else if (mod && key === 'c' && picked && !window.getSelection?.().toString()) {
+        ev.preventDefault();
+        copy();
+      } else if (mod && key === 'v' && clipboard) {
+        ev.preventDefault();
+        paste();
+      } else if (mod && key === 'd' && picked) {
+        ev.preventDefault();
+        duplicate();
       } else if (ev.key === 'Escape') {
         if (kind) { stop(); o.note('Drawing cancelled.'); }
         else if (picked) pick(null);
@@ -434,7 +482,7 @@
     at = 0;
 
     return {
-      group, start, stop, claim, commit, add, remove, clear, replace, each, duplicate,
+      group, start, stop, claim, commit, add, remove, clear, replace, each, copy, paste, duplicate,
       undo, redo, pick, setEditing, setRect, nudge, measure,
       get kind() { return kind; },
       get picked() { return picked; },
@@ -491,7 +539,7 @@
           () => ed.setRect(!ed.rect)]] : []),
         ['edit', 'move', 'Reshape', 'Move and reshape: drag corners; arrow keys nudge a picked shape',
           () => ed.setEditing(!ed.editing)],
-        ['dupe', 'copy', 'Duplicate', 'Copy the picked shape', () => ed.duplicate()],
+        ['dupe', 'copy', 'Duplicate', 'Duplicate the picked shape (Ctrl+D, or Ctrl+C / Ctrl+V)', () => ed.duplicate()],
       ]],
       ['clear', [
         ['clear', 'trash', 'Clear', 'Remove everything (Undo brings it back)', () => ed.clear()],
