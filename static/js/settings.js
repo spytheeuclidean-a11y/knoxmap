@@ -51,7 +51,6 @@ const SETTING_LABELS = {
   max_levels:          ['Tallest building', 'Storeys, up to 31 - Build 42’s height limit, less the roof. OSM heights are capped to this. Tall cities take longer to compile.'],
   room_size:           ['Room size', 'Target room area in tiles before it gets split.'],
   room_solver:         ['Planned house rooms', 'On plans each house of up to four storeys as a whole: a hall from the front door, the stairs against a wall, the kitchen at the back, bedrooms and the bathroom upstairs, every room with its own window. Anything else is built as before. Needs OR-Tools (pip install ortools). The first build is slower, a few seconds a house shape; each shape is remembered after that.'],
-  uk_layout:           ['British layout (optional, UK maps only)', 'Optional, and only for maps of Great Britain: any other map is built as if this were off. Lays the map out from the survey instead of by rule of thumb: buildings by their real outlines, garden plots and their boundaries, gardens, shops and pubs. Asks the Environment Agency for the LiDAR heights of the map (England only, a few megabytes per square kilometre, kept for next time). Gardens, shops and pubs need OR-Tools. Needs 1 m per tile.'],
   grocery_stores:      ['Grocery stores and supercenters', 'On lays out big grocery stores, supercenters and wholesale clubs like the game’s own Gigamarts: carts and checkouts, grocery aisles, frozen food, counters and a stock room, and in the biggest the other departments too. Smaller stores and other shops are built as before. Off builds them all like any other shop.'],
   gun_counter:         ['Gun counter in supercenters', 'What the gun counter of a supercenter sells, on maps of the United States only: one counter in the sporting goods, shut in by a gun store’s grille and locked security doors, its stock room inside too. Ammunition is cabinets only, with no guns. In the other two the glass holds the guns and the cabinets the ammunition. Both can have the game’s M14 among their rifles. Needs Grocery stores and supercenters on.'],
   sports_pitches:      ['Sports pitches and playgrounds', 'On builds the mapped tennis courts, soccer pitches, basketball and netball courts, cricket nets and playgrounds with the game’s own lines, nets, goals and swings. Other sports stay open grass. Off leaves them all as bare ground. Needs 1 m per tile.'],
@@ -114,7 +113,7 @@ const SETTING_GROUPS = {
     title: 'Buildings',
     main: ['max_buildings', 'fill_gaps', 'height_mix', 'max_levels', 'arch_style', 'grocery_stores',
            'gun_counter',
-           'project_russia_tiles', 'vanilla_tiles', 'uk_layout'],
+           'project_russia_tiles', 'vanilla_tiles'],
     advanced: [
       ['Which footprints', ['min_size', 'max_size', 'fill_frontage', 'building_alignment',
                             'building_mix', 'spread_buildings']],
@@ -146,71 +145,9 @@ const SETTING_GROUPS = {
     ],
   },
 };
-// Settings only one region has (knoxbuild/regional.py): shown while the area drawn, or
-// the map that is open, is in it. Hidden they keep their value, and Build ignores it.
-const REGION_SETTINGS = { uk_layout: 'gb' };
 // The preview's sample land has land cover all over it, as a map with
 // WorldCover does, and these do nothing there.
 const NOT_IN_PREVIEW = new Set(['forest_groves', 'forest_wild_growth']);
-
-let settingRegion = null;
-let regionTimer = null;
-let regionRequest = 0;
-
-/* exported followRegion */
-// The region is Build's to say, so it is asked rather than worked out here. The
-// selection is dragged: wait for it to settle.
-function followRegion() {
-  clearTimeout(regionTimer);
-  regionTimer = setTimeout(async () => {
-    const mine = ++regionRequest;
-    const q = new URLSearchParams();
-    if (typeof currentMap === 'string') q.set('map', currentMap);
-    for (const side of ['south', 'west', 'north', 'east']) q.set(side, document.getElementById(side).value);
-    let region = null;
-    try {
-      const res = await fetch(`/api/region?${q}`);
-      if (res.ok) region = (await res.json()).region;
-    } catch (_) { /* no answer: no region */ }
-    if (mine !== regionRequest || region === settingRegion) return;
-    settingRegion = region;
-    showRegionSettings();
-    showUkNote();
-  }, 250);
-}
-
-function showRegionSettings() {
-  for (const [key, region] of Object.entries(REGION_SETTINGS)) {
-    document.querySelector(`#advanced-body [data-key="${key}"]`)?.closest('.setting')
-      .classList.toggle('out-of-region', region !== settingRegion);
-  }
-  autoUkLayout();
-  markChangedTabs();
-  runListSearch('advanced-body');
-}
-
-// An area drawn in Great Britain gets the British layout switched on, unless the
-// switch was set by hand. A map opened or imported keeps the value it was made with.
-let ukLayoutByHand = false;
-function autoUkLayout() {
-  if (settingRegion !== 'gb' || ukLayoutByHand || openedMap || importedSettings) return;
-  const el = document.querySelector('#advanced-body [data-key="uk_layout"]');
-  if (!el || el.checked) return;
-  el.checked = true;
-  el.dispatchEvent(new Event('change', { bubbles: true }));
-}
-document.getElementById('advanced-body').addEventListener('change', e => {
-  if (e.isTrusted && e.target.dataset?.key === 'uk_layout') ukLayoutByHand = true;
-});
-
-// The note that KnoxMap UK exists: shown whenever the area comes into Great Britain.
-// Dismissing it hides it until the area leaves and comes back, or the page reloads.
-function showUkNote() {
-  document.getElementById('ukNote').hidden = settingRegion !== 'gb';
-}
-document.getElementById('ukNoteClose')?.addEventListener('click', () => {
-  document.getElementById('ukNote').hidden = true;
-});
 
 function groupKeys(group) {
   return [...group.main, ...group.advanced.flatMap(([, keys]) => keys)];
@@ -500,7 +437,8 @@ function buildSettingsForm(values) {
   try { open = localStorage.getItem(TAB_KEY); } catch (e) { /* no storage */ }
   openSettingTab(body.querySelector(`[data-tab="${open}"]`) ? open : settingTabs()[0][0]);
   fx.wireSettings(body);
-  showRegionSettings();
+  markChangedTabs();
+  runListSearch('advanced-body');
 }
 
 function openSettingTab(name, remember = false) {
@@ -537,7 +475,7 @@ function markChangedTabs() {
     || settingsMeta.defaults;
   for (const card of body.querySelectorAll('.setting-group')) {
     let moved = false;
-    for (const el of card.querySelectorAll('.setting:not(.out-of-region) [data-key]')) {
+    for (const el of card.querySelectorAll('[data-key]')) {
       // The setting's own name says so too, bold and yellow.
       const off = differs(el, preset[el.dataset.key] ?? settingsMeta.defaults[el.dataset.key]);
       el.closest('.setting')?.classList.toggle('is-changed', off);
@@ -608,7 +546,6 @@ function rememberMap(map) {
   // knobs are measured against what they were showing, and only the ones that
   // really move are sent, so the rest keep the value the map was made with.
   if (map) map.shown = readSettings();
-  followRegion();
   showReapply();
   // Editing is about a map that exists, so it waits for one to be open. The
   // shapes of whichever map was open before are cleared rather than left to

@@ -1,12 +1,13 @@
-"""The British layout: an optional extra for maps of Great Britain (Settings.uk_layout).
+"""The British layout: survey- and LiDAR-driven layout for Great Britain
+(enabled by the "gb" regional profile in knoxbuild/regional.py).
 
-Off by default. On, and only on a map that is British (region "gb", knoxbuild/regional.py),
-Build hands this package a few of its steps. regional.py's GB profile works by rule of
-thumb on KnoxMap's own footprints and stays in charge of what a British house looks
-like; this works out from the survey where each building and garden really is.
+When active (region "gb", 1 m per tile, True map generation, single-piece build),
+Build hands this package a few of its steps. regional.py's GB profile stays in
+charge of what a British house looks like; this works out from the survey where
+each building and garden really is.
 
 What Generate wrote is not touched: everything here is worked out again at each Build,
-so the map comes back as it was when the setting is switched off.
+so turning regional architecture off (arch_style="off") builds the map as before.
 """
 from __future__ import annotations
 
@@ -55,9 +56,10 @@ class Layout:
 
 def start(out_dir: str, map_name: str, info: dict, geo: dict, proj, settings,
           region: str | None, hierarchy=None, should_stop=None, part_of_map: bool = False):
-    """(this map's Layout, its buildings), or (None, `geo` as it was) when the British
-    layout is not for it."""
-    if not settings.uk_layout or region != "gb":
+    """(this map's Layout, its buildings), or (None, `geo` as it was) when the active
+    regional profile does not enable the survey layout."""
+    from .. import regional
+    if not regional.profile(region).survey_layout:
         return None, geo
     why = None
     if part_of_map:

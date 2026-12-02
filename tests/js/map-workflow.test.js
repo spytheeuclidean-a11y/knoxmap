@@ -22,7 +22,7 @@ function workspace(inWindow = false) {
       tileLayer: () => layer, layerGroup: () => layer,
       FeatureGroup: class { addTo() {} }, Draw: { Event: {} },
       Control: { Draw: class {}, extend: () => class {} } },
-    CustomEvent: class {}, setTimeout, clearTimeout, fetch: () => new Promise(() => {}), loadSettings: async () => {},
+    CustomEvent: class {}, fetch: () => new Promise(() => {}), loadSettings: async () => {},
   });
   const run = code => vm.runInContext(code, ctx);
   run(fs.readFileSync(path.join(__dirname, '../../static/js/app.js'), 'utf8'));

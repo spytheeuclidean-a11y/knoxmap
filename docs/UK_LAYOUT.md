@@ -1,13 +1,13 @@
-# The British layout (optional, Great Britain only)
+# The British layout (Great Britain regional profile)
 
-`Settings.uk_layout`, off by default; in the window's Buildings tab, "British
-layout (optional, UK maps only)", there while the area drawn or the map open is in Great Britain. The code is `knoxbuild/uk/`.
+Enabled automatically for Great Britain maps via `regional.Profile.survey_layout`
+(`knoxbuild/regional.py`, `PROFILES["gb"]`). Turning regional architecture off
+(`arch_style = "off"`) disables it. The code is `knoxbuild/uk/`.
 
-It runs inside Build, and only where `regional.detect_region` says `gb`. It
+It runs inside Build when `regional.profile(region).survey_layout` is True. It
 needs 1 m per tile, True map generation and a map small enough to be built in
-one piece; otherwise it says why not and the map is built as if it were off.
-Generate is not involved and none of its files are changed, so a Build with the
-setting off gives the map back as it was.
+one piece; otherwise it says why not and the map falls back to the rule-of-thumb
+GB steps. Generate is not involved and none of its files are changed.
 
 ## With the GB profile
 

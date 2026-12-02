@@ -11,24 +11,24 @@ from PIL import Image
 from shapely.geometry import box
 
 from generator.rendering.projection import Projector
-from knoxbuild import uk
-from knoxbuild.settings import LIMITS, PRESETS, Settings
+from knoxbuild import regional, uk
+from knoxbuild.settings import Settings
 from knoxbuild.uk import grid, lidar
 from tests import uk_town as T
 
 
 class Setting(unittest.TestCase):
-    def test_off_by_default_everywhere(self):
-        self.assertEqual(Settings().uk_layout, 0)
-        self.assertEqual(LIMITS["uk_layout"], (0, 1))
-        self.assertTrue(all(p.uk_layout == 0 for p in PRESETS.values()))
+    def test_gb_profile_enables_survey_layout(self):
+        self.assertTrue(regional.profile("gb").survey_layout)
+        for region in (None, "us", "cn", "ru"):
+            self.assertFalse(regional.profile(region).survey_layout)
 
-    def test_does_nothing_off_or_outside_great_britain(self):
+    def test_does_nothing_outside_great_britain(self):
         geo = {"features": []}
-        for settings, region in ((Settings(), "gb"), (Settings(uk_layout=1), None), (Settings(uk_layout=1), "cn")):
+        for region in (None, "us", "cn", "ru"):
             with mock.patch.object(uk, "MapData", side_effect=AssertionError("read the map")), \
                     mock.patch.object(lidar, "heights", side_effect=AssertionError("asked for the LiDAR")):
-                layout, same = uk.start("", "m", {}, geo, None, settings, region)
+                layout, same = uk.start("", "m", {}, geo, None, Settings(), region)
             self.assertIsNone(layout)
             self.assertIs(same, geo)
 
@@ -37,7 +37,7 @@ class Setting(unittest.TestCase):
         for info, settings, part in (({"meters_per_tile": 2}, {}, False), ({"meters_per_tile": 1}, {"true_map": 0}, False),
                                      ({"meters_per_tile": 1}, {}, True)):
             with mock.patch("builtins.print"):
-                layout, same = uk.start("", "m", info, geo, None, Settings(uk_layout=1, **settings), "gb",
+                layout, same = uk.start("", "m", info, geo, None, Settings(**settings), "gb",
                                         part_of_map=part)
             self.assertIsNone(layout)
             self.assertIs(same, geo)

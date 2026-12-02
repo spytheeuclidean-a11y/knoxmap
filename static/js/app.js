@@ -769,7 +769,6 @@ function updateBboxFields() {
   document.getElementById('west').value  = w.toFixed(6);
   document.getElementById('north').value = n.toFixed(6);
   document.getElementById('east').value  = e.toFixed(6);
-  followRegion();
 
   const mpt = readScale();
   const { area, widthM, heightM, tilesX, tilesY } = boxSize(s, w, n, e);
@@ -897,7 +896,6 @@ function clearBboxFields() {
   ['south', 'west', 'north', 'east'].forEach(id => {
     document.getElementById(id).value = '';
   });
-  followRegion();
   const stats = document.getElementById('area-stats');
   stats.className = 'empty';
   document.getElementById('areaWarnings').innerHTML = '';
@@ -2878,7 +2876,7 @@ function runListSearch(boxId) {
   let shown = 0;
   for (const el of items) {
     const hay = listHaystack(el);
-    const hit = !el.classList.contains('out-of-region') && words.every(word => hay.includes(word));
+    const hit = words.every(word => hay.includes(word));
     el.classList.toggle('out-of-search', !hit);
     shown += hit ? 1 : 0;
   }
