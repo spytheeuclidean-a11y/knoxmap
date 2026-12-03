@@ -64,7 +64,7 @@ _BOXES = (
 # Countries built their own way that the names cannot tell apart from the
 # default (Latin script), by the ISO code Natural Earth gives the map's centre
 # (`region` in <map>_knoxdata.json, written when the map is generated).
-COUNTRY_REGIONS = {"GB": "gb", "RU": "ru", "BY": "ru", "KZ": "ru"}
+COUNTRY_REGIONS = {"GB": "gb", "RU": "ru", "BY": "ru", "KZ": "ru", "JP": "jp"}
 # The same, for a map with no country on record (made before it was recorded,
 # or with Natural Earth unreachable). Great Britain east of Dublin: Northern
 # Ireland and the Outer Hebrides fall outside and build the default way.
@@ -85,7 +85,8 @@ class Profile:
 
 PROFILES = {"us": Profile(), "cn": Profile(code="cn"),
             "gb": Profile(code="gb", survey_layout=True),
-            "ru": Profile(code="ru")}
+            "ru": Profile(code="ru"),
+            "jp": Profile(code="jp")}
 
 
 def profile(region: str | None) -> Profile:
@@ -265,6 +266,45 @@ def gb_house_styles() -> list[dict]:
         _GB_STYLES = [_british(by_name[name]) for name in GB_BASES
                       if name in by_name]
     return _GB_STYLES
+
+
+# A Japanese street: clean render, stucco, painted concrete, panel and dark/natural
+# timber — no American clapboard, vinyl siding, logs, trailers or colonial shutters.
+# Low-rise houses keep pitched roofs; taller 3+ storey houses and apartments go flat.
+JP_BASES = ("render", "stucco", "painted", "panel", "timber", "render")
+_JP_STYLES_PITCHED: list | None = None
+_JP_STYLES_FLAT: list | None = None
+
+
+def _japanese(base: dict, *, flat: bool = False) -> dict:
+    """One catalog house style adapted for Japan: no colonial shutters, clean curtains."""
+    style = dict(base)
+    style["name"] = f"jp_{'flat_' if flat else ''}{base['name']}"
+    style.pop("shutters", None)
+    style["curtains"] = GB_CURTAINS
+    if style.get("windows_by_levels"):
+        style["windows_by_levels"] = [(levels, entry, GB_CURTAINS if curtains else curtains)
+                                      for levels, entry, curtains in style["windows_by_levels"]]
+    if flat:
+        roof = dict(base.get("roof") or {})
+        roof["peaked"] = False
+        style["roof"] = roof
+    return style
+
+
+def jp_house_styles(levels: int | None = None) -> list[dict]:
+    """The house styles a Japanese town is built from, composed once."""
+    global _JP_STYLES_PITCHED, _JP_STYLES_FLAT
+    from . import catalog as C
+    if _JP_STYLES_PITCHED is None:
+        by_name = {s["name"]: s for s in C.HOUSE_STYLES}
+        _JP_STYLES_PITCHED = [_japanese(by_name[name], flat=False) for name in JP_BASES
+                              if name in by_name]
+        _JP_STYLES_FLAT = [_japanese(by_name[name], flat=True) for name in JP_BASES
+                           if name in by_name]
+    if levels is not None and levels >= 3:
+        return _JP_STYLES_FLAT
+    return _JP_STYLES_PITCHED
 
 
 # A Russian town: precast panel and brick blocks under flat bitumen, and in the
@@ -585,8 +625,15 @@ RU_AREA_OVERRIDES = {
                   (None, (9, 9, 12, 16, 17))),
     None: ((120, (1, 1, 2)), (None, (2, 2, 3))),
 }
+# Japan: compact 2-3 storey pencil/detached houses and mid-rise urban mansions.
+JP_AREA_OVERRIDES = {
+    "apartment": ((450, (2, 3, 3, 4)),
+                  (1000, (3, 4, 5, 5)),
+                  (None, (5, 6, 8, 10))),
+    None: ((80, (1, 2, 2)), (160, (2, 2, 3)), (None, (2, 3, 3))),
+}
 _AREA_OVERRIDES = {"cn": CN_AREA_OVERRIDES, "gb": GB_AREA_OVERRIDES,
-                   "ru": RU_AREA_OVERRIDES}
+                   "ru": RU_AREA_OVERRIDES, "jp": JP_AREA_OVERRIDES}
 
 
 # ---------------------------------------------------------------------------
@@ -665,6 +712,8 @@ GB_KERBSIDE_RATES = {3: 0.85, 4: 0.5}
 # not the street: the default puts one on 40% of houses that have room. A
 # terraced or semi-detached house - any house with a party wall - has none.
 GB_GARAGE_SHARE = 0.15
+# Japanese urban houses rarely have US-style attached double garages.
+JP_GARAGE_SHARE = 0.12
 
 
 def area_level_pool(kind: str | None, area_m2: float,

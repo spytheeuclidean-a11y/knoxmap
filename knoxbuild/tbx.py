@@ -614,9 +614,10 @@ def render_tbx(plan: Plan | Building, name: str,
         (list(C.ERIKA_STOREFRONTS) if erika else [])
         + (list(getattr(C, "MELOS_STOREFRONTS", ())) if melos else [])
     )
-    is_gb = getattr(building.profile, "region", None) == "gb"
-    gb_small_shop = is_gb and building.width * building.height <= 160
-    erika_front = bool(front_idx and storefronts and storeys[0].shop_front and not gb_small_shop)
+    region = getattr(building.profile, "region", None)
+    is_gb = region == "gb"
+    small_street_shop = region in ("gb", "jp") and building.width * building.height <= 160
+    erika_front = bool(front_idx and storefronts and storeys[0].shop_front and not small_street_shop)
     if erika_front:
         rng = random.Random(name)
         ext, inte, door = rng.choice(storefronts)

@@ -136,7 +136,8 @@ class DetectRussia(unittest.TestCase):
 class Profiles(unittest.TestCase):
     def test_every_map_has_a_profile_and_the_us_is_the_default(self):
         self.assertEqual(profile(None).code, "us")
-        self.assertEqual(profile("jp").code, "us")
+        self.assertEqual(profile("kr").code, "us")
+        self.assertEqual(profile("jp").code, "jp")
         self.assertEqual(profile("gb").code, "gb")
         self.assertEqual(profile("cn").code, "cn")
 
