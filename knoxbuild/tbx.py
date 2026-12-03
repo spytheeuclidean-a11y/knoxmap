@@ -604,7 +604,8 @@ def render_tbx(plan: Plan | Building, name: str,
         (list(C.ERIKA_STOREFRONTS) if erika else [])
         + (list(getattr(C, "MELOS_STOREFRONTS", ())) if melos else [])
     )
-    erika_front = bool(front_idx and storefronts and storeys[0].shop_front)
+    erika_front = bool(front_idx and storefronts and storeys[0].shop_front
+                       and not (style or {}).get("plain_front"))
     if erika_front:
         rng = random.Random(name)
         ext, inte, door = rng.choice(storefronts)
@@ -621,7 +622,7 @@ def render_tbx(plan: Plan | Building, name: str,
         seen = [r for r in runs
                 if (r[0] == "N" and (r[1] >= len(grid) or not grid[r[1]][r[2]]))
                 or (r[0] == "W" and (r[1] >= len(grid[0]) or not grid[r[2]][r[1]]))]
-        if seen:
+        if seen and len(storeys) > 1:
             d, fixed, start, length = max(seen, key=lambda r: r[3])
             signs = (
                 (list(C.ERIKA_SIGNS.get(d, ())) if erika else [])

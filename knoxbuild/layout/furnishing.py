@@ -2807,7 +2807,9 @@ FLOOR_CHOICES = {
     # it that tiles into a grid across a floor.
     "hall":        ["wood_pale", "wood_mid", "office_grey", "civic_pale"],
     "closet":      ["wood_pale", "wood_pale", "wood_pale", "wood_dark"],
-    "garage":      ["concrete"],
+    "garage":      ["concrete", "dirt"],
+    "shed":        ["dirt", "concrete"],
+    "barn":        ["dirt", "concrete"],
     "mechanic":    ["concrete"],
     "office":     ["wood_mid", "carpet_red", "carpet_brown", "carpet_grey"],
 }
@@ -2846,8 +2848,19 @@ KIND_FLOOR_CHOICES = {
                                 "livingroom": ["carpet_grey", "carpet_brown"],
                                 "storage": ["concrete"], "bathroom": ["tile_white", "tile_cream"]},
     "garage": {
-        "garage": ["concrete"],
+        "garage":   ["concrete", "dirt"],
         "mechanic": ["concrete"],
+        "storage":  ["concrete", "dirt"],
+        "shed":     ["dirt", "concrete"],
+    },
+    "shed": {
+        "shed":    ["dirt", "concrete"],
+        "storage": ["dirt", "concrete"],
+        "garage":  ["concrete", "dirt"],
+    },
+    "barn": {
+        "barn":    ["dirt", "concrete"],
+        "storage": ["dirt", "concrete"],
     },
     "industrial": {
         "warehouse":     ["concrete", "civic_scuff"],

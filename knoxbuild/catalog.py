@@ -347,6 +347,8 @@ EXTRA_FLOORS = {
     "office_grey":  "floors_interior_tilesandwood_01_44",
     # Bare concrete, the industrial kit's floor (the same one basements lay).
     "concrete":     "carpentry_02_056",
+    # Packed dirt floor for sheds, barns, and rustic garages (Rules.txt `dirt`).
+    "dirt":         "blends_natural_01_64",
     # Civic floors, measured in the buildings that hold a policeoffice. A
     # station is hard floor throughout: its cells are tilesandwood_01_18 and
     # nothing else, its corridors _18 and _17, its lockers and lavatories _17.
