@@ -319,6 +319,12 @@ def _setup_report() -> dict:
          "fix": f"Subscribe to Melos Tiles for Miles (2879745353) on the Steam Workshop and run "
                 f"{setup} again for hundreds more paintings, plants, shelves, shop fronts and "
                 "signs alongside Erika's Tiles. Maps made with it require it."},
+        {"id": "project_russia_tiles",
+         "ok": knoxpaths.project_russia_ready() and not knoxpaths.project_russia_shim_needed(),
+         "label": "Project Russia Tiles (optional)",
+         "fix": f"Subscribe to Project Russia Tiles ({knoxpaths.PROJECT_RUSSIA_WORKSHOP_ID}) on "
+                f"the Steam Workshop and run {setup} again for Russian panel/brick blocks, "
+                "shops, churches and props. Russian maps made with it require it."},
     ]
     return {"ready": all(c["ok"] for c in checks), "checks": checks,
             "optional": optional, "setupCommand": setup,
