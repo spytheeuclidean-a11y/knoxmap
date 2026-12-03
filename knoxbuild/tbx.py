@@ -231,27 +231,37 @@ def _rooftop(grid: list[list[int]], width: int, height: int,
 
 CHIMNEY_MIN_TILES = 30
 CHIMNEY_SECOND_AT = 220
+GB_CHIMNEY_MIN_TILES = 15
+GB_CHIMNEY_SECOND_AT = 90
 
 
 def _chimneys(grid: list[list[int]], width: int, height: int,
-              seed: str | int = 0) -> list[tuple[str, int, int, str]]:
+              seed: str | int = 0, *,
+              british: bool = False) -> list[tuple[str, int, int, str]]:
     """Chimneys on a pitched roof, where the camera sees every one.
 
     A gabled roof came out as a bare slope of tiles. Build 42 has no chimney
     of its own in the roof sets, but the brick stacks on rooftop_furniture
     (024/025) stand on a floor like the air-conditioning unit does, and on the
     roof floor that is where a chimney belongs. The big houses get two.
+    British terraces and semis get chimneys down to smaller footprints and
+    twin stacks on wider rows.
     """
     import random
 
     tiles = [(x, y) for y in range(1, height - 1) for x in range(1, width - 1)
              if all(grid[y + dy][x + dx] for dy in (-1, 0, 1) for dx in (-1, 0, 1))]
     area = sum(1 for row in grid for value in row if value)
-    if area < CHIMNEY_MIN_TILES or not tiles:
+    min_tiles = GB_CHIMNEY_MIN_TILES if british else CHIMNEY_MIN_TILES
+    second_at = GB_CHIMNEY_SECOND_AT if british else CHIMNEY_SECOND_AT
+    if british and not tiles:
+        tiles = [(x, y) for y in range(height) for x in range(width)
+                 if grid[y][x] and (0 < x < width - 1 or 0 < y < height - 1)]
+    if area < min_tiles or not tiles:
         return []
     rng = random.Random(f"{seed}:chimney:{width}:{height}:{area}")
     rng.shuffle(tiles)
-    wanted = 1 + (1 if area >= CHIMNEY_SECOND_AT else 0)
+    wanted = 1 + (1 if area >= second_at else 0)
     out = []
     for _ in range(wanted):
         for x, y in tiles:
@@ -604,7 +614,9 @@ def render_tbx(plan: Plan | Building, name: str,
         (list(C.ERIKA_STOREFRONTS) if erika else [])
         + (list(getattr(C, "MELOS_STOREFRONTS", ())) if melos else [])
     )
-    erika_front = bool(front_idx and storefronts and storeys[0].shop_front)
+    is_gb = getattr(building.profile, "region", None) == "gb"
+    gb_small_shop = is_gb and building.width * building.height <= 160
+    erika_front = bool(front_idx and storefronts and storeys[0].shop_front and not gb_small_shop)
     if erika_front:
         rng = random.Random(name)
         ext, inte, door = rng.choice(storefronts)
@@ -674,7 +686,8 @@ def render_tbx(plan: Plan | Building, name: str,
         roof_cap_idx = len(entries)
 
     if peaked and not garage_only:
-        rooftop = _chimneys(storeys[-1].grid, building.width, building.height, name)
+        rooftop = _chimneys(storeys[-1].grid, building.width, building.height,
+                            name, british=is_gb)
     elif peaked or garage_only or hangar:
         # A hangar keeps its flat roof bare: the air handling units a flat
         # roof usually gets are what made it read as a distribution shed.

@@ -2028,9 +2028,11 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           local_density = context.density(cx, cy)
           profile = BuildingProfile.infer(tags, special, local_density, real_m2,
                                           levels, seed + i * 31)
-          if region == "gb" and (special or "house") == "house":
-              profile = replace(profile, garage_share=regional.GB_GARAGE_SHARE,
-                                narrow_stairs=True)
+          if region == "gb":
+              profile = replace(profile, region="gb")
+              if (special or "house") == "house":
+                  profile = replace(profile, garage_share=regional.GB_GARAGE_SHARE,
+                                    narrow_stairs=True)
           if region == "ru" and special == "apartment" and not hotel:
               profile = replace(profile, classic_fallback=sections_asked)
               if profile.apartment_balconies is None:

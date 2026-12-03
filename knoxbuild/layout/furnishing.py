@@ -2053,18 +2053,25 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                         plan.furniture.append((role, x, y, "N"))
                         laid += 1
                         break
-            if plan.kind in ("house", None) and not dedicated_stair_core:
+            is_gb = getattr(plan.profile, "region", None) == "gb"
+            gb_shop_flat = (
+                is_gb and plan.kind == "shop" and not is_ground
+                and any(rm.kind in ("bedroom", "kidsbedroom", "livingroom", "kitchen", "openplan")
+                        for rm in plan.rooms)
+            )
+            if (plan.kind in ("house", None) or gb_shop_flat) and not dedicated_stair_core:
                 home = households.get(r.unit)
                 if home is None:
                     seed = plan.profile.seed if plan.profile else home_seed
                     home = households[r.unit] = interiors.household(
                         random.Random(f"{seed}:{r.unit}:household"), plan)
+                hall_pool = GB_NARROW_HALL_PIECES if (is_gb and r.area <= 12) else HALL_PIECES
                 _furnish_hallway(plan, idx, room_cells, slots, on_facade, door_tiles,
                                  stair_tiles, door_edges, stairs,
                                  random.Random(f"{home_seed}:{idx}:hall_rng"),
-                                 pieces=interiors.hall_pieces(HALL_PIECES, home, random.Random(
+                                 pieces=interiors.hall_pieces(hall_pool, home, random.Random(
                                      f"{home_seed}:{idx}:hall")))
-            if plan.kind not in HOUSE_LIKE_KINDS:
+            if plan.kind not in HOUSE_LIKE_KINDS and not gb_shop_flat:
                 # Keep stair ends, lift doors and narrow hallway necks unobstructed.
                 core_no_go = set(keep_clear) | {
                     c for c in room_cells if _narrow(plan.grid, c[0], c[1])}
@@ -2178,7 +2185,13 @@ def _furnish(plan: Plan, storey_rng: random.Random,
         elif commercial_kitchen:
             base = interiors.KITCHEN_KIT.get(r.kind, interiors.DEFAULT_KITCHEN_KIT)
         elif r.kind == "bathroom":
-            public = plan.kind not in HOUSE_LIKE_KINDS | {"apartment"}
+            gb_shop_flat_bath = (
+                getattr(plan.profile, "region", None) == "gb"
+                and plan.kind == "shop" and not is_ground
+                and any(rm.kind in ("bedroom", "kidsbedroom", "livingroom", "kitchen", "openplan")
+                        for rm in plan.rooms)
+            )
+            public = plan.kind not in HOUSE_LIKE_KINDS | {"apartment"} and not gb_shop_flat_bath
             base = ["toilet", "sink"] if r.wc else _bathroom_wishlist(r.area, public)
             if r.unit and not r.wc and any(o.wc and o.unit == r.unit for o in plan.rooms):
                 # the flat's toilet is in its WC room (Room.wc is Russian plans only)
@@ -2233,7 +2246,13 @@ def _furnish(plan: Plan, storey_rng: random.Random,
         shelving = [s for s in SHELVING.get(r.kind, DEFAULT_SHELVING)
                     if s in C.FURNITURE] or ["shelf"]
         # A house's garage keeps its steel racking and boxes, as in vanilla.
-        household = plan.kind in HOME_KINDS and r.kind != "garage"
+        is_gb = getattr(plan.profile, "region", None) == "gb"
+        gb_shop_flat = (
+            is_gb and plan.kind == "shop" and not is_ground
+            and any(rm.kind in ("bedroom", "kidsbedroom", "livingroom", "kitchen", "openplan")
+                    for rm in plan.rooms)
+        )
+        household = (plan.kind in HOME_KINDS or gb_shop_flat) and r.kind != "garage"
         if household:
             # No warehouse racking in somebody's house.
             keep = [s for s in shelving if s not in WAREHOUSE_ROLES]
@@ -2274,7 +2293,7 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                     else rng.choice(shelves)
                     if role == "bookshelf" and shelves and rng.random() < ERIKA_SHELF_SHARE
                     else role for role in base]
-            if r.kind in VENDING_ROOMS and vending:
+            if r.kind in VENDING_ROOMS and vending and not gb_shop_flat:
                 base = base + [rng.choice(vending)]
         # Scale the wishlist with floor area, or a 12x9 living room ends up
         # with four items rattling around in it.
@@ -2286,10 +2305,17 @@ def _furnish(plan: Plan, storey_rng: random.Random,
         # washer or dryer in 16% of its kitchens; ours had one in 80%, because
         # anything on the wishlist proper is placed every time. Added before
         # the target is counted, so it is one of the pieces the room is worth
-        # rather than an extra on top.
-        if r.kind == "kitchen" and rng.random() < LAUNDRY_IN_KITCHEN:
-            base = base + ["washer"]
-        if plan.kind in HOME_KINDS and not r.is_core:
+        # rather than an extra on top. British houses keep the washing machine
+        # in the kitchen ("kitchen-diner") far more often than US homes.
+        laundry_chance = GB_LAUNDRY_IN_KITCHEN if is_gb else LAUNDRY_IN_KITCHEN
+        if (r.kind == "kitchen" or (is_gb and r.kind == "openplan")) and rng.random() < laundry_chance:
+            if is_gb:
+                # Place early so compact British terraced kitchens fit the
+                # washing machine alongside the stove/fridge before counters fill the wall.
+                base = list(base[:3]) + ["washer"] + list(base[3:])
+            else:
+                base = base + ["washer"]
+        if (plan.kind in HOME_KINDS or gb_shop_flat) and not r.is_core:
             home = households.get(r.unit)
             if home is None:
                 seed = (f"{plan.profile.seed}:{r.unit}"
@@ -2344,6 +2370,15 @@ def _furnish(plan: Plan, storey_rng: random.Random,
             # budget was ever consulted.
             if role.startswith("counter") and wishlist.count(role) >= WISHLIST_COUNTERS:
                 continue
+            # Narrow British terraced bedrooms and hallways stay uncramped:
+            # cap extra dressers in tight bedrooms and skip bulky dressers in
+            # narrow terraced halls in favor of coat racks / side tables.
+            if is_gb and role in ("dresser", "dresser_alt"):
+                if r.kind in ("bedroom", "kidsbedroom") and r.area <= 18:
+                    if sum(1 for x in wishlist if x in ("dresser", "dresser_alt")) >= 1:
+                        continue
+                elif r.kind == "hall" and r.area <= 12:
+                    continue
             wishlist.append(role)
         plumbing_rooms = KITCHENS | {"kitchen", "bathroom", "laundry"}
         side_scores = {side: [0, 0, 0] for side in step}
@@ -2779,8 +2814,10 @@ CABINET_SHARE = 0.4
 # microwave is the exception rather than the rule.
 MICROWAVE_SHARE = 0.2
 # How often a house keeps its washing machine in the kitchen rather than a
-# laundry, a bathroom or the garage. Knox County: 16% of kitchens.
+# laundry, a bathroom or the garage. Knox County: 16% of kitchens; UK houses:
+# most keep the washing machine under the kitchen worktop.
 LAUNDRY_IN_KITCHEN = 0.16
+GB_LAUNDRY_IN_KITCHEN = 0.72
 
 # What a room kind's floor may be, in the shares Knox County lays them. Each
 # building draws once per kind, so a town has variety between houses while one
@@ -3369,6 +3406,8 @@ def _clear_for_stairs(plan: Plan, x: int, y: int, d: str) -> None:
 # house was bare floor from the stairs to the back door; this is a hallway.
 HALL_PIECES = ("bookshelf", "dresser", "coat_rack", "shelf", "dresser_alt", "plant",
                "chair", "shelf_1")
+# Narrow British terraced hallways favor coat racks and side tables over bulky dressers.
+GB_NARROW_HALL_PIECES = ("coat_rack", "sidetable", "plant", "shelf", "bookshelf")
 HALL_PIECE_EVERY = 5     # tiles of hall floor per piece, at most 8 in a hall
 HALL_MAX_PIECES = 8
 # What a house's box room gets when it is a way through and nothing else fits.
