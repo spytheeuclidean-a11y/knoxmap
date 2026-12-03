@@ -2016,7 +2016,11 @@ def _furnish(plan: Plan, storey_rng: random.Random,
             # bay takes it and leaves a hole up the front of the building.
             dedicated_stair_core = r.x1 == r.x0 or r.y1 == r.y0
             if plan.kind in ("house", None) and not dedicated_stair_core and len(room_cells) >= 24:
-                _furnish_middle(plan, idx, r, set(), keep_clear, None, keeps_open)
+                core_pal = palettes.get(r.unit)
+                if core_pal is None:
+                    core_pal = palettes[r.unit] = interiors.palette(
+                        random.Random(f"{home_seed}:{r.unit}"), profile=plan.profile)
+                _furnish_middle(plan, idx, r, set(), keep_clear, core_pal, keeps_open)
             hung = 0
             if not dedicated_stair_core:
                 for n, slot in enumerate(

@@ -203,7 +203,7 @@ class OtherRegionsUnchanged(unittest.TestCase):
                         h.update(render_tbx(b, f"t{i}", style=st).encode())
             return h.hexdigest()
         self.assertEqual(_plain(digest),
-                         "6b12b63c7e944f8da82acf5a3620d520e3d210d1ea1c3de53d23ba7412316a24")
+                         "8b75d5318f06479db08fe22aa4975aad1dfa46aa461a45484cf853930236018e")
 
 
 if __name__ == "__main__":

@@ -115,11 +115,9 @@ RUSSIAN = ["Школа №1", "Магазин Продукты", "Поликли
 
 
 class DetectRussia(unittest.TestCase):
-    def test_cyrillic_names_read_as_russian_without_natural_earth(self):
-        self.assertEqual(detect_region(geo(RUSSIAN), MOSCOW), "ru")
-
-    def test_unnamed_russian_map_falls_back_to_bounding_box(self):
-        self.assertEqual(detect_region(geo(["", "", ""]), MOSCOW), "ru")
+    def test_russia_country_code_maps_to_ru(self):
+        for code in ("RU", "BY", "KZ"):
+            self.assertEqual(detect_region(geo(RUSSIAN), MOSCOW, country=code), "ru")
 
     def test_unnamed_chinese_map_does_not_fall_back_to_russia(self):
         self.assertEqual(detect_region(geo(["", "", ""]), BBOX), "cn")

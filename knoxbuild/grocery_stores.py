@@ -698,7 +698,7 @@ def _hang_switch(plan, idx) -> bool:
                 if room(n) == idx or e in blocked or e in hung:
                     continue
                 piece = solid.get((x, y))
-                if piece is not None and piece[0] not in DROPPABLE | {"bin"}:
+                if piece is not None and piece[0] not in DROPPABLE | {"bin", "chair"}:
                     continue
                 slots.append(((piece is not None, y, x), x, y, side, piece))
     if not slots:

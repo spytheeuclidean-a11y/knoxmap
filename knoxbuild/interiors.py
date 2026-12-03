@@ -1215,7 +1215,10 @@ TONES = {
     "black": {"wardrobe": "wardrobe_black", "dresser": "dresser_black",
               "nightstand": "dresser_black", "low_table": "low_table_black",
               "vanity": "dresser_black",
-              "double_bed": "double_bed_black", "bed": "bed"},
+              "double_bed": "double_bed_black", "bed": "bed",
+              # The game has no black bookcase: a black chest of drawers on
+              # the same tile instead of a dark one in a black room.
+              "bookshelf": "dresser_black"},
 }
 # Dark wood is drawn twice as often as each of the others.
 TONE_WEIGHTS = {"white": 1, "light": 1, "dark": 2, "black": 1}
