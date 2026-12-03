@@ -41,6 +41,7 @@ from dataclasses import dataclass
 _HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _KANA = re.compile(r"[\u3040-\u309f\u30a0-\u30ff\u31f0-\u31ff]")
 _HANGUL = re.compile(r"[\uac00-\ud7af\u1100-\u11ff]")
+_CYRILLIC = re.compile(r"[\u0400-\u04ff]")
 
 # How many names to read before deciding, and how much of the sample must
 # agree. A handful of Chinese restaurants on an American main street must not
@@ -70,6 +71,7 @@ COUNTRY_REGIONS = {"GB": "gb", "RU": "ru", "BY": "ru", "KZ": "ru"}
 # Ireland and the Outer Hebrides fall outside and build the default way.
 _COUNTRY_BOXES = (
     ("gb", (-6.0, 49.8, 1.8, 60.9)),
+    ("ru", (27.0, 41.0, 180.0, 82.0)),
 )
 
 
@@ -78,9 +80,13 @@ class Profile:
     """How a region builds. Today's values are the "us" defaults; a field is
     added only when a region's step needs it (docs/REGIONAL_PROFILES.md)."""
     code: str = "us"
+    # Great Britain: lay out buildings, plots, gardens, shops and pubs from
+    # the OSM survey and Environment Agency LiDAR (knoxbuild/uk/).
+    survey_layout: bool = False
 
 
-PROFILES = {"us": Profile(), "cn": Profile(code="cn"), "gb": Profile(code="gb"),
+PROFILES = {"us": Profile(), "cn": Profile(code="cn"),
+            "gb": Profile(code="gb", survey_layout=True),
             "ru": Profile(code="ru")}
 
 
@@ -125,10 +131,22 @@ def _by_country(country: str | None, bbox: dict | None) -> str | None:
     return _in_box(_COUNTRY_BOXES, bbox)
 
 
+def resolve_override(region_override: str | None) -> str | None:
+    """Map Settings.region_override ('auto' | <ISO-2>) to a profile code, or None."""
+    val = (region_override or "").strip()
+    if not val or val.lower() == "auto":
+        return None
+    upper = val.upper()
+    if upper in COUNTRY_REGIONS:
+        return COUNTRY_REGIONS[upper]
+    lower = val.lower()
+    return lower if lower in PROFILES else None
+
+
 def detect_region(geo: dict, bbox: dict | None = None,
                   country: str | None = None) -> str | None:
-    """"cn", "jp" or "kr" when the map's own names say so, "gb" when its
-    `country` (ISO, see map_country) or else its box is Great Britain, else None.
+    """"cn", "jp", "kr" or "ru" when the map's own names say so, "gb" or "ru"
+    when its `country` (ISO, see map_country) or else its box matches, else None.
 
     The names come first because they are the place speaking for itself: a
     Chinatown inside an English city stays English-built at SHARE, and a
@@ -136,7 +154,7 @@ def detect_region(geo: dict, bbox: dict | None = None,
     fallback for a map that names nothing, which in practice means rural
     China - the one place this matters most.
     """
-    scripts = {"han": 0, "kana": 0, "hangul": 0, "other": 0}
+    scripts = {"han": 0, "kana": 0, "hangul": 0, "cyrillic": 0, "other": 0}
     sampled = 0
     for feat in geo.get("features", ()):
         name = (feat.get("properties") or {}).get("name") or ""
@@ -151,6 +169,8 @@ def detect_region(geo: dict, bbox: dict | None = None,
             scripts["hangul"] += 1
         elif _HAN.search(name):
             scripts["han"] += 1
+        elif _CYRILLIC.search(name):
+            scripts["cyrillic"] += 1
         else:
             scripts["other"] += 1
     if sampled >= SAMPLE_MIN:
@@ -160,6 +180,8 @@ def detect_region(geo: dict, bbox: dict | None = None,
             return "kr"
         if scripts["han"] / sampled > SHARE:
             return "cn"
+        if scripts["cyrillic"] / sampled > SHARE:
+            return "ru"
         return _by_country(country, bbox)
     # Nothing named: fall back to where the rectangle sits.
     # A named country first: Russia's Altai sits inside the Chinese box.

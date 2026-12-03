@@ -110,6 +110,31 @@ class DetectBritain(unittest.TestCase):
             self.assertEqual(map_country(d, "Town"), "GB")
 
 
+MOSCOW = {"south": 55.7, "west": 37.5, "north": 55.8, "east": 37.7}
+RUSSIAN = ["Школа №1", "Магазин Продукты", "Поликлиника", "Почта", "Аптека", "Дом культуры"]
+
+
+class DetectRussia(unittest.TestCase):
+    def test_cyrillic_names_read_as_russian_without_natural_earth(self):
+        self.assertEqual(detect_region(geo(RUSSIAN), MOSCOW), "ru")
+
+    def test_unnamed_russian_map_falls_back_to_bounding_box(self):
+        self.assertEqual(detect_region(geo(["", "", ""]), MOSCOW), "ru")
+
+    def test_unnamed_chinese_map_does_not_fall_back_to_russia(self):
+        self.assertEqual(detect_region(geo(["", "", ""]), BBOX), "cn")
+
+    def test_resolve_override_handles_ru_and_auto(self):
+        from knoxbuild.regional import resolve_override
+        self.assertEqual(resolve_override("RU"), "ru")
+        self.assertEqual(resolve_override("ru"), "ru")
+        self.assertEqual(resolve_override("BY"), "ru")
+        self.assertEqual(resolve_override("KZ"), "ru")
+        self.assertEqual(resolve_override("GB"), "gb")
+        self.assertIsNone(resolve_override("auto"))
+        self.assertIsNone(resolve_override(""))
+
+
 class Profiles(unittest.TestCase):
     def test_every_map_has_a_profile_and_the_us_is_the_default(self):
         self.assertEqual(profile(None).code, "us")

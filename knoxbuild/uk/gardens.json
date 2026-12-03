@@ -1,0 +1,46 @@
+{
+ "_doc": "British back gardens of the early 1990s (knoxbuild/uk/gardens.py). 'zones': what a garden can hold, its rectangle sizes [w, h] (either way round, in squares) and where it goes ('at'). 'types': each type's zones as [fewest, most, weight], its ground, its beds (a band this many squares deep inside the fences, in 'beds_share' of its homes; zones 'at' bed stand in it), its paths ('spine': one down the garden too) and the garden sizes it suits ('area'). 'choose': the first rule a home matches gives the weights its type is drawn from, seeded by the house.",
+ "zones": {
+  "patio": {"sizes": [[3, 2], [4, 2], [4, 3], [5, 3], [6, 3], [6, 4]], "at": "door"},
+  "yard": {"sizes": [[3, 3], [4, 3], [4, 4], [5, 4], [6, 4], [6, 5], [7, 5], [8, 6]], "at": "door"},
+  "veg": {"sizes": [[3, 4], [4, 4], [4, 5], [5, 5], [5, 6], [6, 6], [6, 8]], "at": "sunny"},
+  "compost": {"sizes": [[1, 1], [2, 1]], "at": "far_corner"},
+  "pond": {"sizes": [[2, 2], [3, 2], [3, 3]], "at": "open"},
+  "rockery": {"sizes": [[2, 2], [3, 2]], "at": "fence"},
+  "play": {"sizes": [[2, 2]], "at": "open"},
+  "prop_line": {"sizes": [[3, 1], [4, 1], [5, 1]], "at": "open"},
+  "bins": {"sizes": [[1, 1]], "at": "house_wall"},
+  "bench": {"sizes": [[2, 1]], "at": "fence"},
+  "bird_table": {"sizes": [[1, 1]], "at": "bed"},
+  "gnomes": {"sizes": [[1, 1]], "at": "bed"},
+  "fruit_tree": {"sizes": [[1, 1]], "at": "bed"},
+  "shrub": {"sizes": [[1, 1]], "at": "bed"}
+ },
+ "types": {
+  "terrace_yard": {"ground": "flags", "beds": 0, "path": false, "zones": {"yard": [1, 1, 8], "bins": [0, 1, 6], "prop_line": [0, 1, 4]}, "area": [0, 160]},
+  "family": {"ground": "lawn", "beds": 1, "beds_share": 0.6, "path": true, "zones": {"patio": [1, 1, 8], "prop_line": [0, 1, 6], "play": [0, 1, 5], "veg": [0, 1, 2], "bins": [0, 1, 3], "compost": [0, 1, 2], "bird_table": [0, 1, 1]}, "area": [40, 1000000]},
+  "veg_grower": {"ground": "lawn", "beds": 1, "beds_share": 0.3, "path": true, "zones": {"patio": [0, 1, 4], "veg": [1, 3, 9], "compost": [1, 2, 5], "prop_line": [0, 1, 3]}, "area": [60, 1000000]},
+  "cottage": {"ground": "lawn", "beds": 2, "beds_share": 0.9, "spine": true, "path": true, "zones": {"patio": [0, 1, 3], "fruit_tree": [0, 3, 6], "bench": [0, 1, 5], "veg": [0, 1, 4], "bird_table": [0, 1, 2], "compost": [0, 1, 2], "prop_line": [0, 1, 3]}, "area": [60, 1000000]},
+  "ornamental": {"ground": "lawn", "beds": 2, "beds_share": 1.0, "spine": true, "path": true, "zones": {"patio": [1, 1, 7], "pond": [0, 1, 8], "rockery": [0, 2, 7], "shrub": [0, 4, 5], "gnomes": [0, 3, 4], "bird_table": [0, 1, 3], "prop_line": [0, 1, 2]}, "area": [60, 1000000]},
+  "new_build": {"ground": "lawn", "beds": 1, "beds_share": 0.3, "path": false, "zones": {"patio": [1, 1, 8], "prop_line": [0, 1, 7], "shrub": [0, 2, 3], "bins": [0, 1, 3]}, "area": [0, 400]},
+  "low_maint": {"ground": "gravel", "beds": 1, "beds_share": 0.8, "path": false, "zones": {"patio": [1, 1, 8], "bench": [0, 1, 5], "bird_table": [0, 1, 4], "shrub": [0, 3, 3], "bins": [0, 1, 2], "prop_line": [0, 1, 3]}, "area": [0, 220]},
+  "neglected": {"ground": "long_grass", "beds": 0, "path": false, "zones": {"bins": [0, 1, 3], "shrub": [0, 2, 3]}, "area": [0, 1000000]},
+  "large": {"ground": "lawn", "beds": 2, "beds_share": 0.8, "spine": true, "path": true, "zones": {"patio": [1, 1, 8], "fruit_tree": [2, 6, 6], "veg": [0, 2, 6], "pond": [0, 1, 4], "bench": [0, 2, 3], "compost": [0, 2, 3], "play": [0, 1, 2], "prop_line": [0, 1, 2]}, "area": [500, 1000000]}
+ },
+ "choose": [
+  {"area_min": 900, "weights": {"large": 55, "family": 15, "veg_grower": 15, "cottage": 15}},
+  {"area_max": 50, "weights": {"terrace_yard": 55, "low_maint": 25, "neglected": 10, "new_build": 10}},
+  {"form": ["terrace"], "weights": {"terrace_yard": 40, "family": 20, "veg_grower": 10, "cottage": 10, "low_maint": 15, "neglected": 5}},
+  {"weights": {"family": 45, "ornamental": 15, "veg_grower": 15, "low_maint": 15, "neglected": 10}}
+ ],
+ "solver": {
+  "seconds": 1.0,
+  "max_side": 30
+ },
+ "weights": {
+  "far": 2,
+  "sun": 3,
+  "open": 2,
+  "per_square": 0.1
+ }
+}

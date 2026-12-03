@@ -220,6 +220,14 @@ Each item is its own PR, checked on Cambourne in-game, like the fixes of
   on can follow, each as data plus the steps it needs.
 - A user-facing region picker.
 
+## Beside the GB profile: the British layout
+
+The profile asks nothing of the map but its country. For maps that want the
+real thing there is an optional setting, off by default, that places British
+buildings, gardens, pitches, shops and pubs from the survey
+([UK_LAYOUT.md](UK_LAYOUT.md)). It builds on the profile and changes nothing
+when it is off.
+
 ## Testing
 
 - Every PR: US output unchanged. A regression map from

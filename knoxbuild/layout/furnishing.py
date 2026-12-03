@@ -2555,20 +2555,43 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                 bed = pal.get("bed", "bed")
                 if bed not in C.FURNITURE:
                     bed = "bed"
-            if bed and interiors.bed_against_wall(
-                    plan, idx, r, slots, occupied, no_go, bed,
-                    None if studio else "nightstand", keeps_open, placement_rng):
-                if bed in wishlist:
-                    wishlist.remove(bed)
-                if not studio and "sidetable" in wishlist:
-                    wishlist.remove("sidetable")
-                # The bedside lamp on a bedside table, not on a chest of its
-                # own somewhere else in the room.
-                stand = next((f for f in plan.furniture if f[0] == "nightstand"
-                              and _room_at(plan, f[1], f[2]) == idx), None)
-                if stand and "lamp" in wishlist:
-                    plan.furniture.append(("lamp", stand[1], stand[2], stand[3]))
-                    wishlist.remove("lamp")
+            if bed:
+                stand_role = None if studio else "nightstand"
+                placed_bed = interiors.bed_against_wall(
+                    plan, idx, r, slots, occupied, no_go, bed, stand_role,
+                    keeps_open, placement_rng,
+                )
+                if not placed_bed and bed.startswith("double_bed"):
+                    single = pal.get("bed", "bed")
+                    if single not in C.FURNITURE:
+                        single = "bed"
+                    placed_bed = interiors.bed_against_wall(
+                        plan, idx, r, slots, occupied, no_go, single, stand_role,
+                        keeps_open, placement_rng,
+                    )
+                    if not placed_bed:
+                        placed_bed = interiors.bed_against_wall(
+                            plan, idx, r, slots, occupied, no_go, single, stand_role,
+                            keeps_open, placement_rng, require_foot=False,
+                        )
+                elif not placed_bed:
+                    placed_bed = interiors.bed_against_wall(
+                        plan, idx, r, slots, occupied, no_go, bed, stand_role,
+                        keeps_open, placement_rng, require_foot=False,
+                    )
+                if placed_bed:
+                    if bed in wishlist:
+                        wishlist.remove(bed)
+                    if not studio and "sidetable" in wishlist:
+                        wishlist.remove("sidetable")
+                    stands = [f for f in plan.furniture if f[0] == "nightstand"
+                              and _room_at(plan, f[1], f[2]) == idx]
+                    if stands and "lamp" in wishlist:
+                        plan.furniture.append(("lamp", stands[0][1], stands[0][2], stands[0][3]))
+                        wishlist.remove("lamp")
+                    # Two bedside chests already fill a small bedroom; skip extra dressers.
+                    if len(stands) >= 2 and r.area <= 16:
+                        wishlist = [x for x in wishlist if not x.startswith("dresser")]
         if r.kind in ("kitchen", "openplan") and not commercial_kitchen:
             entry = None
             if plan.private_flats and r.unit:

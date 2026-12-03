@@ -1215,10 +1215,7 @@ TONES = {
     "black": {"wardrobe": "wardrobe_black", "dresser": "dresser_black",
               "nightstand": "dresser_black", "low_table": "low_table_black",
               "vanity": "dresser_black",
-              "double_bed": "double_bed_black", "bed": "bed",
-              # The game has no black bookcase: a black chest of drawers on
-              # the same tile instead of a dark one in a black room.
-              "bookshelf": "dresser_black"},
+              "double_bed": "double_bed_black", "bed": "bed"},
 }
 # Dark wood is drawn twice as often as each of the others.
 TONE_WEIGHTS = {"white": 1, "light": 1, "dark": 2, "black": 1}
@@ -1273,7 +1270,8 @@ def one_wood(building, rng: random.Random) -> None:
 
 def bed_against_wall(plan, idx: int, room, slots, occupied: set, door_tiles: set,
                      bed: str, side_table: str | None, keeps_open=None,
-                     rng: random.Random | None = None) -> bool:
+                     rng: random.Random | None = None,
+                     require_foot: bool = True) -> bool:
     """A bed with its head to a wall and a bedside table on each side, on the
     longest stretch of inside wall that takes it. A spot or a bedside table
     that keeps_open(tiles) refuses is skipped."""
@@ -1318,7 +1316,7 @@ def bed_against_wall(plan, idx: int, room, slots, occupied: set, door_tiles: set
             # narrow bedroom and the far side of the room cannot be reached.
             dx, dy = {"N": (0, 1), "S": (0, -1), "W": (1, 0), "E": (-1, 0)}[side]
             foot = {(cx + dx, cy + dy) for cx, cy in got} - set(got)
-            if any(c in occupied or L._room_at(plan, *c) != idx for c in foot):
+            if require_foot and any(c in occupied or L._room_at(plan, *c) != idx for c in foot):
                 continue
             if keeps_open and not keeps_open(got):
                 continue

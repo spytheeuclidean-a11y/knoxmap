@@ -1450,8 +1450,11 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                 fronts: set | None = None,
                 structures: list | None = None,
                 region: str | None = None,
-                dachas: list | None = None) -> tuple[int, list]:
+                dachas: list | None = None, gardens: bool = True) -> tuple[int, list]:
     """Dress houses and connect mapped garages. Return houses dressed and fences.
+
+    Without `gardens` no front boundary and no back yard: the British layout
+    (knoxbuild/uk) makes those of each house's own plot.
 
     Each drive's parking space, (x, y, width, height) at its house end, is
     added to `drives` when it is given: the car belongs there. Porch lights
@@ -1730,7 +1733,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
 
         if not any_connected:
             continue
-        if region in ("gb", "ru") and home:
+        if region in ("gb", "ru") and home and gardens:
             for pts, style, gates, cells in _front_boundary(
                     sx, sy, dx, dy, bx0, by0, bw, bh, free, ground, kerb, region):
                 if style == "hedge":
@@ -1770,7 +1773,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
             _add_front_porch(sx, sy, dx, dy, px, py, bw, bh, free,
                              claimed_bytes, paved_at, w, h, drive_tiles,
                              frng, structures)
-        if not home:
+        if not home or not gardens:
             dressed += 1
             continue
 
