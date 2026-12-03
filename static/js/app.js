@@ -2126,6 +2126,34 @@ function mapNameForRequest(value, prefix) {
   return clean || `${prefix}_${Date.now()}`;
 }
 
+async function confirmRussianTilesIfNeeded(bb) {
+  const cur = (typeof settingsMeta !== 'undefined' && settingsMeta?.current) || {};
+  if (cur.vanilla_tiles || cur.project_russia_tiles === 'off' || cur.arch_style === 'off') return true;
+  try {
+    const q = new URLSearchParams({
+      south: bb.s, west: bb.w, north: bb.n, east: bb.e,
+      ...(currentMap ? { map: currentMap } : {}),
+    });
+    const res = await fetch(`/api/region?${q}`);
+    if (!res.ok) return true;
+    const data = await res.json();
+    const override = String(cur.region_override || '').trim().toUpperCase();
+    const isRuOverride = ['RU', 'BY', 'KZ'].includes(override);
+    const midLat = (bb.s + bb.n) / 2;
+    const midLon = (bb.w + bb.e) / 2;
+    const inRuBox = midLon >= 27 && midLon <= 180 && midLat >= 41 && midLat <= 82;
+    const ruLang = (typeof i18n !== 'undefined' && i18n.current === 'russian') && inRuBox;
+    const isRu = data.region === 'ru' || isRuOverride || (data.region == null && ruLang);
+    if (!isRu || data.projectRussiaReady) return true;
+    const msg = data.projectRussiaInstalled
+      ? i18n.t('This area uses the Russian profile, but Project Russia Tiles is not set up for KnoxMap yet. Run setup.bat to extract its tiles and install the Build 42 mod shim.')
+      : i18n.t('This area uses the Russian profile, but Project Russia Tiles is not installed. Subscribe to Project Russia Tiles on Steam and run setup.bat to use Russian wall and sign tiles.');
+    return window.confirm(msg + '\n\n' + i18n.t('Continue with vanilla tiles instead?'));
+  } catch {
+    return true;
+  }
+}
+
 async function runGenerate({ skipBigConfirm = false } = {}) {
   if (!currentRect) return false;
   // Only what I draw with nothing drawn downloads nothing and builds nothing:
@@ -2149,6 +2177,8 @@ async function runGenerate({ skipBigConfirm = false } = {}) {
     }
   }
 
+  const bb = rectBounds(currentRect);
+  if (!(await confirmRussianTilesIfNeeded(bb))) return false;
   // Name it here rather than letting the server invent one, so progress can be
   // polled under a key the page already knows.
   const nameField = document.getElementById('mapName');
@@ -2156,7 +2186,6 @@ async function runGenerate({ skipBigConfirm = false } = {}) {
   const chosen = mapNameForRequest(nameField.value, 'knoxmap');
   nameField.value = chosen;
 
-  const bb = rectBounds(currentRect);
   const body = {
     south: bb.s,
     west: bb.w,

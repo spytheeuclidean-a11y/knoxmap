@@ -1590,3 +1590,6 @@ Removed. Press Save changes to keep it. = Удалено. Нажмите «Со�
 {kind} pasted. Drag it by its corners, or nudge with the arrow keys. = {kind}: вставлено. Перетащите за углы или подвиньте стрелками.
 Region override = Переопределение региона
 Auto detects the country from the map, or enter an ISO code such as RU, GB, or CN to force that regional profile. = Auto определяет страну по карте, либо введите код ISO (например, RU, GB или CN) для принудительного выбора регионального профиля.
+This area uses the Russian profile, but Project Russia Tiles is not set up for KnoxMap yet. Run setup.bat to extract its tiles and install the Build 42 mod shim. = Эта область использует российский профиль, но мод Project Russia Tiles ещё не настроен для KnoxMap. Запустите setup.bat, чтобы извлечь тайлы и установить прослойку мода для Build 42.
+This area uses the Russian profile, but Project Russia Tiles is not installed. Subscribe to Project Russia Tiles on Steam and run setup.bat to use Russian wall and sign tiles. = Эта область использует российский профиль, но мод Project Russia Tiles не установлен. Подпишитесь на Project Russia Tiles в Steam и запустите setup.bat, чтобы использовать российские тайлы стен и вывесок.
+Continue with vanilla tiles instead? = Продолжить с ванильными тайлами?

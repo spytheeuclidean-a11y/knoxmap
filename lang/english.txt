@@ -1363,6 +1363,8 @@ Then use File → BMP To TMX → All Cells…, followed by File → Generate Lot
 There is nothing on the sheet yet. = There is nothing on the sheet yet.
 Thickets = Thickets
 Thinning interiors to fit the game's save buffer = Thinning interiors to fit the game's save buffer
+This area uses the Russian profile, but Project Russia Tiles is not installed. Subscribe to Project Russia Tiles on Steam and run setup.bat to use Russian wall and sign tiles. = This area uses the Russian profile, but Project Russia Tiles is not installed. Subscribe to Project Russia Tiles on Steam and run setup.bat to use Russian wall and sign tiles.
+This area uses the Russian profile, but Project Russia Tiles is not set up for KnoxMap yet. Run setup.bat to extract its tiles and install the Build 42 mod shim. = This area uses the Russian profile, but Project Russia Tiles is not set up for KnoxMap yet. Run setup.bat to extract its tiles and install the Build 42 mod shim.
 This copy of KnoxMap is a git checkout: switch versions with git. = This copy of KnoxMap is a git checkout: switch versions with git.
 This floor cleared. = This floor cleared.
 This floor copied up to {to}. = This floor copied up to {to}.

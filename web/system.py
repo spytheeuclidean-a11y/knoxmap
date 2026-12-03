@@ -541,13 +541,21 @@ def api_region():
     map_dir = _map_dir(request.args.get("map", ""))
     info = knoxfiles.read(str(map_dir / f"{map_dir.name}_info.json"), "what the map is", default={}) if map_dir else {}
     made = (info or {}).get("bbox") or {}
+    def _region_payload(region_code):
+        return jsonify({
+            "region": region_code,
+            "projectRussiaReady": bool(knoxpaths.project_russia_ready()),
+            "projectRussiaShimNeeded": bool(knoxpaths.project_russia_shim_needed()),
+            "projectRussiaInstalled": bool(knoxpaths.project_russia_media() is not None),
+        })
+
     if made and (box is None or all(abs(box[side] - made[side]) < 1e-4 for side in sides)):
         geo = knoxfiles.read(str(map_dir / f"{map_dir.name}_buildings.geojson"), "the buildings", default={})
-        return jsonify({"region": regional.detect_region(
-            geo or {}, made, regional.map_country(str(map_dir), map_dir.name))})
+        return _region_payload(regional.detect_region(
+            geo or {}, made, regional.map_country(str(map_dir), map_dir.name)))
     if box is None:
-        return jsonify({"region": None})
-    return jsonify({"region": regional.detect_region({}, box, _country_here(box))})
+        return _region_payload(None)
+    return _region_payload(regional.detect_region({}, box, _country_here(box)))
 
 
 def _country_here(box: dict) -> str | None:
