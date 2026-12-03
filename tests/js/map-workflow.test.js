@@ -108,6 +108,15 @@ test('opening a draft discards a pending map response', async () => {
   ctx.readSettings = () => ({ density: 0.2 });
   ctx.clearOpenedMap();
   assert.equal(ctx.settingsForRequest().density, 0.18);
+
+  // Leaving an opened map resets settings back to a clean slate for a new map.
+  run("currentMap = 'OldTown'; openedMap = { mapName: 'OldTown', settings: { density: 0.9 } }");
+  run("settingsMeta = { defaults: { density: 0.35 }, current: { density: 0.35 } }");
+  const rebuiltWith = [];
+  ctx.buildSettingsForm = vals => rebuiltWith.push(vals);
+  ctx.clearOpenedMap();
+  assert.equal(rebuiltWith.length, 1);
+  assert.equal(rebuiltWith[0].density, 0.35);
 });
 
 function autoWorkspace(standalone = true) {

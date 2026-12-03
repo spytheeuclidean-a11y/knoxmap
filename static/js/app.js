@@ -1911,6 +1911,7 @@ let mapOpenRequest = 0;
 /* exported clearOpenedMap */
 function clearOpenedMap() {
   ++mapOpenRequest;
+  const wasOpened = Boolean(currentMap || openedMap);
   if (document.getElementById('boardName').value === currentMap) {
     document.getElementById('boardName').value = '';
   }
@@ -1918,6 +1919,10 @@ function clearOpenedMap() {
   document.getElementById('mapName').value = '';
   document.getElementById('status').textContent = '';
   rememberMap(null);
+  if (wasOpened && typeof settingsMeta !== 'undefined' && settingsMeta) {
+    importedSettings = null;
+    buildSettingsForm(settingsMeta.current || settingsMeta.defaults);
+  }
   showUpgrade({});
   loadSketchGeoJSON(null);
   loadZones(null);
