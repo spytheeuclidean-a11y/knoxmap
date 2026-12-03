@@ -1,3 +1,17 @@
+## 1.8.7.5
+
+- **Russian regional profile & Project Russia Tiles hotfix** (#271).
+  - Auto-fetched Natural Earth data when generating maps so regional country
+    detection works out of the box, exposed `region_override` (`auto` / ISO-2)
+    in settings, and enabled Cyrillic detection when the Russian UI is active.
+  - Added a pre-generation prompt when generating a Russian map without
+    Project Russia Tiles extracted or its Build 42 mod shim installed, exposed
+    Project Russia Tiles in the System Check and diagnostic logs, and broadened
+    `project_russia_media()` to support `common/media` and `42/media` layouts.
+  - Fixed `plain_front` Russian buildings receiving Erika/Melos storefronts and
+    signs, and gave sheds and garages dirt or concrete floors instead of wood
+    floorboards.
+
 ## 1.8.7.4
 
 - **British survey layout (`gb`)** (#266, #268).
