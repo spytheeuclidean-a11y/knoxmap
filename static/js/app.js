@@ -1763,9 +1763,11 @@ async function loadMaps() {
       const update = document.createElement('button');
       update.type = 'button';
       update.textContent = 'Update';
-      update.title = 'Update the installed map with the latest compiled files';
-      if (!m.installed.upToDate) update.className = 'btn-primary';
-      update.addEventListener('click', () => updateMap(m.mapName, update));
+      update.title = m.needs.length
+        ? `Upgrade to ${data.current} (${m.needsLabels.join(' → ')}) and update the installed map`
+        : 'Update the installed map with the latest compiled files';
+      if (!m.installed.upToDate || m.needs.length) update.className = 'btn-primary';
+      update.addEventListener('click', () => updateMap(m, update));
       li.append(update, remove);
     }
     const del = document.createElement('button');
@@ -1801,12 +1803,13 @@ function installSaid(done, total) {
     + `(${Math.floor(100 * done / total)}%)`;
 }
 
-async function updateMap(mapName, btn) {
-  // The same install as the Install button, into the same mod folder under the
-  // same name; the copy already there is replaced.
+async function updateMap(mapOrName, btn) {
+  const m = typeof mapOrName === 'string' ? { mapName: mapOrName, needs: [] } : mapOrName;
+  const mapName = m.mapName;
+  const needs = Array.isArray(m.needs) ? m.needs : [];
   btn.disabled = true;
   btn.textContent = 'Updating…';
-  // Under the map's own row, so it is clear which map is being copied.
+  // Under the map's own row, so it is clear which map is being updated.
   const shown = document.createElement('li');
   shown.className = 'map-progress';
   shown.innerHTML = '<div class="bar is-indeterminate"><div class="bar-fill"></div></div>'
@@ -1815,6 +1818,26 @@ async function updateMap(mapName, btn) {
   const said = shown.querySelector('span');
   said.textContent = 'Starting…';
   btn.closest('li').after(shown);
+  if (needs.length) {
+    fx.toast('ok', 'Upgrading', `${mapName}: ${m.needsLabels.join(' → ')}`);
+    try {
+      await runUpgradeSteps(m, text => { said.textContent = text; },
+        (done, total) => {
+          bar.classList.remove('is-indeterminate');
+          bar.firstChild.style.width = `${Math.floor(100 * done / total)}%`;
+          said.textContent = `Copying ${installSaid(done, total)}`;
+        });
+      fx.toast('ok', 'Updated in the game', `${mapName} is up to date.`, 6000);
+      loadMaps();
+    } catch (err) {
+      fx.toast('bad', 'Could not update that map', err.message, 8000);
+      btn.disabled = false;
+      btn.textContent = 'Update';
+    } finally {
+      shown.remove();
+    }
+    return;
+  }
   fx.toast('ok', 'Updating in the game', `Copying ${mapName} into your mods folder…`);
   const stop = watchInstall(mapName, (done, total) => {
     bar.classList.remove('is-indeterminate');
@@ -2028,12 +2051,7 @@ function wirePictures(mapName) {
 }
 
 
-async function upgradeMap(data, button) {
-  const box = document.getElementById('upgradeNote');
-  const progress = box.querySelector('span');
-  const say = text => { progress.textContent = text; };
-  for (const b of box.querySelectorAll('button')) b.disabled = true;
-  fx.toast('ok', 'Upgrading', `${data.mapName}: ${data.needsLabels.join(' → ')}`);
+async function runUpgradeSteps(data, say, onInstallProgress) {
   const post = async (url, body) => {
     const res = await fetch(url, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2043,66 +2061,77 @@ async function upgradeMap(data, button) {
     if (!res.ok) throw apiError(out, res);
     return out;
   };
-  try {
-    for (const step of data.needs) {
-      if (step === 'generate') {
-        say(`Drawing ${data.mapName} again…`);
-        const b = data.bbox || {};
-        await post('/api/generate', {
-          south: b.south, west: b.west, north: b.north, east: b.east,
-          metersPerTile: data.metersPerTile, mapName: data.mapName,
-          settings: data.settings, shape: data.shape,
-        });
-      } else if (step === 'build') {
-        say('Building the buildings again…');
-        let over = false;
-        const watch = setInterval(async () => {
-          try {
-            const p = await (await fetch(
-              `/api/progress?map=${encodeURIComponent(data.mapName)}`)).json();
-            if (!over && p.stage === 'buildings' && p.note) {
-              const pct = p.fraction != null ? ` (${Math.round(100 * p.fraction)}%)` : '';
-              say(`${p.note}${pct}…`);
-            }
-          } catch (_) { /* the next tick will do */ }
-        }, 1500);
+  for (const step of data.needs) {
+    if (step === 'generate') {
+      say(`Drawing ${data.mapName} again…`);
+      const b = data.bbox || {};
+      await post('/api/generate', {
+        south: b.south, west: b.west, north: b.north, east: b.east,
+        metersPerTile: data.metersPerTile, mapName: data.mapName,
+        settings: data.settings, shape: data.shape,
+      });
+    } else if (step === 'build') {
+      say('Building the buildings again…');
+      let over = false;
+      const watch = setInterval(async () => {
         try {
-          await post('/api/buildings', { mapName: data.mapName, settings: data.settings });
-        } finally {
-          over = true;
-          clearInterval(watch);
-        }
-      } else if (step === 'compile') {
-        say('Compiling…');
-        await post('/api/compile', { mapName: data.mapName });
-        for (;;) {
-          await new Promise(r => setTimeout(r, 2000));
-          const st = await (await fetch(
-            `/api/compile-status?map=${encodeURIComponent(data.mapName)}`)).json();
-          if (st.state === 'running' || st.state === 'stopping') {
-            // The knoxlots compile names its step; the cells already in lots/
-            // are the old ones, and read as done on a map compiled before.
-            say(st.phase ? `Compiling — ${st.phase} (${Math.round(100 * st.fraction)}%)…`
-              : `Compiling… ${st.cells || 0} of ${st.expected || '?'} cells`);
-            continue;
+          const p = await (await fetch(
+            `/api/progress?map=${encodeURIComponent(data.mapName)}`)).json();
+          if (!over && p.stage === 'buildings' && p.note) {
+            const pct = p.fraction != null ? ` (${Math.round(100 * p.fraction)}%)` : '';
+            say(`${p.note}${pct}…`);
           }
-          if (st.error) throw new Error(st.error);
-          // Stopped is not finished: going on would install the old lots.
-          if (st.state === 'stopped') throw new Error('the compile was stopped.');
-          break;
+        } catch (_) { /* the next tick will do */ }
+      }, 1500);
+      try {
+        await post('/api/buildings', { mapName: data.mapName, settings: data.settings });
+      } finally {
+        over = true;
+        clearInterval(watch);
+      }
+    } else if (step === 'compile') {
+      say('Compiling…');
+      await post('/api/compile', { mapName: data.mapName });
+      for (;;) {
+        await new Promise(r => setTimeout(r, 2000));
+        const st = await (await fetch(
+          `/api/compile-status?map=${encodeURIComponent(data.mapName)}`)).json();
+        if (st.state === 'running' || st.state === 'stopping') {
+          // The knoxlots compile names its step; the cells already in lots/
+          // are the old ones, and read as done on a map compiled before.
+          say(st.phase ? `Compiling — ${st.phase} (${Math.round(100 * st.fraction)}%)…`
+            : `Compiling… ${st.cells || 0} of ${st.expected || '?'} cells`);
+          continue;
         }
-      } else if (step === 'install') {
-        say('Installing…');
-        const stopWatching = watchInstall(data.mapName,
-          (done, total) => say(`Installing — ${installSaid(done, total)}…`));
-        try {
-          await post('/api/install', { mapName: data.mapName, title: data.mapName,
-                                       modId: data.mapName });
-        } finally {
-          stopWatching();
-        }
+        if (st.error) throw new Error(st.error);
+        // Stopped is not finished: going on would install the old lots.
+        if (st.state === 'stopped') throw new Error('the compile was stopped.');
+        break;
+      }
+    } else if (step === 'install') {
+      say('Installing…');
+      const stopWatching = watchInstall(data.mapName, (done, total) => {
+        if (onInstallProgress) onInstallProgress(done, total);
+        else say(`Installing — ${installSaid(done, total)}…`);
+      });
+      try {
+        // Omit title/modId so /api/install preserves the existing installed mod folder.
+        await post('/api/install', { mapName: data.mapName });
+      } finally {
+        stopWatching();
       }
     }
+  }
+}
+
+async function upgradeMap(data, button) {
+  const box = document.getElementById('upgradeNote');
+  const progress = box.querySelector('span');
+  const say = text => { progress.textContent = text; };
+  for (const b of box.querySelectorAll('button')) b.disabled = true;
+  fx.toast('ok', 'Upgrading', `${data.mapName}: ${data.needsLabels.join(' → ')}`);
+  try {
+    await runUpgradeSteps(data, say);
     if (!box.contains(button)) { loadMaps(); return; }
     box.innerHTML = '<span></span>';
     box.querySelector('span').textContent =
