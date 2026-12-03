@@ -1,3 +1,25 @@
+## 1.8.7.4
+
+- **British survey layout (`gb`)** (#266, #268).
+  - Integrated British buildings, gardens, shops, and pubs from the survey into
+    the `gb` regional profile (`knoxbuild/uk/`, `knoxbuild/regional.py`).
+- **Russian regional profile (`ru`) detection** (#270).
+  - Added Cyrillic script detection and a Russia bounding-box fallback in
+    `knoxbuild/regional.py` so Russian maps activate the `ru` profile even when
+    Natural Earth is not pre-cached, and honored `region_override` in
+    `knoxbuild/build.py`.
+- **Interiors, bedrooms, stairs, and basements** (#267, #269).
+  - Prevented bedroom pinch-point traps (`OpenFloor.keeps_open`) and dresser
+    spam, fell back to single beds in tight bedrooms, kept stair approaches
+    clear of blocking furniture, furnished large residential room centres, kept
+    basement stairwells along room walls, fixed armchair facing, and polished
+    industrial, basement, and flat layouts.
+- **Map editor, saving, and build fixes** (#265).
+  - Saved and restored hand-drawn features (`sketch`) and **Only what I draw**
+    (`drawnOnly`), refreshed terrain when saved map edits change, preserved
+    drawn building kinds over overlapping footprints, and added `Ctrl+C` /
+    `Ctrl+V` copy/paste in the drawing editor.
+
 ## 1.8.7.3
 
 - **British regional profile (`gb`)** (#208–#219, #222–#227, #229–#234, #236–#237).
