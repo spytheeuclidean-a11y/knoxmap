@@ -149,6 +149,8 @@ input[readonly] { background: var(--bg); color: var(--muted); }
   background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 8px 28px 8px 10px;
   font-size: 13px; color: var(--muted); box-shadow: var(--shadow);
 }
+.hint.uk-note { position: relative; padding-right: 24px; font-weight: 700; color: #4da3ff; }
+.hint.uk-note a { color: #4da3ff; text-decoration: underline; }
 .hint-close {
   position: absolute; top: 2px; right: 4px; background: none; border: 0;
   font-size: 18px; color: var(--faint); cursor: pointer;
@@ -727,7 +729,7 @@ summary .count { color: var(--muted); font-size: 12px; font-weight: 400; }
 .list-search:focus { outline: none; border-color: var(--accent); }
 .list-search.found-nothing { border-color: var(--warn); color: var(--warn); }
 .list-search[hidden] { display: none; }
-.out-of-search { display: none !important; }
+.out-of-region, .out-of-search { display: none !important; }
 
 .sketch-palette { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
 .sketch-pick { display: inline-flex; align-items: center; gap: 5px; cursor: pointer;

@@ -1146,6 +1146,9 @@ def _make_one(job: tuple, room_limit: int | None = None) -> tuple:
                 plan = room_solver.plan_for_job(job)
             except Exception:  # noqa: BLE001 - that house keeps Build's own layout
                 plan = None
+        if style and "plan" in style.get("uk_rooms", ()):
+            from .uk import rooms
+            plan = rooms.plan_for_job(job)
         if style and style.get("superstore"):
             from . import grocery_stores
             plan = grocery_stores.plan_for_job(job)
@@ -1251,12 +1254,13 @@ def _code_fingerprint() -> str:
             h.update(name.encode())
             with open(os.path.join(here, name), "rb") as f:
                 h.update(f.read())
-    layout_dir = os.path.join(here, "layout")
-    for name in sorted(os.listdir(layout_dir)):
-        if name.endswith(".py"):
-            h.update(("layout/" + name).encode())
-            with open(os.path.join(layout_dir, name), "rb") as f:
-                h.update(f.read())
+    for package in ("layout", "uk"):
+        folder = os.path.join(here, package)
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+            if name.endswith(".py"):
+                h.update(f"{package}/{name}".encode())
+                with open(os.path.join(folder, name), "rb") as f:
+                    h.update(f.read())
     h.update(b"erika" if _erika_ready() else b"vanilla")
     h.update(b"melos" if _melos_ready() else b"no_melos")
     h.update(b"russia" if _project_russia_ready() else b"no_russia")
@@ -1497,6 +1501,11 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     elif settings.arch_style != "off":
         region = regional.detect_region(geo, bbox,
                                         regional.map_country(out_dir, map_name))
+    # The British layout (knoxbuild/uk): None unless the setting is on and the
+    # map is of Great Britain.
+    from . import uk
+    british, geo = uk.start(out_dir, map_name, info, geo, proj, settings, region,
+                            road_hierarchy, should_stop, part_of_map=_stitch_out is not None)
     # Same rule as use_mod_tiles above: before the first building is styled.
     from .layout import use_project_russia_tiles
     use_project_russia_tiles(project_russia_wanted(
@@ -1593,6 +1602,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
 
     areas = AreaIndex.load(out_dir, map_name, proj)
     points = _points_of_use(out_dir, info, map_name, proj)
+    if british:
+        points = uk.placement.move_points(british, points)
     points_taken: set = set()
     with_uses = 0
     # (x0, y0, mask, storeys, kind) for the population estimate.
@@ -1665,6 +1676,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         return isinstance(oid, int) and not isinstance(oid, bool) and -1_000_000_000 < oid < 0
 
     order.sort()
+    if british:                  # what it placed goes first, where it placed it
+        order.sort(key=lambda o: "uk:placed" not in geo["features"][o[1]]["properties"])
     # A town laid out for the game rather than copied from the survey: about
     # half the ordinary houses left out and what stays grown to a size worth
     # walking into, landmarks kept whatever and placed first so the ground a
@@ -1821,6 +1834,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     has_terminal = any(classify_building(f.get("properties") or {}) == "terminal"
                        for f in geo["features"])
     fp_session = FootprintSession(occupied, avoid=road_weight, lots=lots)
+    if british:                  # its buildings are placed here, not by the compiled placer
+        fp_session.close()
     try:
         for placed_so_far, (_neg_area, i, px, retry) in enumerate(candidates()):
           # Between buildings: nothing is written to disk until the whole run
@@ -1838,7 +1853,11 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           # is left of the outline, so a scrap of it is not a reason to lose it.
           named = classify_building(feat.get("properties") or {}) not in (None, "house")
           house_box_tiles = None if named else MANSION_M2 / metres_per_tile ** 2
-          if retry:
+          as_placed = british is not None and "uk:placed" in feat["properties"]
+          if as_placed:
+              fp, reason = footprint.place(px, occupied, min_side=3, lots=lots,
+                                           alignment="real", settle=False)
+          elif retry:
               # A building past max_size is not thrown away any more: the
               # factory and the hangar are the landmarks a place is known by,
               # and dropping them left a hole exactly where the eye looks. The
@@ -1870,7 +1889,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               skipped[reason] += 1
               note_left_out(feat, reason)
               continue
-          if (not named and settings.building_alignment != "real"
+          if (not named and not as_placed and settings.building_alignment != "real"
                   and fp.tiles * metres_per_tile ** 2 < MANSION_M2):
               # Houses are boxes: take the notches out of a traced L, U or T.
               fill_notches(fp, occupied, road_weight, lots)
@@ -2169,6 +2188,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               else:
                   outline = px if len(units) == 1 else [
                       (ux0, uy0), (ux0 + uw, uy0), (ux0 + uw, uy0 + uh), (ux0, uy0 + uh)]
+              if british:
+                  british.job_feature.append(i)
               decided.append((fname, label, ux0, uy0, uw, uh, unit, outline, special,
                               measured, commercial, style, umask,
                               real_name if n == 0 else ""))
@@ -2208,6 +2229,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             jobs[j] = (jobs[j][:PROFILE_FIELD] + (replace(job_profile, garage_share=0.0),)
                        + jobs[j][PROFILE_FIELD + 1:])
         jobs[j] = jobs[j] + (party,)
+    if british:
+        jobs = uk.plan_rooms(british, geo, jobs, apartment_sites)
 
     mapped_fences = None
     if apartment_sites:
@@ -2521,7 +2544,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     paths, yard_fences = paint_paths(out_dir, map_name, rows, ground_taken, drives,
                                      porch_lights, fronts=fronts,
                                      structures=yard_structures, region=region,
-                                     dachas=areas.dacha_shapes() if region == "ru" and areas else None)
+                                     dachas=areas.dacha_shapes() if region == "ru" and areas else None,
+                                     gardens=british is None)
     ru_court_placements: list = []
     if region == "ru":
         # Benches, mailboxes and gardens by the stairs, a playground in the yard.
@@ -2536,6 +2560,11 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               + ", ".join(f"{n} {k}" for k, n in ru_court_counts.items() if n))
     if pitches:
         pitches.paint(out_dir, map_name)
+    british_placements: list = []
+    if british:
+        mapped_fences, garden_fences, british_placements = uk.finish(
+            british, out_dir, map_name, bdir, rows, occupied, yard_structures, pitches, should_stop)
+        yard_fences = yard_fences + garden_fences
     # The lights stand outside the houses, past the edge of their own .tbx.
     from .structures import pack_loose, pack_roofed_structures
     light_placements = pack_loose(bdir, map_name, "lights", porch_lights,
@@ -2711,7 +2740,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                   + vignette_placements + light_placements
                   + yard_structure_placements + escalator_placements + pitch_placements
                   + ru_street_placements
-                  + ru_court_placements)
+                  + ru_court_placements + british_placements)
 
     if _stitch_out is not None:
         _stitch_out.update({

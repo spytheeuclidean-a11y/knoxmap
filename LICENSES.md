@@ -68,6 +68,10 @@ and tiles, © OpenStreetMap contributors.
   share them.
 - **Overpass API** and **Nominatim** are free community services with usage
   policies; KnoxMap identifies itself and keeps to one search a second.
+- **LiDAR heights** (only with the optional British layout, England only):
+  contains Environment Agency information © Environment Agency and/or database
+  right, under the
+  [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
 - **Map tiles** in the app: OpenStreetMap standard tiles, fetched through
   KnoxMap's local server under the
   [tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
