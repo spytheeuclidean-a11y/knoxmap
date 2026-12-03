@@ -1,6 +1,5 @@
 """Settings only one region has: /api/region, and the settings panel that asks it."""
 import json
-import re
 import tempfile
 import unittest
 from pathlib import Path
