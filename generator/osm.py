@@ -1372,7 +1372,7 @@ def classify(tags: dict, area: bool = False) -> str | None:
     # the mapper remembered it, and the shape says so either way. The same for
     # the colonnade round a square, which is a footway that comes back to
     # where it started.
-    if tags.get("place") == "square" or "area:highway" in tags or (
+    if tags.get("place") == "square" or tags.get("area:highway") in {"pedestrian", "footway"} or (
             tags.get("highway") == "pedestrian"
             and (area or tags.get("area") == "yes")) or (
             area and tags.get("highway") == "footway"

@@ -241,7 +241,7 @@ LANDSCAPE_FILL = {
     # pavement. Main roads get the worn speckled tarmac so they stand apart
     # from the smooth tarmac of ordinary streets; both blend at the edges.
     "road_service": C.DARKEST_ASPHALT,
-    "pedestrian": C.PAVING,
+    "pedestrian": C.PALE_CONCRETE,
     "road_minor": C.MEDIUM_ASPHALT,
     "road_medium": C.MEDIUM_ASPHALT,
     "road_major": C.DARKEST_ASPHALT,

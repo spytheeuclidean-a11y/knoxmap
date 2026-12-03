@@ -70,7 +70,7 @@ RAIL_WIDTH_M = 4.0
 
 def _on_paper(cat: str, tags: dict) -> bool:
     """Whether a way of road class `cat` is drawn on the paper map."""
-    if cat == "paved_path":
+    if cat in ("paved_path", "pedestrian"):
         return False
     return not (cat == "road_service"
                 and (tags.get("service") or "").lower() in MINOR_SERVICE)

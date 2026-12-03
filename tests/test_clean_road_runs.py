@@ -49,6 +49,19 @@ class CleanRoadRuns(unittest.TestCase):
         self.assertTrue(np.all(result[0, :-1] == C.VEG_NOTHING))
         self.assertEqual(tuple(result[0, -1]), (0, 255, 0))
 
+    def test_dirt_paths_clear_vegetation_but_keep_adjacent_grass(self):
+        import numpy as np
+        from PIL import Image
+        from generator import pz_colors as C
+        from generator.rendering.vegetation import _clear_road_vegetation
+        colours = [C.DIRT, C.DIRT, C.MEDIUM_GRASS]
+        ground = Image.fromarray(np.array([colours], dtype=np.uint8))
+        vegetation = Image.new("RGB", ground.size, C.TREES)
+        _clear_road_vegetation(vegetation, ground)
+        result = np.array(vegetation)
+        self.assertTrue(np.all(result[0, :2] == C.VEG_NOTHING))
+        self.assertEqual(tuple(result[0, 2]), C.TREES)
+
     def test_shared_junctions_move_within_the_existing_cap(self):
         roads=[self.road(1,[(10,50),(110,55),(230,60)]),
                self.road(2,[(110,55),(113,180)]),

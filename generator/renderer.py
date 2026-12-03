@@ -87,7 +87,8 @@ from .rendering.vegetation import (BOX_STRIP_ROWS, GARDEN_CLEAR_OF_HOUSE,
                                    WILD_TREE_EVERY_M, _box_any,
                                    _clear_building_vegetation,
                                    _clear_road_vegetation, _paint_gardens,
-                                   _paint_groves, _paint_parks, _paint_vegetation,
+                                   _paint_groves, _paint_parks,
+                                   _paint_plaza_planters, _paint_vegetation,
                                    _paint_vegetation_extras, _paint_wild_growth,
                                    _paint_woodland, _plant_big_trees,
                                    tree_rules_ready)  # noqa: F401
@@ -876,6 +877,8 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
             paint_pools(landscape, vegetation, proj, wet, pool_blocked)
     except Exception as exc:            # noqa: BLE001 - never lose a map to it
         _log.warning("pools skipped: %s: %s", type(exc).__name__, exc)
+    _paint_plaza_planters(vegetation, landscape, buckets.get("plaza", []), proj,
+                          building_bool)
     _paint_parks(vegetation, landscape, buckets.get("park", []), proj,
                  density=tree_density)
     _paint_gardens(vegetation, landscape, building_feats, proj, density=tree_density,
