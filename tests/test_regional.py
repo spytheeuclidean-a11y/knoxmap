@@ -119,6 +119,12 @@ class DetectRussia(unittest.TestCase):
         for code in ("RU", "BY", "KZ"):
             self.assertEqual(detect_region(geo(RUSSIAN), MOSCOW, country=code), "ru")
 
+    def test_cyrillic_and_bbox_activate_ru_when_russian_language_selected(self):
+        self.assertIsNone(detect_region(geo(RUSSIAN), MOSCOW))
+        self.assertEqual(detect_region(geo(RUSSIAN), MOSCOW, allow_cyrillic=True), "ru")
+        self.assertEqual(detect_region(geo(["", "", ""]), MOSCOW, allow_cyrillic=True), "ru")
+        self.assertIsNone(detect_region(geo(RUSSIAN), MOSCOW, country="UA", allow_cyrillic=True))
+
     def test_unnamed_chinese_map_does_not_fall_back_to_russia(self):
         self.assertEqual(detect_region(geo(["", "", ""]), BBOX), "cn")
 

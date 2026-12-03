@@ -1500,8 +1500,14 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     elif override_region is not None and settings.arch_style != "off":
         region = override_region
     elif settings.arch_style != "off":
+        try:
+            import knoxpaths
+            allow_cyrillic = knoxpaths.load_config().get("language") == "russian"
+        except Exception:                   # noqa: BLE001
+            allow_cyrillic = False
         region = regional.detect_region(geo, bbox,
-                                        regional.map_country(out_dir, map_name))
+                                        regional.map_country(out_dir, map_name),
+                                        allow_cyrillic=allow_cyrillic)
     # The British survey layout (knoxbuild/uk): active when the region's
     # profile enables survey_layout (i.e. "gb" unless arch_style == "off").
     from . import uk

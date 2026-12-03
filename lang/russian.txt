@@ -1588,3 +1588,5 @@ Now a {label}. Press Save changes to keep it. = Теперь это {label}. Н�
 Removed. Press Save changes to keep it. = Удалено. Нажмите «Сохранить изменения», чтобы сохранить.
 {kind} copied. Press Ctrl+V to paste. = {kind}: скопировано. Нажмите Ctrl+V, чтобы вставить.
 {kind} pasted. Drag it by its corners, or nudge with the arrow keys. = {kind}: вставлено. Перетащите за углы или подвиньте стрелками.
+Region override = Переопределение региона
+Auto detects the country from the map, or enter an ISO code such as RU, GB, or CN to force that regional profile. = Auto определяет страну по карте, либо введите код ISO (например, RU, GB или CN) для принудительного выбора регионального профиля.
