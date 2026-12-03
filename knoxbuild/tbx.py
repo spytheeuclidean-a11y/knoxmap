@@ -102,8 +102,9 @@ MANY_WING_RECTS = 3
 MANY_WING_PEAK30_MAX = 7
 # On a diagonal edge the same footprint breaks into many tiny rectangles, and a gable on each
 # reads as a row of teeth along the eave. In such a footprint a piece under this many tiles
-# stays flat, level with the wall top, so the eave is one line.
-MANY_WING_MIN_PITCHED_AREA = 8
+# stays flat, level with the wall top, so the eave is one line. A 45-degree chamfer leaves a
+# 5x5 piece too, and its 30-degree gable between two roofs of other pitch broke the eave.
+MANY_WING_MIN_PITCHED_AREA = 30
 
 
 def _roof_pieces(rects, peaked: bool, roof30: bool = True, shallow: bool = False,
