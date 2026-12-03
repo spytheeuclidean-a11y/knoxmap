@@ -1494,8 +1494,11 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     # (knoxbuild/regional.py). `arch_style` forces or disables regional rules.
     from . import regional
     region = None
+    override_region = regional.resolve_override(getattr(settings, "region_override", "auto"))
     if settings.arch_style == "cn":
         region = "cn"
+    elif override_region is not None and settings.arch_style != "off":
+        region = override_region
     elif settings.arch_style != "off":
         region = regional.detect_region(geo, bbox,
                                         regional.map_country(out_dir, map_name))
@@ -1638,7 +1641,12 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     basement_roll_spans = {}
     street_side = _street_finder(out_dir, map_name, road_hierarchy)
     from . import grocery_stores, gun_counter
-    country = regional.map_country(out_dir, map_name)
+    override_iso = getattr(settings, "region_override", "auto")
+    country = regional.map_country(out_dir, map_name) or (
+        override_iso.strip().upper()
+        if override_iso and override_iso.strip().lower() != "auto"
+        else None
+    )
     store_fronts = grocery_stores.Fronts(out_dir, map_name) if settings.grocery_stores else None
     stations: list[tuple] = []   # petrol stations, for their pumps
     gunshops: set[str] = set()   # and the buildings OSM says sell weapons
