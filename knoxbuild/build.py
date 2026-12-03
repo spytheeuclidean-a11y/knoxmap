@@ -1491,9 +1491,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
 
     # What part of the world the survey is of, read from the names on its own
     # buildings and the country recorded when it was generated
-    # (knoxbuild/regional.py). Only Chinese housing is built its own way for
-    # now; Great Britain is detected but has no rules yet
-    # (docs/REGIONAL_PROFILES.md). `arch_style` forces the question either way.
+    # (knoxbuild/regional.py). `arch_style` forces or disables regional rules.
     from . import regional
     region = None
     if settings.arch_style == "cn":
@@ -1501,8 +1499,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     elif settings.arch_style != "off":
         region = regional.detect_region(geo, bbox,
                                         regional.map_country(out_dir, map_name))
-    # The British layout (knoxbuild/uk): None unless the setting is on and the
-    # map is of Great Britain.
+    # The British survey layout (knoxbuild/uk): active when the region's
+    # profile enables survey_layout (i.e. "gb" unless arch_style == "off").
     from . import uk
     british, geo = uk.start(out_dir, map_name, info, geo, proj, settings, region,
                             road_hierarchy, should_stop, part_of_map=_stitch_out is not None)

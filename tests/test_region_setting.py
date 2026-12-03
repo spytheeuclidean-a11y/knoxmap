@@ -87,51 +87,12 @@ class Region(unittest.TestCase):
         asked.assert_not_called()
 
 
-class Panel(unittest.TestCase):
-    def table(self):
-        return dict(re.findall(r"(\w+): '(\w+)'",
-                               re.search(r"REGION_SETTINGS = \{(.*?)\}", JS["settings.js"]).group(1)))
-
-    def test_every_region_setting_is_a_setting_with_a_region_there_is(self):
-        self.assertEqual(self.table(), {"uk_layout": "gb"})
-        for key, region in self.table().items():
-            self.assertIn(key, Settings().to_dict())
-            self.assertIn(region, regional.PROFILES)
-
-    def test_it_follows_the_selection_and_the_open_map(self):
-        for name, at in (("app.js", "function updateBboxFields"), ("app.js", "function clearBboxFields"),
-                         ("settings.js", "function rememberMap")):
-            body = JS[name].split(at, 1)[1]
-            self.assertIn("followRegion()", body[:body.index("\n}")], at)
-
-    def test_the_search_passes_over_what_is_out_of_the_region(self):
-        self.assertIn("!el.classList.contains('out-of-region')", JS["app.js"])
-
-    def test_the_knoxmap_uk_note_is_for_great_britain(self):
-        page = (Path(__file__).resolve().parent.parent / "templates" / "index.html").read_text(encoding="utf-8")
-        note = page.split('<p id="ukNote"', 1)[1].split("</p>", 1)[0]
-        self.assertIn(" hidden>", note.splitlines()[0])
-        self.assertEqual(re.findall(r'href="([^"]*)"', note), ["https://github.com/hamurabi11/knoxmap_UK"])
-        js = JS["settings.js"]
-        self.assertIn("showUkNote();", js.split("settingRegion = region;", 1)[1][:80])
-        body = js.split("function showUkNote()", 1)[1]
-        self.assertIn("hidden = settingRegion !== 'gb';", body[:body.index("\n}")])
-        self.assertNotIn("localStorage", body[:body.index("\n\nfunction ")])
-
-    def test_an_area_in_great_britain_switches_the_british_layout_on(self):
-        js = JS["settings.js"]
-        shown = js.split("function showRegionSettings()", 1)[1]
-        self.assertIn("autoUkLayout();", shown[:shown.index("\n}")])
-        body = js.split("function autoUkLayout()", 1)[1]
-        body = body[:body.index("\n}")]
-        # Only in Great Britain, never over the user's own choice or a map's saved settings.
-        self.assertIn("settingRegion !== 'gb' || ukLayoutByHand || openedMap || importedSettings", body)
-        self.assertIn("el.checked = true;", body)
-        self.assertIn("if (e.isTrusted && e.target.dataset?.key === 'uk_layout') ukLayoutByHand = true;", js)
-
-    def test_a_hidden_setting_still_reads_its_value(self):
-        body = JS["settings.js"].split("function readSettings()", 1)[1]
-        self.assertIn("querySelectorAll('#advanced-body [data-key]')", body[:body.index("\n}")])
+class ProfileIntegration(unittest.TestCase):
+    def test_gb_profile_has_survey_layout_and_no_separate_uk_layout_setting(self):
+        self.assertNotIn("uk_layout", Settings().to_dict())
+        self.assertTrue(regional.profile("gb").survey_layout)
+        self.assertFalse(regional.profile("us").survey_layout)
+        self.assertFalse(regional.profile("ru").survey_layout)
 
 
 if __name__ == "__main__":

@@ -78,9 +78,13 @@ class Profile:
     """How a region builds. Today's values are the "us" defaults; a field is
     added only when a region's step needs it (docs/REGIONAL_PROFILES.md)."""
     code: str = "us"
+    # Great Britain: lay out buildings, plots, gardens, shops and pubs from
+    # the OSM survey and Environment Agency LiDAR (knoxbuild/uk/).
+    survey_layout: bool = False
 
 
-PROFILES = {"us": Profile(), "cn": Profile(code="cn"), "gb": Profile(code="gb"),
+PROFILES = {"us": Profile(), "cn": Profile(code="cn"),
+            "gb": Profile(code="gb", survey_layout=True),
             "ru": Profile(code="ru")}
 
 
