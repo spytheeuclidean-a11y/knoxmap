@@ -1581,3 +1581,4 @@ Zoom out (Wheel down) = Zoom out (Wheel down)
 🔲 Selected area = 🔲 Selected area
 🪑 Furnished interiors = 🪑 Furnished interiors
 🪑 Interiors = 🪑 Interiors
+Continue with vanilla tiles instead? = Continue with vanilla tiles instead?
