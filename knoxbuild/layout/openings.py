@@ -565,7 +565,7 @@ def _door_on_run(plan: Plan, side: str,
 
 # Where the way in goes, in order of preference. Never straight into a
 # bathroom or a bedroom unless there is truly nothing else.
-ENTRY_KINDS = ["hall", "lobby", "livingroom", "restaurant", "church",
+ENTRY_KINDS = ["hall", "lobby", "livingroom", "openplan", "restaurant", "church",
                "classroom", "clinic", "warehouse", "kitchen", "office",
                "garage", "dining", "storage", "bedroom"]
 
@@ -1013,7 +1013,10 @@ def _more_ways_in(plan: Plan, front: tuple[int, int, str]) -> None:
         room = plan.rooms[idx - 1]
         if room.is_shaft:
             continue
-        private = room.kind in PRIVATE_ROOMS
+        private = room.kind in PRIVATE_ROOMS or (
+            plan.private_flats and room.unit
+            and room.kind not in ("hall", "lobby", "livingroom", "openplan")
+        )
         for side, wall in _outside_runs(plan, idx):
             wall = [e for e in wall if e not in plan.blocked_entrances]
             if len(wall) >= 3 and any(_has_door_depth(plan, side, e) for e in wall):

@@ -2181,7 +2181,7 @@ def furnish_lobby(plan, idx: int, room, rng: random.Random, occupied: set, no_go
 
     # 2. Lounge seating cluster offset toward a corner/opposite side from reception.
     lounge = [("rug_wide", 0, 1, "W"), ("sofa", 0, 0, "N"), ("coffee_table", 0, 2, "N"),
-              ("armchair", 2, 1, "W")]
+              ("armchair", 2, 1, "E")]
     lounge_placed = False
     for d in range(1, max(2, frame.depth - 3), 2):
         for a in (1, max(1, frame.length - 4)):
@@ -2252,7 +2252,7 @@ def furnish_industrial_floor(plan, idx: int, room, rng: random.Random, occupied:
     """Warehouse / factory floor: loading lane behind bay doors, foreman desk zone, pallet racking."""
     L = _layout()
     cells = _cells(plan, idx, room)
-    if len(cells) < 24 or min(room.w, room.h) < 5:
+    if len(cells) < 12 or min(room.w, room.h) < 3:
         return None
     lane = _bay_lane_cells(plan, idx, cells)
     blocked = set(no_go) | lane
@@ -2319,7 +2319,7 @@ def furnish_industrial_floor(plan, idx: int, room, rng: random.Random, occupied:
     rng.shuffle(free)
     stacks = 0
     for a, dd in free:
-        if stacks >= max(2, len(cells) // 40):
+        if stacks >= max(3, len(cells) // 18):
             break
         x, y = frame.xy(a, dd)
         if _put(plan, idx, "crate", x, y, "N", occupied, blocked, keeps_open):

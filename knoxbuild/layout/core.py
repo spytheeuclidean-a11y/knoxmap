@@ -479,10 +479,9 @@ SPECIAL_MIXES = {
                     "officestorage", "janitor", "storage"]),
     "industrial": (["warehouse", "mechanic", "office", "breakroom", "toolstore",
                     "lockerroom", "lobby", "security", "garage", "officestorage",
-                    "janitor", "laundry", "kitchen", "diningroom", "medical",
-                    "storage", "bathroom"],
+                    "janitor", "storage", "bathroom"],
                    ["warehouse", "mechanic", "toolstore", "office", "garage",
-                    "breakroom", "lockerroom", "officestorage", "laundry",
+                    "breakroom", "lockerroom", "officestorage",
                     "janitor", "storage"]),
     "barn":       (["warehouse", "storage", "garage"], ["warehouse", "storage"]),
     # Mechanics' loot in the shed where the aircraft are kept, and a
