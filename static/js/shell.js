@@ -284,7 +284,7 @@
         + label('Open') + (myMaps.length ? myMaps.slice(0, 12).map(m =>
             item(m.mapName, () => openTab(m.mapName), { on: m.mapName === currentMap, radio: true, literal: true })).join('')
           : '<div class="label" style="text-transform:none">No maps yet</div>')
-        + item('Close this map', () => closeTab(currentMap), { key: 'Ctrl+W', off: !open })
+        + item('Close this map', () => (ws.activeDraft ? closeDraftTab(ws.activeDraft) : closeTab(currentMap)), { key: 'Ctrl+W', off: !open && !ws.activeDraft })
         + item('Delete this map', () => (typeof deleteMap === 'function' ? deleteMap(currentMap) : null), { off: !open })
         + '<hr>' + label('Saved areas')
         + (currentRect ? item('Save this area…', () => { goHome(); $('presetsPanel').open = true; $('presetName').focus(); })
@@ -621,6 +621,26 @@
     d.metersPerTile = $('metersPerTile')?.value || '1';
     d.preset = $('preset')?.value || '';
     d.settings = typeof readSettings === 'function' ? readSettings() : d.settings;
+    if (typeof currentRect !== 'undefined' && currentRect && typeof rectBounds === 'function') {
+      const b = rectBounds(currentRect);
+      d.selection = {
+        bbox: { south: b.s, west: b.w, north: b.n, east: b.e },
+        shape: typeof selectionShape === 'function' ? selectionShape(currentRect) : null,
+        metersPerTile: d.metersPerTile,
+      };
+    } else {
+      d.selection = null;
+    }
+    if (typeof map !== 'undefined' && map.getCenter) {
+      d.center = map.getCenter();
+      d.zoom = map.getZoom();
+    }
+  }
+  function clearMapSelection() {
+    if (typeof drawnItems !== 'undefined' && drawnItems.clearLayers) drawnItems.clearLayers();
+    if (typeof currentRect !== 'undefined') currentRect = null;
+    if (typeof updateBboxFields === 'function') updateBboxFields();
+    if (typeof updateRotateHandle === 'function') updateRotateHandle();
   }
   function applyDraftState(d) {
     if ($('mapName')) $('mapName').value = d.mapName || '';
@@ -629,6 +649,14 @@
     if (typeof settingsMeta !== 'undefined' && settingsMeta && typeof buildSettingsForm === 'function') {
       importedSettings = null;
       buildSettingsForm(d.settings || settingsMeta.current || settingsMeta.defaults);
+    }
+    if (d.selection && d.selection.bbox) {
+      showMapArea(d.selection);
+    } else {
+      clearMapSelection();
+    }
+    if (d.center && typeof map !== 'undefined' && map.setView) {
+      map.setView(d.center, d.zoom || map.getZoom(), { animate: false });
     }
   }
   function nextDraftTitle() {
@@ -1263,7 +1291,11 @@
     if (typing) return;
     if (e.ctrlKey && k === 'n') { e.preventDefault(); newMap(); }
     else if (e.ctrlKey && k === 'h') { e.preventDefault(); goHome(); }
-    else if (e.ctrlKey && k === 'w') { e.preventDefault(); closeTab(currentMap); }
+    else if (e.ctrlKey && k === 'w') {
+      e.preventDefault();
+      if (ws.activeDraft) closeDraftTab(ws.activeDraft);
+      else closeTab(currentMap);
+    }
     else if (e.key === 'F5') { e.preventDefault(); const n = nextAction(); if (n && n.run) n.run(); }
     else if (e.key === 'Escape' && !dlg.hidden) closeDialog();
     else if (!e.ctrlKey && !e.altKey && !e.metaKey && !ws.home) {
