@@ -19,6 +19,8 @@ __pycache__/
 venv/
 .ruff_cache/
 .pytest_cache/
+# Written by tools/run_tests.py, read by tools/quick_check.py: local timings.
+/.test_timings.json
 .coverage
 coverage.xml
 htmlcov/

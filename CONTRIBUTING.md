@@ -18,8 +18,14 @@ compile a town make it slow, so the quick half leaves those out:
 set KNOXMAP_FAST=1 && .venv\Scripts\python -m unittest discover tests
 ```
 
-(`KNOXMAP_FAST=1 python -m unittest discover tests` on Linux/macOS.) CI runs
-both halves in separate jobs; `tests/slow.py` says how to mark another class.
+(`KNOXMAP_FAST=1 python -m unittest discover tests` on Linux/macOS.) The same
+quick half, run across worker processes:
+
+```bat
+.venv\Scripts\python tools/run_tests.py --fast
+```
+
+CI runs the whole suite; `tests/slow.py` says how to mark another test slow.
 
 To see where the tests do not reach yet:
 
