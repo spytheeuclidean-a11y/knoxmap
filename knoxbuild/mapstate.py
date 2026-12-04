@@ -28,19 +28,14 @@ STAGES = ("generate", "build", "compile", "install")
 # anything older is redone by that step - and by the ones after it, since each
 # works on what the one before produced.
 CHANGED_IN = {
-    # 1.3.6: houses where the map has only an address, trees and scrub over
-    # open country, military sites read from military=* as well as landuse.
-    "generate": "1.3.6",
-    # 1.3.9: every wall carries a cut-out for every window style, so a window
-    # has a wall behind it. 1.3.6: rows of shops cut into their units, rooms
-    # small enough for the game to fill every container in them, police
-    # stations, libraries and fire stations, headstones in the churchyards, a
-    # place of its own in the world so two maps can be installed at once.
-    "build": "1.3.9",
-    # 1.3.1: the project is repaired before compiling.
-    "compile": "1.3.1",
-    # 1.3.6: the old map's cells are cleared out before the new ones go in.
-    "install": "1.3.6",
+    # 1.8.7.0: regional terrain/road/vegetation & WorldCover improvements.
+    "generate": "1.8.7.0",
+    # 1.8.7.4: regional profiles, interiors, Russian/UK polish, and roof/yard updates.
+    "build": "1.8.7.4",
+    # 1.8.5.0: multi-worker lot compile and Build 42 packaging fixes.
+    "compile": "1.8.5.0",
+    # 1.8.5.0: mod.info dependency detection and clean cell replacement.
+    "install": "1.8.5.0",
 }
 # What each step is called in the window, for the message.
 LABELS = {"generate": "Generate map", "build": "Build", "compile": "Compile",

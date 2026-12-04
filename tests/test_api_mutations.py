@@ -167,6 +167,12 @@ class WhatTheMapRemembers(unittest.TestCase):
         M.stamp(self.dir, "build", "1.0")
         self.assertEqual(M.needs(self.dir), ["generate", "build"])
 
+    def test_a_1873_map_rebuilds_compiles_and_installs_without_regenerating(self):
+        from knoxbuild import mapstate as M
+        for stage in M.STAGES:
+            M.stamp(self.dir, stage, "1.8.7.3")
+        self.assertEqual(M.needs(self.dir), ["build", "compile", "install"])
+
     def test_a_map_that_is_up_to_date_needs_nothing(self):
         from knoxbuild import mapstate as M
         for stage in M.STAGES:
