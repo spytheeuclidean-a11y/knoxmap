@@ -1582,7 +1582,7 @@ for (const [id, action] of [['localStart', 'start'], ['localUse', 'use'],
                             ['localStop', 'stop'], ['localRemove', 'remove']]) {
   document.getElementById(id).addEventListener('click', async () => {
     try {
-      if (action === 'remove' && !confirm('Remove the local server and its loaded map data?')) return;
+      if (action === 'remove' && !(await askConfirm('Remove local server', 'Remove the local server and its loaded map data?', { okLabel: 'Remove', danger: true }))) return;
       showLocal(await localCall(action, { extract: document.getElementById('localExtract').value }));
       if (action === 'use') note('localNote', 'Downloads now try your server first.', 'ok');
     } catch (err) { note('localNote', err.message, 'bad'); }
@@ -1709,6 +1709,36 @@ const settingsReady = loadSettings().then(() => true).catch(() => {
 // older release made says which steps are out of date - usually Install alone -
 // and offers to run just those.
 
+let mapFilterMode = 'all';
+
+function applyMapFilter() {
+  const list = document.getElementById('mapList');
+  if (!list) return;
+  const q = (document.getElementById('mapFind')?.value || '').trim().toLowerCase();
+  for (const li of list.children) {
+    if (li.classList.contains('map-progress')) continue;
+    const name = (li.dataset.mapName || '').toLowerCase();
+    const needs = li.dataset.needs === '1';
+    const installed = li.dataset.installed === '1';
+    const matchText = !q || name.includes(q);
+    const matchMode = mapFilterMode === 'all'
+      || (mapFilterMode === 'needs' && needs)
+      || (mapFilterMode === 'installed' && installed);
+    li.hidden = !(matchText && matchMode);
+  }
+}
+
+document.getElementById('mapFind')?.addEventListener('input', applyMapFilter);
+document.getElementById('mapFilters')?.addEventListener('click', e => {
+  const btn = e.target.closest('button[data-map-filter]');
+  if (!btn) return;
+  mapFilterMode = btn.dataset.mapFilter || 'all';
+  for (const b of document.querySelectorAll('#mapFilters button')) {
+    b.classList.toggle('on', b === btn);
+  }
+  applyMapFilter();
+});
+
 async function loadMaps() {
   let data;
   try {
@@ -1722,6 +1752,9 @@ async function loadMaps() {
   list.innerHTML = '';
   for (const m of data.maps) {
     const li = document.createElement('li');
+    li.dataset.mapName = m.mapName;
+    li.dataset.needs = m.needs.length ? '1' : '0';
+    li.dataset.installed = m.installed ? '1' : '0';
     const name = document.createElement('span');
     name.className = 'name';
     name.dataset.noTranslate = '';
@@ -1762,10 +1795,12 @@ async function loadMaps() {
       remove.addEventListener('click', () => uninstallMap(m.mapName));
       const update = document.createElement('button');
       update.type = 'button';
-      update.textContent = 'Update';
-      update.title = 'Update the installed map with the latest compiled files';
-      if (!m.installed.upToDate) update.className = 'btn-primary';
-      update.addEventListener('click', () => updateMap(m.mapName, update));
+      update.textContent = m.needs.length ? 'Upgrade' : 'Update';
+      update.title = m.needs.length
+        ? `Upgrade to ${data.current} (${m.needsLabels.join(' → ')}) and update the installed map`
+        : 'Update the installed map with the latest compiled files';
+      if (!m.installed.upToDate || m.needs.length) update.className = 'btn-primary';
+      update.addEventListener('click', () => updateMap(m, update));
       li.append(update, remove);
     }
     const del = document.createElement('button');
@@ -1777,6 +1812,7 @@ async function loadMaps() {
     li.append(del);
     list.append(li);
   }
+  applyMapFilter();
 }
 
 // Follow an install while its request is open: `tick(done, total)` with the
@@ -1801,12 +1837,24 @@ function installSaid(done, total) {
     + `(${Math.floor(100 * done / total)}%)`;
 }
 
-async function updateMap(mapName, btn) {
-  // The same install as the Install button, into the same mod folder under the
-  // same name; the copy already there is replaced.
-  btn.disabled = true;
-  btn.textContent = 'Updating…';
-  // Under the map's own row, so it is clear which map is being copied.
+function askConfirm(title, msg, opts) {
+  if (typeof fx !== 'undefined' && typeof fx.confirm === 'function') {
+    return fx.confirm(title, msg, opts);
+  }
+  return Promise.resolve(typeof window !== 'undefined' && typeof window.confirm === 'function'
+    ? window.confirm(msg || title) : true);
+}
+
+async function updateMap(mapOrName, btn) {
+  const m = typeof mapOrName === 'string' ? { mapName: mapOrName, needs: [] } : mapOrName;
+  const mapName = m.mapName;
+  const needs = Array.isArray(m.needs) ? m.needs : [];
+  const idleLabel = needs.length ? 'Upgrade' : 'Update';
+  const row = btn.closest('li');
+  const rowButtons = row?.querySelectorAll ? [...row.querySelectorAll('button')] : [btn];
+  for (const b of rowButtons) b.disabled = true;
+  btn.textContent = needs.length ? 'Upgrading…' : 'Updating…';
+  // Under the map's own row, so it is clear which map is being updated.
   const shown = document.createElement('li');
   shown.className = 'map-progress';
   shown.innerHTML = '<div class="bar is-indeterminate"><div class="bar-fill"></div></div>'
@@ -1814,7 +1862,27 @@ async function updateMap(mapName, btn) {
   const bar = shown.querySelector('.bar');
   const said = shown.querySelector('span');
   said.textContent = 'Starting…';
-  btn.closest('li').after(shown);
+  row.after(shown);
+  if (needs.length) {
+    fx.toast('ok', 'Upgrading', `${mapName}: ${m.needsLabels.join(' → ')}`);
+    try {
+      await runUpgradeSteps(m, text => { said.textContent = text; },
+        (done, total) => {
+          bar.classList.remove('is-indeterminate');
+          bar.firstChild.style.width = `${Math.floor(100 * done / total)}%`;
+          said.textContent = `Copying ${installSaid(done, total)}`;
+        });
+      fx.toast('ok', 'Updated in the game', `${mapName} is up to date.`, 6000);
+      loadMaps();
+    } catch (err) {
+      fx.toast('bad', 'Could not update that map', err.message, 8000);
+      for (const b of rowButtons) b.disabled = false;
+      btn.textContent = idleLabel;
+    } finally {
+      shown.remove();
+    }
+    return;
+  }
   fx.toast('ok', 'Updating in the game', `Copying ${mapName} into your mods folder…`);
   const stop = watchInstall(mapName, (done, total) => {
     bar.classList.remove('is-indeterminate');
@@ -1832,8 +1900,8 @@ async function updateMap(mapName, btn) {
     loadMaps();
   } catch (err) {
     fx.toast('bad', 'Could not update that map', err.message, 8000);
-    btn.disabled = false;
-    btn.textContent = 'Update';
+    for (const b of rowButtons) b.disabled = false;
+    btn.textContent = idleLabel;
   } finally {
     stop();
     shown.remove();
@@ -1843,7 +1911,10 @@ async function updateMap(mapName, btn) {
 async function uninstallMap(mapName) {
   // Only the copy in the game's mods folder goes; the map's own files stay, and
   // so do the player's saves.
-  if (!window.confirm(i18n.t("Remove {map} from the game's mods folder? Its files in KnoxMap stay, and your saves are not touched.", { map: mapName }))) return;
+  if (!(await askConfirm(
+    i18n.t('Uninstall {map}?', { map: mapName }),
+    i18n.t("Remove {map} from the game's mods folder? Its files in KnoxMap stay, and your saves are not touched.", { map: mapName }),
+    { okLabel: 'Uninstall', danger: true }))) return;
   try {
     const res = await fetch('/api/uninstall', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1860,7 +1931,10 @@ async function uninstallMap(mapName) {
 
 async function deleteMap(mapName) {
   if (!mapName) return;
-  if (!window.confirm(i18n.t('Delete {map} and all its files? This cannot be undone.', { map: mapName }))) return;
+  if (!(await askConfirm(
+    i18n.t('Delete {map}?', { map: mapName }),
+    i18n.t('Delete {map} and all its files? This cannot be undone.', { map: mapName }),
+    { okLabel: 'Delete', danger: true }))) return;
   try {
     const res = await fetch(`/api/maps/${encodeURIComponent(mapName)}`, {
       method: 'DELETE',
@@ -1888,6 +1962,7 @@ let mapOpenRequest = 0;
 /* exported clearOpenedMap */
 function clearOpenedMap() {
   ++mapOpenRequest;
+  const wasOpened = Boolean(currentMap || openedMap);
   if (document.getElementById('boardName').value === currentMap) {
     document.getElementById('boardName').value = '';
   }
@@ -1895,6 +1970,10 @@ function clearOpenedMap() {
   document.getElementById('mapName').value = '';
   document.getElementById('status').textContent = '';
   rememberMap(null);
+  if (wasOpened && typeof settingsMeta !== 'undefined' && settingsMeta) {
+    importedSettings = null;
+    buildSettingsForm(settingsMeta.current || settingsMeta.defaults);
+  }
   showUpgrade({});
   loadSketchGeoJSON(null);
   loadZones(null);
@@ -2028,12 +2107,7 @@ function wirePictures(mapName) {
 }
 
 
-async function upgradeMap(data, button) {
-  const box = document.getElementById('upgradeNote');
-  const progress = box.querySelector('span');
-  const say = text => { progress.textContent = text; };
-  for (const b of box.querySelectorAll('button')) b.disabled = true;
-  fx.toast('ok', 'Upgrading', `${data.mapName}: ${data.needsLabels.join(' → ')}`);
+async function runUpgradeSteps(data, say, onInstallProgress) {
   const post = async (url, body) => {
     const res = await fetch(url, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2043,66 +2117,77 @@ async function upgradeMap(data, button) {
     if (!res.ok) throw apiError(out, res);
     return out;
   };
-  try {
-    for (const step of data.needs) {
-      if (step === 'generate') {
-        say(`Drawing ${data.mapName} again…`);
-        const b = data.bbox || {};
-        await post('/api/generate', {
-          south: b.south, west: b.west, north: b.north, east: b.east,
-          metersPerTile: data.metersPerTile, mapName: data.mapName,
-          settings: data.settings, shape: data.shape,
-        });
-      } else if (step === 'build') {
-        say('Building the buildings again…');
-        let over = false;
-        const watch = setInterval(async () => {
-          try {
-            const p = await (await fetch(
-              `/api/progress?map=${encodeURIComponent(data.mapName)}`)).json();
-            if (!over && p.stage === 'buildings' && p.note) {
-              const pct = p.fraction != null ? ` (${Math.round(100 * p.fraction)}%)` : '';
-              say(`${p.note}${pct}…`);
-            }
-          } catch (_) { /* the next tick will do */ }
-        }, 1500);
+  for (const step of data.needs) {
+    if (step === 'generate') {
+      say(`Drawing ${data.mapName} again…`);
+      const b = data.bbox || {};
+      await post('/api/generate', {
+        south: b.south, west: b.west, north: b.north, east: b.east,
+        metersPerTile: data.metersPerTile, mapName: data.mapName,
+        settings: data.settings, shape: data.shape,
+      });
+    } else if (step === 'build') {
+      say('Building the buildings again…');
+      let over = false;
+      const watch = setInterval(async () => {
         try {
-          await post('/api/buildings', { mapName: data.mapName, settings: data.settings });
-        } finally {
-          over = true;
-          clearInterval(watch);
-        }
-      } else if (step === 'compile') {
-        say('Compiling…');
-        await post('/api/compile', { mapName: data.mapName });
-        for (;;) {
-          await new Promise(r => setTimeout(r, 2000));
-          const st = await (await fetch(
-            `/api/compile-status?map=${encodeURIComponent(data.mapName)}`)).json();
-          if (st.state === 'running' || st.state === 'stopping') {
-            // The knoxlots compile names its step; the cells already in lots/
-            // are the old ones, and read as done on a map compiled before.
-            say(st.phase ? `Compiling — ${st.phase} (${Math.round(100 * st.fraction)}%)…`
-              : `Compiling… ${st.cells || 0} of ${st.expected || '?'} cells`);
-            continue;
+          const p = await (await fetch(
+            `/api/progress?map=${encodeURIComponent(data.mapName)}`)).json();
+          if (!over && p.stage === 'buildings' && p.note) {
+            const pct = p.fraction != null ? ` (${Math.round(100 * p.fraction)}%)` : '';
+            say(`${p.note}${pct}…`);
           }
-          if (st.error) throw new Error(st.error);
-          // Stopped is not finished: going on would install the old lots.
-          if (st.state === 'stopped') throw new Error('the compile was stopped.');
-          break;
+        } catch (_) { /* the next tick will do */ }
+      }, 1500);
+      try {
+        await post('/api/buildings', { mapName: data.mapName, settings: data.settings });
+      } finally {
+        over = true;
+        clearInterval(watch);
+      }
+    } else if (step === 'compile') {
+      say('Compiling…');
+      await post('/api/compile', { mapName: data.mapName });
+      for (;;) {
+        await new Promise(r => setTimeout(r, 2000));
+        const st = await (await fetch(
+          `/api/compile-status?map=${encodeURIComponent(data.mapName)}`)).json();
+        if (st.state === 'running' || st.state === 'stopping') {
+          // The knoxlots compile names its step; the cells already in lots/
+          // are the old ones, and read as done on a map compiled before.
+          say(st.phase ? `Compiling — ${st.phase} (${Math.round(100 * st.fraction)}%)…`
+            : `Compiling… ${st.cells || 0} of ${st.expected || '?'} cells`);
+          continue;
         }
-      } else if (step === 'install') {
-        say('Installing…');
-        const stopWatching = watchInstall(data.mapName,
-          (done, total) => say(`Installing — ${installSaid(done, total)}…`));
-        try {
-          await post('/api/install', { mapName: data.mapName, title: data.mapName,
-                                       modId: data.mapName });
-        } finally {
-          stopWatching();
-        }
+        if (st.error) throw new Error(st.error);
+        // Stopped is not finished: going on would install the old lots.
+        if (st.state === 'stopped') throw new Error('the compile was stopped.');
+        break;
+      }
+    } else if (step === 'install') {
+      say('Installing…');
+      const stopWatching = watchInstall(data.mapName, (done, total) => {
+        if (onInstallProgress) onInstallProgress(done, total);
+        else say(`Installing — ${installSaid(done, total)}…`);
+      });
+      try {
+        // Omit title/modId so /api/install preserves the existing installed mod folder.
+        await post('/api/install', { mapName: data.mapName });
+      } finally {
+        stopWatching();
       }
     }
+  }
+}
+
+async function upgradeMap(data, button) {
+  const box = document.getElementById('upgradeNote');
+  const progress = box.querySelector('span');
+  const say = text => { progress.textContent = text; };
+  for (const b of box.querySelectorAll('button')) b.disabled = true;
+  fx.toast('ok', 'Upgrading', `${data.mapName}: ${data.needsLabels.join(' → ')}`);
+  try {
+    await runUpgradeSteps(data, say);
     if (!box.contains(button)) { loadMaps(); return; }
     box.innerHTML = '<span></span>';
     box.querySelector('span').textContent =
@@ -2126,14 +2211,44 @@ function mapNameForRequest(value, prefix) {
   return clean || `${prefix}_${Date.now()}`;
 }
 
+async function confirmRussianTilesIfNeeded(bb) {
+  const cur = (typeof settingsMeta !== 'undefined' && settingsMeta?.current) || {};
+  if (cur.vanilla_tiles || cur.project_russia_tiles === 'off' || cur.arch_style === 'off') return true;
+  try {
+    const q = new URLSearchParams({
+      south: bb.s, west: bb.w, north: bb.n, east: bb.e,
+      ...(currentMap ? { map: currentMap } : {}),
+    });
+    const res = await fetch(`/api/region?${q}`);
+    if (!res.ok) return true;
+    const data = await res.json();
+    const override = String(cur.region_override || '').trim().toUpperCase();
+    const isRuOverride = ['RU', 'BY', 'KZ'].includes(override);
+    const midLat = (bb.s + bb.n) / 2;
+    const midLon = (bb.w + bb.e) / 2;
+    const inRuBox = midLon >= 27 && midLon <= 180 && midLat >= 41 && midLat <= 82;
+    const ruLang = (typeof i18n !== 'undefined' && i18n.current === 'russian') && inRuBox;
+    const isRu = data.region === 'ru' || isRuOverride || (data.region == null && ruLang);
+    if (!isRu || data.projectRussiaReady) return true;
+    const msg = data.projectRussiaInstalled
+      ? i18n.t('This area uses the Russian profile, but Project Russia Tiles is not set up for KnoxMap yet. Run setup.bat to extract its tiles and install the Build 42 mod shim.')
+      : i18n.t('This area uses the Russian profile, but Project Russia Tiles is not installed. Subscribe to Project Russia Tiles on Steam and run setup.bat to use Russian wall and sign tiles.');
+    return window.confirm(msg + '\n\n' + i18n.t('Continue with vanilla tiles instead?'));
+  } catch {
+    return true;
+  }
+}
+
 async function runGenerate({ skipBigConfirm = false } = {}) {
   if (!currentRect) return false;
   // Only what I draw with nothing drawn downloads nothing and builds nothing:
   // say so, rather than switching it off behind the user's back.
   if (document.getElementById('drawnOnly').checked
       && typeof sketchCount === 'function' && !sketchCount()
-      && !window.confirm(i18n.t('Only what I draw is on, but nothing is drawn under Features. The map will be bare ground.')
-        + '\n\n' + i18n.t('Generate it anyway?'))) return false;
+      && !(await askConfirm(
+        i18n.t('Generate bare ground?'),
+        i18n.t('Only what I draw is on, but nothing is drawn under Features. The map will be bare ground.'),
+        { okLabel: i18n.t('Generate anyway') }))) return false;
 
   // A big map ties the app up for a long while, so say how big and how long
   // before starting rather than after.
@@ -2143,12 +2258,16 @@ async function runGenerate({ skipBigConfirm = false } = {}) {
     const side = Math.max(tilesX, tilesY);
     if (area > SLOW_ABOVE_KM2 || side > BIG_TILES_PER_SIDE) {
       const takes = durationText(generateSeconds(area, tilesX * tilesY));
-      if (!window.confirm(largeMapSize(area, tilesX, tilesY) + '\n\n'
-          + i18n.t('Generating the map will take {time}. Adding buildings and compiling take longer.', { time: i18n.t(takes) })
-          + '\n\n' + i18n.t('Generate it?'))) return false;
+      if (!(await askConfirm(
+        i18n.t('Large map'),
+        largeMapSize(area, tilesX, tilesY) + '\n\n'
+          + i18n.t('Generating the map will take {time}. Adding buildings and compiling take longer.', { time: i18n.t(takes) }),
+        { okLabel: i18n.t('Generate') }))) return false;
     }
   }
 
+  const bb = rectBounds(currentRect);
+  if (!(await confirmRussianTilesIfNeeded(bb))) return false;
   // Name it here rather than letting the server invent one, so progress can be
   // polled under a key the page already knows.
   const nameField = document.getElementById('mapName');
@@ -2156,7 +2275,6 @@ async function runGenerate({ skipBigConfirm = false } = {}) {
   const chosen = mapNameForRequest(nameField.value, 'knoxmap');
   nameField.value = chosen;
 
-  const bb = rectBounds(currentRect);
   const body = {
     south: bb.s,
     west: bb.w,
@@ -2246,9 +2364,11 @@ async function runAuto() {
   const side = Math.max(tilesX, tilesY);
   if (area > SLOW_ABOVE_KM2 || side > BIG_TILES_PER_SIDE) {
     const takes = durationText(generateSeconds(area, tilesX * tilesY));
-    if (!window.confirm(largeMapSize(area, tilesX, tilesY) + '\n\n'
-        + i18n.t('Auto mode will generate the map ({time}), add buildings, compile, and install.', { time: i18n.t(takes) })
-        + '\n\n' + i18n.t('Start Auto mode?'))) return;
+    if (!(await askConfirm(
+      i18n.t('Large map'),
+      largeMapSize(area, tilesX, tilesY) + '\n\n'
+        + i18n.t('Auto mode will generate the map ({time}), add buildings, compile, and install.', { time: i18n.t(takes) }),
+      { okLabel: i18n.t('Start Auto mode') }))) return;
   }
   const status = document.getElementById('status');
   const standalone = !!document.getElementById('autoStandalone')?.checked;

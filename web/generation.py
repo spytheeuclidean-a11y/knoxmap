@@ -107,6 +107,21 @@ def _fetch_landcover(knoxdata, settings, bbox, map_name) -> None:
                     map_name, type(exc).__name__, exc)
 
 
+def _fetch_natural_earth(knoxdata, settings, bbox, map_name) -> None:
+    """Download Natural Earth country/place/coastline data once if not cached,
+    so regional detection (e.g. RU/GB) works out of the box."""
+    source = knoxdata.sources().get("natural_earth")
+    if (source is None or not source.enabled(settings)
+            or not source.available(bbox) or source.cached(bbox)):
+        return
+    try:
+        source.fetch(tuple(bbox))
+        log.info("generate %s: fetched Natural Earth", map_name)
+    except Exception as exc:             # noqa: BLE001 - optional, never fatal
+        log.warning("generate %s: Natural Earth download failed - %s: %s",
+                    map_name, type(exc).__name__, exc)
+
+
 def _generate(data):
     # A map drawn on the editor's own sheet brings its own size and its own
     # corner of the world; the box and the features both come out of it, so
@@ -394,6 +409,7 @@ def _generate(data):
         except Exception:                # noqa: BLE001
             extent = (south, west, north, east)
         _fetch_landcover(knoxdata, settings, extent, map_name)
+        _fetch_natural_earth(knoxdata, settings, extent, map_name)
         report = knoxdata.run_layers(settings, (south, west, north, east), map_dir,
                                      map_name=map_name, features=features,
                                      ctx=layers, require_cache=True)

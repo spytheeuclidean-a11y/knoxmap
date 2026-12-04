@@ -229,6 +229,8 @@ def system_summary() -> str:
             f"Compiler: {'found' if knoxpaths.worlded_cli() else 'not found'}",
             f"Road router: {_road_router()}",
             f"Erika's Tiles: {'yes' if knoxpaths.erikas_tiles_ready() else 'no'}, "
+            f"Melos Tiles: {'yes' if knoxpaths.melos_tiles_ready() else 'no'}, "
+            f"Project Russia Tiles: {'yes' if knoxpaths.project_russia_ready() else 'no'}, "
             f"Elevators: {'yes' if knoxpaths.elevators_mod_installed() else 'no'}, "
             f"Spawn Selector: {'yes' if knoxpaths.spawn_selector_installed() else 'no'}",
         ]

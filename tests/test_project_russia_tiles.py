@@ -34,6 +34,17 @@ class ProjectRussiaPathTests(unittest.TestCase):
             with mock.patch.object(knoxpaths, "_steam_libraries", return_value=[Path(tmp)]):
                 self.assertIsNone(knoxpaths.project_russia_media())
 
+    def test_media_also_finds_common_layout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mod = (Path(tmp) / "steamapps/workshop/content/108600"
+                   / knoxpaths.PROJECT_RUSSIA_WORKSHOP_ID / "mods" / knoxpaths.PROJECT_RUSSIA_MOD_ID)
+            media = mod / "common" / "media"
+            (media / "texturepacks").mkdir(parents=True)
+            (media / "texturepacks" / "PRtiles.pack").write_bytes(b"x")
+            with mock.patch.object(knoxpaths, "_steam_libraries", return_value=[Path(tmp)]):
+                self.assertEqual(knoxpaths.project_russia_media(), media)
+                self.assertEqual(knoxpaths.project_russia_mod_dir(), mod)
+
     def test_ready_needs_the_extracted_sheet(self):
         with tempfile.TemporaryDirectory() as tmp:
             media = Path(tmp) / "lib" / _MOD

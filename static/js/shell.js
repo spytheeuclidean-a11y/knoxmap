@@ -31,7 +31,9 @@
 
   const ws = {
     home: true,              // Home is showing
-    draft: false,            // a new map is being drawn, not yet generated
+    drafts: [],              // [{ id, title, mapName, metersPerTile, preset, settings }]
+    activeDraft: null,       // id of the active draft tab, or null
+    nextDraftId: 1,
     tabs: [],                // maps open in this window, by name
     popped: [],              // maps popped out into their own windows
     tool: 'area',
@@ -282,7 +284,7 @@
         + label('Open') + (myMaps.length ? myMaps.slice(0, 12).map(m =>
             item(m.mapName, () => openTab(m.mapName), { on: m.mapName === currentMap, radio: true, literal: true })).join('')
           : '<div class="label" style="text-transform:none">No maps yet</div>')
-        + item('Close this map', () => closeTab(currentMap), { key: 'Ctrl+W', off: !open })
+        + item('Close this map', () => (ws.activeDraft ? closeDraftTab(ws.activeDraft) : closeTab(currentMap)), { key: 'Ctrl+W', off: !open && !ws.activeDraft })
         + item('Delete this map', () => (typeof deleteMap === 'function' ? deleteMap(currentMap) : null), { off: !open })
         + '<hr>' + label('Saved areas')
         + (currentRect ? item('Save this area…', () => { goHome(); $('presetsPanel').open = true; $('presetName').focus(); })
@@ -571,17 +573,21 @@
     let h = `<div class="ws-tab home ${ws.home ? 'on' : ''}" data-tab-home title="Home: start a map, or open one you made"><span class="ws-clip">⌂ Home</span></div>`;
     for (const name of ws.tabs) {
       if (ws.popped.includes(name)) continue;
-      const on = !ws.home && !ws.draft && name === currentMap;
+      const on = !ws.home && !ws.activeDraft && name === currentMap;
       h += `<div class="ws-tab ${on ? 'on' : ''}" data-tab="${esc(name)}" title="${esc(name)}. Drag it down to pop it out">
         <span class="nm ws-clip" data-no-translate>${esc(name)}</span>
         <button type="button" data-tab-pop="${esc(name)}" title="Pop out into its own window" aria-label="Pop out">⧉</button>
         <button type="button" data-tab-close="${esc(name)}" title="Close this map (Ctrl+W)" aria-label="Close">✕</button>
         ${busyMap === name ? '<span class="busy"></span>' : ''}</div>`;
     }
-    if (ws.draft) h += `<div class="ws-tab on" data-tab-draft title="A new map, not generated yet">
-      <span class="nm ws-clip">New map</span><button type="button" data-tab-close-draft title="Close" aria-label="Close">✕</button></div>`;
+    for (const d of ws.drafts) {
+      const on = !ws.home && ws.activeDraft === d.id;
+      const label = (d.mapName && d.mapName.trim()) ? d.mapName.trim() : d.title;
+      h += `<div class="ws-tab ${on ? 'on' : ''}" data-tab-draft="${d.id}" title="A new map, not generated yet">
+        <span class="nm ws-clip">${esc(label)}</span><button type="button" data-tab-close-draft="${d.id}" title="Close" aria-label="Close">✕</button></div>`;
+    }
     h += `<button type="button" class="newtab" data-tab-new title="New map (Ctrl+N)">＋</button>`;
-    if (!ws.home && currentMap && !ws.draft) {
+    if (!ws.home && currentMap && !ws.activeDraft) {
       h += `<span class="view"><button type="button" data-view="place" class="${ws.view === 'place' ? 'on' : ''}"
           title="The real place, where you choose and edit the area"><span class="ws-clip">Real place</span></button>
         <button type="button" data-view="world" class="${ws.view === 'world' ? 'on' : ''}"
@@ -601,20 +607,105 @@
     if (pop) return popOut(pop.dataset.tabPop);
     const close = t.closest('[data-tab-close]');
     if (close) return closeTab(close.dataset.tabClose);
-    if (t.closest('[data-tab-close-draft]')) { ws.draft = false; return ws.tabs.length ? openTab(ws.tabs[ws.tabs.length - 1]) : goHome(); }
-    if (t.closest('[data-tab-draft]')) return showMap();
+    const closeDraft = t.closest('[data-tab-close-draft]');
+    if (closeDraft) return closeDraftTab(Number(closeDraft.dataset.tabCloseDraft));
+    const draftTab = t.closest('[data-tab-draft]');
+    if (draftTab) return openDraftTab(Number(draftTab.dataset.tabDraft));
   });
 
+  function saveActiveDraftState() {
+    if (!ws.activeDraft) return;
+    const d = ws.drafts.find(x => x.id === ws.activeDraft);
+    if (!d) return;
+    d.mapName = $('mapName')?.value || '';
+    d.metersPerTile = $('metersPerTile')?.value || '1';
+    d.preset = $('preset')?.value || '';
+    d.settings = typeof readSettings === 'function' ? readSettings() : d.settings;
+    if (typeof currentRect !== 'undefined' && currentRect && typeof rectBounds === 'function') {
+      const b = rectBounds(currentRect);
+      d.selection = {
+        bbox: { south: b.s, west: b.w, north: b.n, east: b.e },
+        shape: typeof selectionShape === 'function' ? selectionShape(currentRect) : null,
+        metersPerTile: d.metersPerTile,
+      };
+    } else {
+      d.selection = null;
+    }
+    if (typeof map !== 'undefined' && map.getCenter) {
+      d.center = map.getCenter();
+      d.zoom = map.getZoom();
+    }
+  }
+  function clearMapSelection() {
+    if (typeof drawnItems !== 'undefined' && drawnItems.clearLayers) drawnItems.clearLayers();
+    if (typeof currentRect !== 'undefined') currentRect = null;
+    if (typeof updateBboxFields === 'function') updateBboxFields();
+    if (typeof updateRotateHandle === 'function') updateRotateHandle();
+  }
+  function applyDraftState(d) {
+    if ($('mapName')) $('mapName').value = d.mapName || '';
+    if ($('metersPerTile')) $('metersPerTile').value = d.metersPerTile || '1';
+    if (d.preset && $('preset')) $('preset').value = d.preset;
+    if (typeof settingsMeta !== 'undefined' && settingsMeta && typeof buildSettingsForm === 'function') {
+      importedSettings = null;
+      buildSettingsForm(d.settings || settingsMeta.current || settingsMeta.defaults);
+    }
+    if (d.selection && d.selection.bbox) {
+      showMapArea(d.selection);
+    } else {
+      clearMapSelection();
+    }
+    if (d.center && typeof map !== 'undefined' && map.setView) {
+      map.setView(d.center, d.zoom || map.getZoom(), { animate: false });
+    }
+  }
+  function nextDraftTitle() {
+    const used = new Set(ws.drafts.map(d => d.title));
+    if (!used.has('New map')) return 'New map';
+    for (let n = 2; ; n++) {
+      const candidate = `New map ${n}`;
+      if (!used.has(candidate)) return candidate;
+    }
+  }
   function showMap() { ws.home = false; home.hidden = true; map.invalidateSize(); render(); }
-  function goHome() { ws.home = true; renderHome(); home.hidden = false; refreshMyMaps(); if (typeof loadMaps === 'function') loadMaps(); render(); }
+  function goHome() { saveActiveDraftState(); ws.home = true; renderHome(); home.hidden = false; refreshMyMaps(); if (typeof loadMaps === 'function') loadMaps(); render(); }
   function newMap() {
     if (busyElsewhere(null)) return;
+    saveActiveDraftState();
     if (currentMap) leaveMap();
-    else ++mapOpenRequest;  // a saved map may still be opening over this draft
-    ws.draft = true;
+    else {
+      ++mapOpenRequest;  // a saved map may still be opening over this draft
+      clearOpenedMap();
+    }
+    const draft = { id: ws.nextDraftId++, title: nextDraftTitle(), mapName: '', metersPerTile: '1', preset: '', settings: null };
+    ws.drafts.push(draft);
+    ws.activeDraft = draft.id;
+    applyDraftState(draft);
     showMap();
     setTool('area');
     $('searchInput').focus();
+  }
+  function openDraftTab(id) {
+    if (busyElsewhere(null)) return;
+    const d = ws.drafts.find(x => x.id === id);
+    if (!d) return;
+    if (ws.activeDraft === id && !currentMap) { showMap(); return; }
+    saveActiveDraftState();
+    if (currentMap) leaveMap();
+    else ++mapOpenRequest;
+    ws.activeDraft = id;
+    applyDraftState(d);
+    showMap();
+  }
+  function closeDraftTab(id) {
+    const wasActive = ws.activeDraft === id;
+    ws.drafts = ws.drafts.filter(x => x.id !== id);
+    if (!wasActive) { render(); return; }
+    ws.activeDraft = null;
+    const nextDraft = ws.drafts[ws.drafts.length - 1];
+    if (nextDraft) return openDraftTab(nextDraft.id);
+    const openTabs = ws.tabs.filter(n => !ws.popped.includes(n));
+    return openTabs.length ? openTab(openTabs[openTabs.length - 1]) : goHome();
   }
   // Close the open map's step cards, as the old Close button did. The map
   // stays on disk; nothing is stopped or deleted.
@@ -630,7 +721,8 @@
   }
   function openTab(name) {
     if (!name || busyElsewhere(name)) return;
-    ws.draft = false;
+    saveActiveDraftState();
+    ws.activeDraft = null;
     if (name === currentMap) { showMap(); return; }
     openMap(name);
   }
@@ -706,7 +798,10 @@
     if (!ws.tabs.includes(data.mapName)) ws.tabs.push(data.mapName);
     ws.popped = ws.popped.filter(n => n !== data.mapName);
     document.querySelector(`.ws-docwin[data-map="${CSS.escape(data.mapName)}"]`)?.remove();
-    ws.draft = false;
+    if (ws.activeDraft) {
+      ws.drafts = ws.drafts.filter(d => d.id !== ws.activeDraft);
+      ws.activeDraft = null;
+    }
     ws.lastData = data;
     showMap();
     if (ws.view === 'world') setView('world');
@@ -1196,7 +1291,11 @@
     if (typing) return;
     if (e.ctrlKey && k === 'n') { e.preventDefault(); newMap(); }
     else if (e.ctrlKey && k === 'h') { e.preventDefault(); goHome(); }
-    else if (e.ctrlKey && k === 'w') { e.preventDefault(); closeTab(currentMap); }
+    else if (e.ctrlKey && k === 'w') {
+      e.preventDefault();
+      if (ws.activeDraft) closeDraftTab(ws.activeDraft);
+      else closeTab(currentMap);
+    }
     else if (e.key === 'F5') { e.preventDefault(); const n = nextAction(); if (n && n.run) n.run(); }
     else if (e.key === 'Escape' && !dlg.hidden) closeDialog();
     else if (!e.ctrlKey && !e.altKey && !e.metaKey && !ws.home) {

@@ -69,6 +69,7 @@ const SETTING_LABELS = {
   hospitals_place_missing: ['Place missing hospitals', 'On stamps a hospital where OpenStreetMap has none, if the ground allows.'],
   climate_flavor:      ['Climate flavour', 'Tints the map for its real NOAA climate. US only; needs pyarrow.'],
   project_russia_tiles: ['Russian tiles', 'Auto and On use the Project Russia Tiles walls on maps built with the Russian profile, when the mod is installed. Other regions have no style that uses them yet, so On changes nothing there. Off never uses them.'],
+  region_override:     ['Region override', 'Auto detects the country from the map, or enter an ISO code such as RU, GB, or CN to force that regional profile.'],
   winter_look:         ['Winter look', 'Auto, on or off: snow-dusted ground and bare deciduous trees where the climate is cold.'],
 };
 
@@ -111,7 +112,7 @@ const SETTING_GROUPS = {
   },
   buildings: {
     title: 'Buildings',
-    main: ['max_buildings', 'fill_gaps', 'height_mix', 'max_levels', 'arch_style', 'grocery_stores',
+    main: ['max_buildings', 'fill_gaps', 'height_mix', 'max_levels', 'arch_style', 'region_override', 'grocery_stores',
            'gun_counter',
            'project_russia_tiles', 'vanilla_tiles'],
     advanced: [

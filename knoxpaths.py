@@ -988,19 +988,31 @@ def melos_tiles_ready() -> bool:
 
 def project_russia_media() -> Path | None:
     """The media folder of Project Russia Tiles, if the mod is on this PC.
-    Unlike Melos it has no common/ folder."""
+    Unlike Melos it usually has no common/ folder, though common/ or 42/ are checked too."""
     for lib in _steam_libraries():
         base = lib / "steamapps" / "workshop" / "content" / "108600" / PROJECT_RUSSIA_WORKSHOP_ID
-        media = base / "mods" / PROJECT_RUSSIA_MOD_ID / "media"
-        if _exists(media / "texturepacks" / "PRtiles.pack"):
-            return media
+        if not _is_dir(base):
+            continue
+        candidates = [
+            base / "mods" / PROJECT_RUSSIA_MOD_ID / "media",
+            *base.glob("mods/*/media"),
+            *base.glob("mods/*/common/media"),
+            *base.glob("mods/*/42/media"),
+        ]
+        for media in candidates:
+            if _exists(media / "texturepacks" / "PRtiles.pack"):
+                return media
     return None
 
 
 def project_russia_mod_dir() -> Path | None:
     """The Workshop folder of Project Russia Tiles (the one holding mod.info)."""
     media = project_russia_media()
-    return media.parent if media else None
+    if media is None:
+        return None
+    if media.parent.name in ("common", "42"):
+        return media.parent.parent
+    return media.parent
 
 
 def project_russia_layout_bare() -> bool:
