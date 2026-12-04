@@ -160,13 +160,13 @@
   }
   .pin .ver {
     display: block; font: 600 11px/1 var(--ver);
-    letter-spacing: .04em; color: #bcab8a;
+    letter-spacing: .04em; color: #bcab8a; font-variant-numeric: tabular-nums;
   }
   .pin.here .ver { color: var(--accent); }
   .pin .what { display: none; }
   .pin.here .what {
     display: block; margin-top: 6px;
-    font: 600 13.5px/1.4 var(--font); letter-spacing: -0.006em;
+    font: 600 13.5px/1.4 var(--ver); letter-spacing: -0.006em;
     color: #f4efe4;
   }
   /* max-content, not a plain max-width: the pin is positioned absolutely,
