@@ -1,0 +1,804 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roadmap · KnoxMap</title>
+<meta name="description" content="What’s coming to KnoxMap, from 1.8.7 to 2.0. Walk the road a stop at a time and watch it clear.">
+<meta name="theme-color" content="#0c0e13">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Azeret+Mono:wght@500;600&family=Bitter:wght@600;700&family=Public+Sans:wght@400;500;600&display=swap">
+<link rel="icon" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="KnoxMap">
+<meta property="og:title" content="KnoxMap roadmap">
+<meta property="og:image" content="https://spytheeuclidean-a11y.github.io/knoxmap/roadmap/logo.png">
+<meta property="og:description" content="What’s coming, from 1.8.7 to 2.0. Walk the road a stop at a time and watch it clear.">
+<style>
+  /* The app's own tokens (static/css/app.css), so this reads as part of
+     KnoxMap rather than a second look sitting beside it. */
+  /* Slate, not olive. KnoxMap's lime is the brand and stays, but on the
+     app's olive surfaces it sat a few degrees from the background and went
+     muddy; against a neutral base it is the only colour on the page and
+     reads as one. */
+  :root {
+    --bg: #0c0e13;
+    --raised: #11151c;
+    --panel: #151a23;
+    --field: #1b212c;
+    --text: #eef1f6;
+    --muted: #98a2b3;
+    --faint: #697283;
+    --line: #222936;
+    --line-strong: #323c4c;
+    --accent: #e5a93f;
+    --accent-ink: #0c0e13;
+    --accent-soft: rgba(229,169,63,.13);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251,191,36,.12);
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+    /* All three are free under the Open Font Licence. Bitter is a slab
+       serif, which is the nearest thing on offer to the printed lettering
+       on the sheet below; Public Sans is the US government's own face,
+       which for a county map of Kentucky is about as in-character as a UI
+       font gets; Azeret still has weight at eleven pixels, which is where
+       the version labels are set and where most monospaces go thin. */
+    --font: "Public Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: "Azeret Mono", ui-monospace, Consolas, "Cascadia Mono", monospace;
+    --display: "Bitter", Georgia, "Times New Roman", serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 var(--font); -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 0 24px; }
+  a { color: var(--accent); }
+  a:focus-visible, input:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px;
+  }
+
+  /* ---- masthead ------------------------------------------------------ */
+  .top {
+    border-bottom: 1px solid var(--line);
+    background: rgba(12,14,19,.72);
+    backdrop-filter: saturate(140%) blur(10px);
+    position: sticky; top: 0; z-index: 10;
+  }
+  .top .wrap {
+    display: flex; align-items: center; gap: 14px;
+    padding-top: 14px; padding-bottom: 14px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); }
+  .brand img { width: 30px; height: 30px; display: block; }
+  .brand b { font-size: 15px; font-weight: 600; letter-spacing: -0.005em; }
+  .top nav { margin-left: auto; display: flex; gap: 18px; flex-wrap: wrap; }
+  .top nav a { color: var(--muted); text-decoration: none; font-size: 14px; }
+  .top nav a:hover { color: var(--text); }
+
+  /* ---- lede ---------------------------------------------------------- */
+  header.lede { padding: 52px 0 22px; }
+  .eyebrow {
+    margin: 0 0 10px; font: 600 12px/1 var(--mono);
+    letter-spacing: .14em; text-transform: uppercase; color: var(--faint);
+  }
+  h1 {
+    margin: 0 0 12px; font-family: var(--display);
+    font-size: clamp(30px, 4.8vw, 47px); line-height: 1.09;
+    letter-spacing: -0.016em; font-weight: 700;
+  }
+
+  /* ---- the map ------------------------------------------------------- */
+  .map {
+    position: relative; margin: 0;
+    border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+    /* The game's own map, not a drawing of one and not the real country
+       it stands for: the paper sheet Project Zomboid ships, cropped to the
+       band holding Ekron, Echo Creek, Doe Valley, Rosewood, March Ridge,
+       Muldraugh and West Point, and clear of the legend and the
+       advertising round the edge.
+
+       100% 100% and not `cover`. The route over it is an SVG with
+       preserveAspectRatio of none, so it stretches to whatever shape the
+       box is; a sheet that cropped instead would come away from it the
+       moment the box stopped being 16:9, and the runner would be jogging
+       through a field beside the road he was traced off. They distort
+       together or not at all. */
+    background:
+      radial-gradient(132% 116% at 50% 48%, rgba(0,0,0,0) 54%, rgba(26,20,10,.4) 100%),
+      url("knox-map.webp") 0 0 / 100% 100% no-repeat,
+      #cdc4ac;
+    aspect-ratio: 16 / 9; min-height: 320px;
+    box-shadow: var(--shadow); touch-action: pan-y;
+  }
+  /* A hairline inside the border, the way the app frames its own panels. */
+  .map::after {
+    content: ""; position: absolute; inset: 0; border-radius: 12px;
+    box-shadow: inset 0 0 0 1px rgba(40,30,16,.18);
+    pointer-events: none; z-index: 5;   /* fog 1, pins 2, marker 3, runner 4 */
+  }
+  .map svg#plan { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #fog { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+  /* Over the fog, not under it. A pin only appears once its ground has been
+     uncovered, so there is nothing to give away by putting the labels on
+     top - and underneath, every one of them was read through a veil. */
+  .pins { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+
+  .pin {
+    position: absolute; display: flex; flex-direction: column-reverse;
+    align-items: center;
+    transform: translate(-50%, -100%);
+    opacity: 0; transition: opacity .35s ease; will-change: opacity;
+  }
+  .pin.below { flex-direction: column; transform: translate(-50%, 0); }
+  .pin.seen { opacity: 1; }
+  /* Ink on paper, with a cream ring to lift it off whatever it is standing
+     on - a pale dot with a dark ring was made for a dark panel. */
+  .pin .dot {
+    flex: none; width: 9px; height: 9px; border-radius: 50%;
+    background: #241f16;
+    box-shadow: 0 0 0 3px rgba(247,242,228,.92), 0 1px 4px rgba(0,0,0,.4);
+  }
+  .pin .card { margin: 0 0 8px; }
+  .pin.below .card { margin: 8px 0 0; }
+  .pin.here .dot {
+    width: 11px; height: 11px; background: var(--accent);
+    box-shadow: 0 0 0 3px rgba(34,26,12,.92), 0 0 16px rgba(229,169,63,.65);
+  }
+  /* Light plate on a dark plan. Dark cards worked while the ground behind
+     them was bright; on this surface they sank into it. */
+  .pin .card {
+    display: inline-block; max-width: 164px; padding: 6px 9px;
+    border: 1px solid rgba(247,240,222,.16); border-radius: 9px;
+    background: rgba(27,23,17,.93); text-align: left;
+    backdrop-filter: blur(6px);
+    box-shadow: 0 2px 10px rgba(0,0,0,.5);
+  }
+  .pin .ver {
+    display: block; font: 600 11px/1 var(--mono);
+    letter-spacing: .09em; color: #bcab8a;
+  }
+  .pin.here .ver { color: var(--accent); }
+  .pin .what { display: none; }
+  .pin.here .what {
+    display: block; margin-top: 6px;
+    font: 600 13.5px/1.4 var(--font); letter-spacing: -0.006em;
+    color: #f4efe4;
+  }
+  /* max-content, not a plain max-width: the pin is positioned absolutely,
+     so near the right-hand edge it shrinks to whatever space is left and
+     takes the card down with it - at 2.0 that was a column eighty pixels
+     wide. An intrinsic width ignores the space left, so short entries hug
+     their text, long ones stop at the cap, and keepInside() slides whatever
+     hangs over the edge back inside the map. */
+  .pin.here .card {
+    width: max-content; max-width: 290px; padding: 9px 12px;
+    border-color: rgba(229,169,63,.55); background: rgba(22,18,13,.97);
+    box-shadow: 0 10px 26px rgba(0,0,0,.6);
+    /* Clear of the runner, who is standing on this very spot. */
+    margin-bottom: 30px;
+  }
+  .pin.below.here .card { margin: 30px 0 0; }
+  .pin.here { z-index: 2; }
+
+  #bob {
+    position: absolute; z-index: 4; width: 104px; height: auto;
+    transform: translate(-50%, -74%); pointer-events: none;
+    filter: url(#greenkey);
+  }
+  /* The clip is a man running to the right. Sent back down the road he is
+     flipped, rather than moonwalked up it. */
+  #bob.back { transform: translate(-50%, -74%) scaleX(-1); }
+  /* If the clip will not load or the browser will not key it, something
+     still has to mark where you are on the road - vanishing looks exactly
+     like a page that never had a runner in it. */
+  #bob.gone { display: none; }
+  #walker {
+    position: absolute; z-index: 3; display: none;
+    width: 18px; height: 18px; margin: -9px 0 0 -9px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px rgba(0,0,0,.55), 0 0 18px rgba(229,169,63,.8);
+  }
+  #walker.on { display: block; }
+
+  /* ---- the control ---------------------------------------------------
+     Two buttons, not a slider. What is being described is fourteen
+     releases in an order, which is a thing you step through; a slider says
+     it is a continuous quantity you dial in, and invites you to stop
+     halfway between two of them, where there is nothing to read. */
+  .control {
+    margin: 20px 0 0; display: flex; align-items: center; flex-wrap: wrap;
+    justify-content: space-between; gap: 14px 20px;
+  }
+  .walk { display: flex; gap: 10px; }
+  .step {
+    font: 600 13.5px/1 var(--font); padding: 11px 16px; border-radius: 9px;
+    cursor: pointer; color: var(--text);
+    border: 1px solid var(--line-strong); background: var(--field);
+    transition: background .15s ease, border-color .15s ease, opacity .15s ease;
+  }
+  .step:hover:not(:disabled) { background: #222a37; border-color: #41506a; }
+  .step.go {
+    border-color: rgba(229,169,63,.5); background: var(--accent-soft); color: var(--accent);
+  }
+  .step.go:hover:not(:disabled) { background: rgba(229,169,63,.19); }
+  .step:disabled { opacity: .35; cursor: default; }
+  .control .at {
+    margin: 0; display: flex; align-items: baseline; gap: 9px;
+    font-size: 13.5px; color: var(--text);
+  }
+  .control .at .v {
+    font: 600 12.5px/1 var(--mono); letter-spacing: .05em; color: var(--accent);
+  }
+  .control .at .t { font-weight: 600; }
+  .control .count { font: 500 12px/1 var(--mono); color: var(--faint); }
+
+  /* ---- the releases -------------------------------------------------- */
+  .releases { padding: 56px 0 8px; }
+  .releases h2 {
+    margin: 0 0 4px; font-family: var(--display); font-size: 22px;
+    letter-spacing: -0.012em; font-weight: 700;
+  }
+  .releases .note { margin: 0 0 22px; color: var(--muted); font-size: 14px; max-width: 62ch; }
+  .series { margin: 0 0 26px; }
+  .series > h3 {
+    margin: 0 0 4px; padding-bottom: 7px; border-bottom: 1px solid var(--line);
+    font: 600 13px/1.4 var(--font); letter-spacing: 0;
+    color: var(--muted);
+  }
+  .series > h3 .n { font-family: var(--mono); color: var(--text); }
+  .series > h3 .sub { margin-left: 11px; font-weight: 500; color: var(--faint); }
+  .row {
+    display: grid; grid-template-columns: 86px 1fr auto; gap: 18px;
+    align-items: baseline; padding: 12px 8px; margin: 0 -8px; border-radius: 8px;
+  }
+  .row + .row { box-shadow: inset 0 1px 0 var(--line); }
+  .row { position: relative; transition: background .15s ease; }
+  .row::before {
+    content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
+    border-radius: 2px; background: transparent;
+  }
+  .row:hover { background: rgba(255,255,255,.035); }
+  .row:hover::before { background: var(--line-strong); }
+  .row.next::before { background: var(--accent); }
+  .row.major::before { background: var(--warn); }
+  .row .v { font: 600 14px/1.5 var(--mono); color: var(--text); }
+  .row.next .v, .row.major .v { color: var(--accent); }
+  .row .t { color: var(--muted); }
+  .row.next .t, .row.major .t { color: var(--text); }
+  .chip {
+    font: 600 11.5px/1 var(--font); letter-spacing: .01em;
+    padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+    border: 1px solid var(--line-strong); color: var(--faint);
+  }
+  .chip.next { border-color: rgba(229,169,63,.35); background: var(--accent-soft); color: var(--accent); }
+  .chip.major { border-color: rgba(251,191,36,.3); background: var(--warn-soft); color: var(--warn); }
+
+  footer { margin-top: 40px; padding: 24px 0 56px; border-top: 1px solid var(--line);
+           color: var(--faint); font-size: 13.5px; }
+  footer p { margin: 0; max-width: 70ch; }
+  footer .credit { margin-top: 12px; font-size: 12.5px; color: #5b6373; }
+
+  @media (max-width: 720px) {
+    .wrap { padding: 0 16px; }
+    header.lede { padding: 34px 0 20px; }
+    /* The tall box was cut for a route that climbed across it. This one
+       runs flat, so four-fifths only added empty sheet above and below,
+       and stretched the map two and a bit times taller to do it. */
+    .map { aspect-ratio: 1 / 1; }
+    .walk { width: 100%; }
+    .step { flex: 1; padding: 12px 8px; }
+    .control .at { width: 100%; }
+    /* On a phone the map is a fifth of the width it has on a desktop, and
+       fourteen version badges in it sit on top of each other and on top of
+       whichever card is open. The dots still mark every milestone; only the
+       one being read says anything. */
+    .pin:not(.here) .card { display: none; }
+    .pin:not(.here) .dot { margin: 0; }
+    .pin.here .card { width: 190px; }
+    #bob { width: 72px; }
+    .row { grid-template-columns: 62px 1fr; gap: 10px; }
+    .row .chip { grid-column: 2; justify-self: start; }
+    /* The links wrap to a second line on a phone, and a sticky bar two
+       lines tall eats the top of everything you scroll past. */
+    .top { position: static; }
+    .top .wrap { flex-wrap: wrap; gap: 8px 14px; }
+    .top nav { gap: 14px; margin-left: 0; width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) { .pin { transition: none; } }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="wrap">
+    <a class="brand" href="https://github.com/spytheeuclidean-a11y/knoxmap">
+      <img src="logo.png" width="512" height="512" alt="">
+      <b>KnoxMap</b>
+    </a>
+    <nav aria-label="Project">
+      <a href="https://github.com/spytheeuclidean-a11y/knoxmap/releases/latest">Download</a>
+      <a href="https://github.com/spytheeuclidean-a11y/knoxmap/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="https://discord.gg/ePM8dSxPm7">Discord</a>
+      <a href="https://github.com/spytheeuclidean-a11y/knoxmap">GitHub</a>
+    </nav>
+  </div>
+</div>
+
+<main class="wrap">
+
+  <header class="lede">
+    <p class="eyebrow">Roadmap</p>
+    <h1>What’s coming to KnoxMap</h1>
+  </header>
+
+  <!-- Lifting Bob off his green screen. Reading the pixels back off a
+       canvas is the obvious way and the wrong one: a video is cross-origin
+       to a page opened straight off the disk, so the canvas is tainted,
+       getImageData throws and the runner simply vanishes. A colour matrix
+       never reads a pixel, runs on the GPU, needs no script at all, and
+       works the same whether the page came from a web server or a
+       double-click.
+
+       The mask is built to one side and the untouched clip composited
+       against it, rather than the clip's own alpha being driven to zero.
+       A filter keeps its working copy with the colour already multiplied
+       by the alpha, so zeroing the alpha first throws the colour away: do
+       it that way and the background does disappear, but what is left of
+       Bob is a black silhouette. Greenness is (green - red - blue), high
+       on flat green and low on everything else; `out` then keeps the clip
+       only where that mask is clear. -->
+  <svg width="0" height="0" aria-hidden="true" focusable="false"
+       style="position:absolute">
+    <filter id="greenkey" color-interpolation-filters="sRGB">
+      <feColorMatrix in="SourceGraphic" type="matrix" values="
+        0 0 0 0 0
+        0 0 0 0 0
+        0 0 0 0 0
+        -1 1 -1 0 0" result="greenness"/>
+      <feComponentTransfer in="greenness" result="mask">
+        <feFuncA type="linear" slope="22" intercept="-0.4"/>
+      </feComponentTransfer>
+      <feComposite in="SourceGraphic" in2="mask" operator="out"/>
+    </filter>
+  </svg>
+
+  <div class="map" id="map">
+    <!-- The route, carrying no ink of its own. The sheet underneath
+         already draws this road, in its own red, and a green line laid
+         along it was a second road drawn over the first - which rather
+         gave away that the two were different things. What is left is the
+         geometry: every pin, the fog and the runner are all placed off
+         getPointAtLength() on this one path, so it has to be here. It just
+         has nothing to say on screen. -->
+    <svg id="plan" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+      <path id="road" d="M 9.7 432.3 L 10.6 433.2 L 13.2 433.6 L 30.5 434.0 L 39.5 435.2 L 65.9 435.4 L 79.7 434.7 L 82.8 434.1 L 84.3 432.8 L 85.3 431.3 L 86.0 427.4 L 87.8 425.2 L 91.3 423.7 L 95.0 423.1 L 97.2 423.4 L 98.9 424.8 L 99.8 427.2 L 100.3 431.6 L 101.8 434.1 L 116.9 435.0 L 169.6 435.5 L 231.5 435.2 L 253.5 434.4 L 256.2 434.1 L 258.3 432.8 L 274.2 433.6 L 348.6 433.9 L 410.7 433.5 L 418.4 433.2 L 419.5 432.7 L 422.4 433.3 L 432.5 433.6 L 491.7 433.9 L 541.3 433.5 L 548.5 432.7 L 553.1 433.8 L 577.3 435.3 L 586.0 436.5 L 587.3 437.3 L 588.1 439.1 L 587.5 447.7 L 588.5 450.8 L 590.0 465.0 L 594.3 482.2 L 598.3 494.7 L 604.2 507.4 L 610.4 514.8 L 612.6 522.5 L 615.3 528.5 L 624.3 542.6 L 632.8 553.3 L 643.9 565.5 L 658.8 580.8 L 670.2 590.9 L 684.7 600.7 L 691.5 604.0 L 698.5 606.4 L 702.6 607.1 L 705.3 606.7 L 707.6 604.4 L 708.1 601.6 L 709.3 606.5 L 710.5 608.3 L 712.2 609.6 L 716.0 610.6 L 744.8 611.3 L 755.2 610.9 L 758.2 610.1 L 760.2 610.8 L 765.5 611.0 L 796.0 611.3 L 844.9 610.1 L 1201.7 610.9 L 1234.4 610.7 L 1241.0 610.6 L 1241.8 610.1 L 1242.2 610.8 L 1243.6 611.0 L 1257.1 611.4 L 1261.6 612.5 L 1264.3 611.8 L 1273.0 611.4 L 1315.9 611.0 L 1320.6 610.8 L 1322.5 610.1 L 1326.8 610.9 L 1352.4 611.3 L 1382.9 611.0 L 1388.2 610.8 L 1390.2 610.1 L 1394.9 611.0 L 1414.7 611.2 L 1426.3 610.2 L 1427.6 609.5 L 1428.5 607.4 L 1429.2 597.0 L 1430.1 592.4 L 1430.9 495.4 L 1431.2 486.6 L 1432.3 478.9 L 1431.0 466.7 L 1430.7 438.7 L 1430.9 381.6 L 1431.2 373.6 L 1431.9 371.1 L 1430.9 365.4 L 1430.7 339.0 L 1431.0 325.9 L 1431.9 322.5 L 1430.9 318.5 L 1430.6 304.6 L 1431.7 295.3 L 1433.3 290.3 L 1435.6 286.3 L 1442.3 279.8 L 1450.7 280.5 L 1475.0 280.6 L 1488.5 280.3 L 1492.0 279.4 L 1497.1 280.4 L 1516.2 280.6 L 1530.3 280.4 L 1535.6 279.4 L 1539.4 280.4 L 1555.6 280.6 L 1565.1 279.6 L 1568.2 276.4 L 1569.1 270.2 L 1569.4 247.0 L 1568.9 237.0 L 1567.1 227.3 L 1565.1 224.4 L 1562.6 223.6 L 1556.7 222.7 L 1549.2 222.6 L 1561.6 222.7 L 1566.8 223.7 L 1567.9 223.3 L 1568.7 219.2 L 1569.8 196.1 L 1570.4 154.2 L 1569.9 142.1 L 1568.5 138.4 L 1567.8 131.4 L 1567.9 119.5 L 1569.2 109.1 L 1569.4 94.6 L 1569.0 80.3 L 1568.6 78.3 L 1567.7 77.4"
+            fill="none" stroke="none"/>
+    </svg>
+    <div class="pins" id="pins"></div>
+    <!-- src, autoplay and loop are attributes rather than script, so the
+         runner plays wherever the page is opened - off the disk, out of a
+         snapshot, or with the script broken. Script only moves him along
+         the road and holds a still frame when motion is turned down. -->
+    <video id="bob" src="bob-sprint.mp4" autoplay muted loop playsinline
+           preload="auto" aria-hidden="true"></video>
+    <span id="walker" aria-hidden="true"></span>
+    <canvas id="fog"></canvas>
+  </div>
+  <div class="control">
+    <div class="walk">
+      <button type="button" class="step" id="back">
+        <span aria-hidden="true">←</span> Previous stop
+      </button>
+      <button type="button" class="step go" id="on">
+        Next stop <span aria-hidden="true">→</span>
+      </button>
+    </div>
+    <p class="at" aria-live="polite">
+      <span class="v" id="atver"></span>
+      <span class="t" id="attitle">Not set off yet</span>
+      <span class="count" id="atcount"></span>
+    </p>
+  </div>
+
+  <section class="releases">
+    <h2>The whole list</h2>
+    <p class="note">
+      There are no dates here on purpose. We’d rather get the order right
+      than promise you a month and miss it. The order does move when
+      people tell us what they actually need.
+    </p>
+    <div id="list"></div>
+  </section>
+
+</main>
+
+<footer class="wrap">
+  <p>
+    Everything that has already shipped is written up in the
+    <a href="https://github.com/spytheeuclidean-a11y/knoxmap/blob/main/CHANGELOG.md">changelog</a>.
+    If something on this list matters more to you than its place suggests,
+    come and say so on <a href="https://discord.gg/ePM8dSxPm7">Discord</a> or
+    <a href="https://github.com/spytheeuclidean-a11y/knoxmap/issues">open an issue</a>.
+    That is genuinely how things move up it.
+  </p>
+  <p class="credit">
+    The map is Project Zomboid’s own: the Knox Country sheet, around
+    Ekron, Rosewood, Muldraugh and West Point. The road being walked is a
+    real road on it. The route was read back off the red ink rather than
+    drawn over the top, which is why there is no line on it. Map art
+    belongs to The Indie Stone.
+  </p>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  var PLAN = [
+    ["1.8.7", "Better airports"],
+    ["1.8.8", "Item table rework"],
+    ["1.8.9", "Road enhancing"],
+    ["1.9",   "Better hospitals, banks, churches, courthouses and libraries"],
+    ["1.9.1", "Better military buildings"],
+    ["1.9.2", "RAM efficiency / replace Knoxify"],
+    ["1.9.3", "UI overhaul"],
+    ["1.9.4", "Interior update"],
+    ["1.9.5", "Exterior update"],
+    ["1.9.6", "Better map shareability"],
+    ["1.9.7", "Speed, scale and reliability for mega-maps"],
+    ["1.9.8", "Inter-town connections"],
+    ["1.9.9", "In-app workshop for zones and building types"],
+    ["2.0",   "Region and world stitcher, full Rust compilation and terrain engine, " +
+              "next-gen urban and road geometry, and above all rich, story-driven " +
+              "interiors and landmarks"]
+  ];
+
+  var map = document.getElementById("map");
+  var road = document.getElementById("road");
+  var pinsBox = document.getElementById("pins");
+  var fog = document.getElementById("fog");
+  var backBtn = document.getElementById("back");
+  var onBtn = document.getElementById("on");
+  var attitle = document.getElementById("attitle");
+  var atcount = document.getElementById("atcount");
+  var atver = document.getElementById("atver");
+  var bob = document.getElementById("bob");
+  var walker = document.getElementById("walker");
+  var list = document.getElementById("list");
+  var ctx = fog.getContext("2d");
+
+  var VIEW_W = 1600, VIEW_H = 900;
+  var length = road.getTotalLength();
+
+  // Where each milestone sits along the road, with a little room at each end
+  // so the first and last are not half off the map.
+  var stops = PLAN.map(function (item, i) {
+    var t = PLAN.length === 1 ? 0.5 : i / (PLAN.length - 1);
+    return 0.045 + t * 0.91;
+  });
+
+  // ---- the list, which is the whole roadmap without any of the map ----
+  // Grouped by series, so fourteen versions read as three runs of work
+  // rather than one long column of numbers.
+  var SERIES = [
+    ["1.8.x", "finishing off 1.8", function (v) { return v.indexOf("1.8.") === 0; }],
+    ["1.9.x", "the long stretch in the middle", function (v) { return v === "1.9" || v.indexOf("1.9.") === 0; }],
+    ["2.0", "what all of it has been building towards", function (v) { return v === "2.0"; }]
+  ];
+
+  SERIES.forEach(function (series) {
+    var members = PLAN.filter(function (item) { return series[2](item[0]); });
+    if (!members.length) return;
+
+    var box = document.createElement("section");
+    box.className = "series";
+    var head = document.createElement("h3");
+    var num = document.createElement("span");
+    num.className = "n";
+    num.textContent = series[0];
+    head.appendChild(num);
+    var sub = document.createElement("span");
+    sub.className = "sub";
+    sub.textContent = series[1];
+    head.appendChild(sub);
+    box.appendChild(head);
+
+    members.forEach(function (item) {
+      var first = item === PLAN[0];
+      var major = item[0] === "2.0";
+      var row = document.createElement("div");
+      row.className = "row" + (first ? " next" : major ? " major" : "");
+
+      var v = document.createElement("span");
+      v.className = "v";
+      v.textContent = item[0];
+
+      var t = document.createElement("span");
+      t.className = "t";
+      t.textContent = item[1];
+
+      row.appendChild(v);
+      row.appendChild(t);
+      if (first || major) {
+        var chip = document.createElement("span");
+        chip.className = "chip " + (first ? "next" : "major");
+        chip.textContent = first ? "Next up" : "The big one";
+        row.appendChild(chip);
+      }
+      box.appendChild(row);
+    });
+    list.appendChild(box);
+  });
+
+  // ---- pins on the road ------------------------------------------------
+  var pins = PLAN.map(function (item, i) {
+    var el = document.createElement("div");
+    el.className = "pin" + (i % 2 ? " below" : "");
+    el.innerHTML = '<span class="dot"></span>';
+    var card = document.createElement("span");
+    card.className = "card";
+    var v = document.createElement("span");
+    v.className = "ver";
+    v.textContent = item[0];
+    var w = document.createElement("span");
+    w.className = "what";
+    w.textContent = item[1];
+    card.appendChild(v);
+    card.appendChild(w);
+    el.appendChild(card);
+    pinsBox.appendChild(el);
+    return el;
+  });
+
+  function pointAt(fraction) {
+    var p = road.getPointAtLength(Math.max(0, Math.min(1, fraction)) * length);
+    return { x: p.x / VIEW_W, y: p.y / VIEW_H };   // 0..1 of the box
+  }
+
+  function place() {
+    var box = map.getBoundingClientRect();
+    stops.forEach(function (s, i) {
+      var p = pointAt(s);
+      pins[i].style.left = (p.x * 100) + "%";
+      pins[i].style.top = (p.y * 100) + "%";
+    });
+    fog.width = Math.max(1, Math.round(box.width));
+    fog.height = Math.max(1, Math.round(box.height));
+    draw();
+  }
+
+  // ---- the fog ---------------------------------------------------------
+  // Dark over everything, then holes punched along the stretch already
+  // walked. A soft edge on each hole is what makes it read as fog lifting
+  // rather than a window opening.
+  function clearAt(fraction, radius) {
+    var p = pointAt(fraction);
+    var x = p.x * fog.width, y = p.y * fog.height;
+    var g = ctx.createRadialGradient(x, y, radius * 0.25, x, y, radius);
+    g.addColorStop(0, "rgba(0,0,0,1)");
+    g.addColorStop(0.65, "rgba(0,0,0,.92)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  var progress = 0;
+
+  // The open card is centred on its dot, which puts the last one half off
+  // the right-hand edge: the map clips it and the text comes down one word
+  // to a line. Slide it back by however much it overhangs, and no further.
+  function keepInside(pin) {
+    var card = pin.querySelector(".card");
+    if (!card) return;
+    card.style.transform = "none";
+    var edge = map.getBoundingClientRect();
+    var own = card.getBoundingClientRect();
+    var pad = 8;
+    var dx = 0;
+    if (own.right > edge.right - pad) dx = (edge.right - pad) - own.right;
+    else if (own.left < edge.left + pad) dx = (edge.left + pad) - own.left;
+
+    // ...and out from under the runner, who is standing on this very spot.
+    // Sliding sideways keeps the card by its own dot; pushing it further up
+    // the road would only leave it pointing at nothing.
+    var him = bob.classList.contains("gone")
+      ? walker.getBoundingClientRect() : bob.getBoundingClientRect();
+    var gap = 10;
+    var left = own.left + dx, right = own.right + dx;
+    if (!(right < him.left || him.right < left) &&
+        !(own.bottom < him.top || him.bottom < own.top)) {
+      var goRight = (him.right + gap) - left;
+      var goLeft = (him.left - gap) - right;
+      var fitsRight = right + goRight <= edge.right - pad;
+      var fitsLeft = left + goLeft >= edge.left + pad;
+      if (fitsRight && (!fitsLeft || Math.abs(goRight) <= Math.abs(goLeft))) dx += goRight;
+      else if (fitsLeft) dx += goLeft;
+    }
+    if (dx) card.style.transform = "translateX(" + Math.round(dx) + "px)";
+  }
+
+  function clearCards() {
+    pins.forEach(function (p) {
+      var c = p.querySelector(".card");
+      if (c) c.style.transform = "none";
+    });
+  }
+
+  function draw() {
+    var w = fog.width, h = fog.height;
+    if (!w || !h) return;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#080a0e";
+    ctx.fillRect(0, 0, w, h);
+    // A little noise in the dark, so it is not a flat sheet.
+    ctx.globalCompositeOperation = "destination-out";
+    var reach = Math.min(w, h) * 0.17;
+    var steps = Math.max(2, Math.round(progress * 260));
+    for (var i = 0; i <= steps; i++) {
+      clearAt((i / 260), reach * 0.78);
+    }
+    // And a wider clearing at each milestone already reached, so the card
+    // under it is readable rather than half in the murk.
+    stops.forEach(function (s) {
+      if (s <= progress + 0.012) clearAt(s, reach * 1.25);
+    });
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  function update() {
+    draw();
+
+    // The runner moves first: keepInside() slides the open card out from
+    // under him, and measuring him where he used to be put the card right
+    // back where he was going.
+    var p = pointAt(progress);
+    bob.style.left = (p.x * 100) + "%";
+    bob.style.top = (p.y * 100) + "%";
+    walker.style.left = (p.x * 100) + "%";
+    walker.style.top = (p.y * 100) + "%";
+
+    clearCards();
+    var reached = -1;
+    stops.forEach(function (s, i) {
+      var seen = s <= progress + 0.012;
+      pins[i].classList.toggle("seen", seen);
+      pins[i].classList.remove("here");
+      if (seen) reached = i;
+    });
+    if (reached >= 0) {
+      pins[reached].classList.add("here");
+      atver.textContent = PLAN[reached][0];
+      attitle.textContent = PLAN[reached][1].split(",")[0];
+      atcount.textContent = "stop " + (reached + 1) + " of " + PLAN.length;
+      keepInside(pins[reached]);
+    } else {
+      atver.textContent = "";
+      attitle.textContent = "Not set off yet";
+      atcount.textContent = "";
+    }
+  }
+
+  // ---- walking it ------------------------------------------------------
+  // One stop at a time, with the runner covering the ground in between, so
+  // how far apart two releases are is something you watch rather than read
+  // off a scale.
+  var at = 0;              // the stop being stood at, or walked towards
+  var anim = null;
+
+  function ease(t) {
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  }
+
+  function buttons() {
+    backBtn.disabled = at <= 0;
+    onBtn.disabled = at >= stops.length - 1;
+  }
+
+  function arrive() {
+    anim = null;
+    if (!reduced) bob.pause();
+  }
+
+  function runTo(i) {
+    i = Math.max(0, Math.min(stops.length - 1, i));
+    var from = progress, to = stops[i];
+    at = i;
+    buttons();
+    if (anim) { cancelAnimationFrame(anim); anim = null; }
+    if (Math.abs(to - from) < 1e-6) { update(); return; }
+
+    bob.classList.toggle("back", to < from);
+    if (reduced) { progress = to; update(); arrive(); return; }
+
+    // Long legs take longer, but not in proportion, or the walk from 1.9.9
+    // to 2.0 would be a thing you sit through.
+    var ms = Math.min(2400, 450 + Math.abs(to - from) * 5200);
+    var t0 = null;
+    if (bob.paused) {
+      var go = bob.play();
+      if (go && go.catch) go.catch(function () { /* autoplay refused */ });
+    }
+    var step = function (now) {
+      if (t0 === null) t0 = now;
+      var k = Math.min(1, (now - t0) / ms);
+      progress = from + (to - from) * ease(k);
+      update();
+      if (k < 1) anim = requestAnimationFrame(step);
+      else arrive();
+    };
+    anim = requestAnimationFrame(step);
+  }
+
+  backBtn.addEventListener("click", function () { runTo(at - 1); });
+  onBtn.addEventListener("click", function () { runTo(at + 1); });
+  window.addEventListener("resize", place);
+
+  // ---- Bob, lifted off his green screen --------------------------------
+  // The clip is a sprint cycle shot against flat green; the colour matrix
+  // in the <svg> above drops the green. All that is left for script is to
+  // start it, hold one frame when motion is turned down, and take him off
+  // the map if the clip will not load at all - the fog still lifts without
+  // him.
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function startRunner() {
+    // He is already playing from the markup. This only takes him off the
+    // map if the clip will not load at all, holds a single frame when
+    // motion is turned down, and nudges him along if a browser ignored the
+    // autoplay attribute.
+    function giveUp() {
+      bob.classList.add("gone");
+      walker.classList.add("on");
+    }
+    bob.addEventListener("error", giveUp);
+    // Loading nothing at all fires no error on some browsers, so a clip
+    // that has not produced a frame by now is treated the same way.
+    setTimeout(function () { if (bob.readyState < 2) giveUp(); }, 6000);
+
+    if (reduced) {
+      bob.pause();
+      bob.addEventListener("loadeddata", function () { bob.currentTime = 0.5; },
+                           { once: true });
+      return;
+    }
+
+    // He stands still between stops now, so this only primes the clip -
+    // autoplay in the markup gets a frame decoded and this stops him on
+    // it. runTo() starts him again for as long as he is covering ground,
+    // and arrive() puts him down at the other end.
+    var hold = function () { if (!anim) bob.pause(); };
+    bob.addEventListener("loadeddata", hold, { once: true });
+    hold();
+
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) {
+        bob.pause();
+      } else if (anim) {
+        var go = bob.play();
+        if (go && go.catch) go.catch(function () { /* autoplay refused */ });
+      }
+    });
+  }
+
+  place();
+  update();
+  buttons();
+  startRunner();
+
+  // One run on arrival. The page opens with the whole sheet under fog and
+  // nobody on it, which says nothing about what the buttons are for; he
+  // comes in off the western edge, the fog lifts behind him, and he stops
+  // at 1.8.7. After that it is all button presses.
+  setTimeout(function () { runTo(0); }, 650);
+})();
+</script>
+</body>
+</html>
