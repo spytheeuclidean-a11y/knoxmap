@@ -91,11 +91,16 @@ class Plan:
     tiles: dict = field(default_factory=dict)      # (x, y, level, layer) -> tile
     cut: dict = field(default_factory=dict)        # feature id -> geometry to leave unpainted
     clear_veg: set = field(default_factory=set)    # (x, y) with no tree or bush
-    water_rails: list = field(default_factory=list)  # footprints to rail along water
+    # (shape, centre line, width) footprints to rail along water; the line and
+    # width keep the rails off the deck's ends, which meet the bank.
+    water_rails: list = field(default_factory=list)
     paving: list = field(default_factory=list)     # polygons to pave on the ground
     not_buildings: set = field(default_factory=set)  # building ids made monuments
     posts: list = field(default_factory=list)      # (x, y, top level) under decks
     straight: list = field(default_factory=list)   # (rectangle, category) squared bridges
+    # (coords, width, category) decks left at the way's real angle: a bridge
+    # off square over water is cut out of the ground and laid by renderer.
+    decks: list = field(default_factory=list)
     bridges: int = 0
     monuments: int = 0
 
@@ -209,6 +214,47 @@ def _profile(zones: list[tuple[float, float]], level: int, length: float):
     return h, merged
 
 
+def _water_shape(buckets: dict, proj, meters_per_tile: float):
+    """The water on the map as one shape, so a bridge can tell it crosses it.
+
+    Lakes and rivers mapped as areas, and rivers mapped only by their centre
+    line, buffered to the width they are drawn at.
+    """
+    from shapely.geometry import LineString, Polygon
+    from shapely.ops import unary_union
+
+    from .rendering.landcover import WATERWAY_WIDTH_M
+
+    parts = []
+    for feat in buckets.get("water", []):
+        try:
+            if feat.kind == "relation":
+                outers, inners = [], []
+                for role, ring in feat.role_geoms:
+                    if len(ring) < 3:
+                        continue
+                    (inners if role == "inner" else outers).append(
+                        Polygon([proj.to_px(la, lo) for la, lo in ring]))
+                if outers:
+                    shape = unary_union(outers)
+                    if inners:
+                        shape = shape.difference(unary_union(inners))
+                    if not shape.is_empty:
+                        parts.append(shape)
+            elif (feat.kind == "way" and len(feat.geometry) >= 4
+                  and feat.geometry[0] == feat.geometry[-1]):
+                parts.append(Polygon([proj.to_px(la, lo) for la, lo in feat.geometry]))
+            elif feat.kind == "way" and len(feat.geometry) >= 2:
+                metres = WATERWAY_WIDTH_M.get(feat.tags.get("waterway"), 3.0)
+                pts = [proj.to_px(la, lo) for la, lo in feat.geometry]
+                parts.append(LineString(pts).buffer(max(metres / meters_per_tile, 2) / 2,
+                                                    cap_style=2))
+        except (ValueError, TypeError):
+            continue
+    parts = [p for p in parts if not p.is_empty]
+    return unary_union(parts) if parts else None
+
+
 def plan_bridges(buckets: dict, proj, meters_per_tile: float, way_width, plan: Plan) -> None:
     ways = []
     # Ramps run on past the map's edge into what was downloaded around it.
@@ -225,6 +271,7 @@ def plan_bridges(buckets: dict, proj, meters_per_tile: float, way_width, plan: P
     upper = [w for w in ways if w[2] >= 1]
     if not upper:
         return
+    water = _water_shape(buckets, proj, meters_per_tile)
     ground = [w for w in ways if w[2] == 0]
     ground_ends: dict = {}
     for i, w in enumerate(ground):
@@ -284,9 +331,20 @@ def plan_bridges(buckets: dict, proj, meters_per_tile: float, way_width, plan: P
                     plan.straight.append((deck, cat))
                     for p in parts:
                         plan.cut[id(p[0])] = run.buffer(width / 2 + 6, cap_style=2)
-                    plan.water_rails.append(deck)
+                    plan.water_rails.append((deck, run, width))
                 else:
-                    plan.water_rails.append(run.buffer(width / 2, cap_style=2))
+                    # A bridge off square over water keeps its real angle, but
+                    # its own stroke is cut out of the ground: uncut, its
+                    # verges and pavements painted a street-wide band across the
+                    # river and it read as a road, not a bridge. The tarmac of
+                    # the deck is laid later, and the river shows beside it.
+                    over_water = (water is not None
+                                  and run.buffer(width / 2).intersects(water))
+                    if over_water:
+                        for p in parts:
+                            plan.cut[id(p[0])] = run.buffer(width / 2 + 6, cap_style=2)
+                        plan.decks.append((list(run.coords), width, cat))
+                    plan.water_rails.append((run.buffer(width / 2, cap_style=2), run, width))
                 continue
             if not ENABLE_FLYOVERS:
                 continue
@@ -455,11 +513,17 @@ def rail_water(plan: Plan, landscape, water_colour) -> None:
     stand in a road taken back out."""
     px = landscape.load()
     w, h = landscape.size
-    for shape in plan.water_rails:
+    for shape, line, width in plan.water_rails:
         x0, y0, x1, y1 = (int(math.floor(v)) for v in shape.bounds)
         tiles = set(_covered_tiles(shape, max(0, x0), max(0, y0),
                                    min(w, x1 + 1), min(h, y1 + 1)))
+        # Rails run along the sides of the deck, never across its ends: the ends
+        # meet the bank. A tile within half the deck of either end is a cap.
+        cap = min(max(width / 2, 1.5), line.length * 0.25)
         for x, y in tiles:
+            s = line.project(Point(x + 0.5, y + 0.5))
+            if s <= cap or s >= line.length - cap:
+                continue
             for (nx, ny), (ex, ey, side) in (((x - 1, y), (x, y, "W")), ((x + 1, y), (x + 1, y, "W")),
                                              ((x, y - 1), (x, y, "N")), ((x, y + 1), (x, y + 1, "N"))):
                 if (nx, ny) in tiles or not (0 <= nx < w and 0 <= ny < h):

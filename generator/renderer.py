@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections import Counter
 import logging
+import math
 import os
 import shutil
 import time
@@ -759,8 +760,21 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
                            _pixel_width(metres, meters_per_tile))
 
     # Bridges over water squared to the tiles (generator/structures.py).
+    # Painted over the tiles the deck covers, not over its bounds: PIL fills
+    # the last row and column of a rectangle too, which laid the deck a tile
+    # into the water on its south and east sides and hid the rails there.
     for deck, cat in lifted.straight:
-        l_draw.rectangle(deck.bounds, fill=LANDSCAPE_FILL.get(cat, C.MEDIUM_ASPHALT))
+        x0, y0, x1, y1 = deck.bounds
+        l_draw.rectangle((math.floor(x0), math.floor(y0),
+                          math.ceil(x1) - 1, math.ceil(y1) - 1),
+                         fill=LANDSCAPE_FILL.get(cat, C.MEDIUM_ASPHALT))
+
+    # A bridge off square over water keeps its real angle: its tarmac is laid
+    # along the way, the verges having been cut out of the ground so the river
+    # shows beside the deck instead of a street-wide band crossing it.
+    for coords, width, cat in lifted.decks:
+        _draw_roads(landscape, [(width, [coords])],
+                    LANDSCAPE_FILL.get(cat, C.MEDIUM_ASPHALT))
 
     # Track and ballast share the same continuous route; painted after water and
     # straight bridge decks so railroads always cut uninterrupted across water.

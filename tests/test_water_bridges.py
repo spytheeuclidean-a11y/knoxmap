@@ -1,0 +1,127 @@
+"""Bridges over water: the river shows beside the deck, and rails follow it.
+
+A bridge that is not square to the tiles used to keep its ordinary road
+painting, so its verges and pavements were laid as a street-wide band across
+the river and it read as a road. Its rails were also placed across the ends,
+where the deck meets the bank.
+"""
+import json
+import os
+import tempfile
+import unittest
+
+import numpy as np
+from PIL import Image, ImageDraw
+from shapely.geometry import LineString, box
+
+from generator import pz_colors as C
+from generator import renderer
+from generator import structures
+from generator.osm import OSMFeature
+from generator.rendering.projection import Projector
+
+SOUTH, WEST, NORTH, EAST = 40.0, -85.0, 40.0018, -84.9978
+
+
+def _proj():
+    return Projector.build(SOUTH, WEST, NORTH, EAST, 1.0, 0.0)
+
+
+def _ring(proj, points):
+    return [proj.to_latlon(x, y) for x, y in points] + [proj.to_latlon(*points[0])]
+
+
+def _render(features):
+    with tempfile.TemporaryDirectory() as out:
+        res = renderer.render(features, SOUTH, WEST, NORTH, EAST,
+                              meters_per_tile=1.0, output_dir=out, map_name="wb")
+        land = np.asarray(Image.open(res.landscape_path).convert("RGB"))
+        with open(os.path.join(out, "wb_structures.json"), encoding="utf-8") as f:
+            made = json.load(f)
+    return land, made
+
+
+def _rails(made):
+    return [(x, y, z, tile) for x, y, z, layer, tile in made["tiles"]
+            if layer == "Furniture" and z == 0
+            and tile in (structures.RAIL_W, structures.RAIL_N, structures.RAIL_NW)]
+
+
+def _river(proj, x0, x1):
+    h = proj.height
+    return OSMFeature(1, "way", {"natural": "water"},
+                      _ring(proj, [(x0, 0), (x1, 0), (x1, h), (x0, h)]))
+
+
+class SquaredBridge(unittest.TestCase):
+    def setUp(self):
+        self.proj = _proj()
+        w, h = self.proj.width, self.proj.height
+        river = _river(self.proj, w * 0.46, w * 0.54)
+        # The bridge way is only the span between the banks, as OSM maps it.
+        bridge = OSMFeature(2, "way", {"highway": "residential", "bridge": "yes"},
+                            [self.proj.to_latlon(w * 0.40, h * 0.5),
+                             self.proj.to_latlon(w * 0.60, h * 0.5)])
+        self.land, self.made = _render([river, bridge])
+
+    def test_the_river_shows_on_both_sides_of_the_deck(self):
+        w, h = self.proj.width, self.proj.height
+        mid = int(w * 0.5)
+        self.assertNotEqual(tuple(self.land[int(h * 0.5), mid]), C.WATER)
+        self.assertEqual(tuple(self.land[int(h * 0.5) - 6, mid]), C.WATER)
+        self.assertEqual(tuple(self.land[int(h * 0.5) + 6, mid]), C.WATER)
+
+    def test_rails_run_along_the_sides_and_not_across_the_ends(self):
+        w, h = self.proj.width, self.proj.height
+        rails = _rails(self.made)
+        self.assertTrue(rails)
+        # Along x the sides are north and south edges: rail tiles carry "N".
+        self.assertTrue(all(tile == structures.RAIL_N for _x, _y, _z, tile in rails))
+        self.assertTrue(any(y < h * 0.5 for _x, y, _z, _t in rails))
+        self.assertTrue(any(y > h * 0.5 for _x, y, _z, _t in rails))
+
+
+class DiagonalBridge(unittest.TestCase):
+    def setUp(self):
+        self.proj = _proj()
+        w, h = self.proj.width, self.proj.height
+        river = _river(self.proj, w * 0.46, w * 0.54)
+        # A 45-degree crossing: too far off square to be laid square.
+        bridge = OSMFeature(2, "way", {"highway": "residential", "bridge": "yes"},
+                            [self.proj.to_latlon(w * 0.40, h * 0.40),
+                             self.proj.to_latlon(w * 0.60, h * 0.60)])
+        self.land, self.made = _render([river, bridge])
+
+    def test_the_river_survives_beside_the_diagonal_deck(self):
+        w, h = self.proj.width, self.proj.height
+        mid = (int(w * 0.5), int(h * 0.5))
+        self.assertNotEqual(tuple(self.land[mid[1], mid[0]]), C.WATER)
+        # Five tiles off the centre line is clear of the deck (three tiles
+        # each way) and, before the fix, inside the verges and pavement band.
+        self.assertEqual(tuple(self.land[mid[1] + 5, mid[0] - 5]), C.WATER)
+
+    def test_rails_do_not_run_across_the_ends(self):
+        rails = _rails(self.made)
+        self.assertTrue(rails)
+        for item in rails:
+            self.assertIn(item[3], (structures.RAIL_N, structures.RAIL_W))
+
+
+class RailCaps(unittest.TestCase):
+    def test_no_rail_tile_falls_in_the_end_caps(self):
+        img = Image.new("RGB", (60, 40), C.WATER)
+        ImageDraw.Draw(img).rectangle([10, 10, 30, 15], fill=C.MEDIUM_ASPHALT)
+        plan = structures.Plan()
+        line = LineString([(10.5, 12.5), (30.5, 12.5)])
+        plan.water_rails = [(box(10, 10, 31, 16), line, 6)]
+        structures.rail_water(plan, img, C.WATER)
+        made = plan.rows()
+        self.assertTrue(made)
+        # Along x, only the north and south sides are railed; every tile the
+        # end caps would have produced is skipped.
+        self.assertTrue(all(tile == structures.RAIL_N for _x, _y, _z, _l, tile in made))
+        self.assertFalse(any(x <= 11 or x >= 30 for x, _y, _z, _l, _t in made))
+
+
+if __name__ == "__main__":
+    unittest.main()
