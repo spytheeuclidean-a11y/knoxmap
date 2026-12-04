@@ -743,12 +743,12 @@ def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
     mix = [r for r in (spec.get("aisles") or [row_role]) if r in C.FURNITURE and r not in RACKS]
     mix = mix or [row_role]
     row_starts = list(range(2, frame.length - 2, every))
-    if row_role in ("shop_display", "shop_display_butcher", "shop_display_bakery"):
-        # Display cases stand spaced out rather than packed like grocery aisles,
-        # but wide stores still need enough rows to fill the sales floor.
-        cap = max(MAX_CASE_ROWS, frame.length // 6)
-        row_starts = row_starts[::max(1, len(row_starts) // cap)][:cap]
+    is_display_cases = row_role in ("shop_display", "shop_display_butcher", "shop_display_bakery")
+    if is_display_cases:
+        # Display cases stand in a row or two, not a floor of aisles.
+        row_starts = row_starts[::max(1, len(row_starts) // max(1, frame.length // 12))][:MAX_CASE_ROWS]
     placed_rows = 0
+    aisle_fronts: set[tuple[int, int]] = set()
     for a in row_starts:
         lines = [(a, "E" if frame.along_x else "S"), (a + 1, "W" if frame.along_x else "N")] \
             if row_role == "bookcases" else [(a, orient_row)]
@@ -784,7 +784,12 @@ def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
                         x, y = x, ay
                     else:
                         x, y = ax, y
-                if put(role, x, y, L._facing(role, orient)):
+                facing_orient = L._facing(role, orient)
+                if put(role, x, y, facing_orient):
+                    fdx, fdy = STEP[OPPOSITE[facing_orient]]
+                    aisle_fronts.update(
+                        (cx + fdx, cy + fdy)
+                        for cx, cy in L._cells_for(role, x, y, facing_orient))
                     placed_rows += 1
                     d += size
                     since_cross += size
@@ -794,9 +799,9 @@ def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
 
     # Wide, shallow stores (or stores where the front-to-back walkway cut the
     # middle) still need parallel-to-street aisles so the floor isn't bare.
-    if len(cells) >= 80 and placed_rows < max(4, len(cells) // 28):
+    if not is_display_cases and len(cells) >= 80 and placed_rows < max(4, len(cells) // 28):
         horiz_orient = front
-        for d in range(3, frame.depth - 2, every):
+        for d in range(4, frame.depth - 2, every):
             role = "bookshelf" if row_role == "bookcases" else rng.choice(mix)
             a = 2
             since_cross = 0
@@ -813,8 +818,18 @@ def furnish_store(plan, idx: int, room, rng: random.Random, door_tiles: set,
                 if role not in C.FURNITURE or facing not in C.FURNITURE[role]:
                     a += 1
                     continue
+                fp = floor.fits(role, x, y, facing)
+                if fp is None or any(pt in aisle_fronts for pt in fp):
+                    a += 1
+                    continue
+                fdx, fdy = STEP[OPPOSITE[facing]]
+                fronts = [(cx + fdx, cy + fdy) for cx, cy in fp]
+                if not all(pt in cells and pt not in floor.placed and pt not in floor.blocked for pt in fronts):
+                    a += 1
+                    continue
                 size = len(C.FURNITURE[role][facing])
                 if put(role, x, y, facing):
+                    floor.placed.update(fronts)
                     a += size
                     since_cross += size
                 else:

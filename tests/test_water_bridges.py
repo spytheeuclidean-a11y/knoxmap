@@ -72,7 +72,7 @@ class SquaredBridge(unittest.TestCase):
         self.assertEqual(tuple(self.land[int(h * 0.5) + 6, mid]), C.WATER)
 
     def test_rails_run_along_the_sides_and_not_across_the_ends(self):
-        w, h = self.proj.width, self.proj.height
+        h = self.proj.height
         rails = _rails(self.made)
         self.assertTrue(rails)
         # Along x the sides are north and south edges: rail tiles carry "N".

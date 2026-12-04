@@ -1593,3 +1593,16 @@ Auto detects the country from the map, or enter an ISO code such as RU, GB, or C
 This area uses the Russian profile, but Project Russia Tiles is not set up for KnoxMap yet. Run setup.bat to extract its tiles and install the Build 42 mod shim. = Эта область использует российский профиль, но мод Project Russia Tiles ещё не настроен для KnoxMap. Запустите setup.bat, чтобы извлечь тайлы и установить прослойку мода для Build 42.
 This area uses the Russian profile, but Project Russia Tiles is not installed. Subscribe to Project Russia Tiles on Steam and run setup.bat to use Russian wall and sign tiles. = Эта область использует российский профиль, но мод Project Russia Tiles не установлен. Подпишитесь на Project Russia Tiles в Steam и запустите setup.bat, чтобы использовать российские тайлы стен и вывесок.
 Continue with vanilla tiles instead? = Продолжить с ванильными тайлами?
+
+New map {n} = Новая карта {n}
+Filter maps by status = Фильтр карт по статусу
+Generate bare ground? = Создать пустой рельеф?
+{name} is in KnoxMap's logs folder. Post it in #bug-reports on the Discord. = {name} находится в папке logs программы KnoxMap. Опубликуйте его в канале #bug-reports в Discord.
+{mapName} is up to date. = Карта {mapName} актуальна.
+Drawing & stitching chunks = Отрисовка и склейка чанков
+Remove local server = Удалить локальный сервер
+Generate anyway = Всё равно создать
+Filter maps… = Фильтр карт…
+Start Auto mode = Запустить авторежим
+Go back to {version} = Вернуться к {version}
+Needs update = Требуется обновление

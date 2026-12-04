@@ -207,6 +207,7 @@ class OtherRegionsUnchanged(unittest.TestCase):
             {
                 "1aac070d65377e5881b422808f8a1c5ed560bcff1b7fb2a262f50b5125038991",
                 "8b75d5318f06479db08fe22aa4975aad1dfa46aa461a45484cf853930236018e",
+                "dcb886ad4a5e5f7368f2dd3784a0e4851fc64b540ed81d32dca66f6506a08bb6",
             },
         )
 

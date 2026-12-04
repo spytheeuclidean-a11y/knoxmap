@@ -1,3 +1,24 @@
+## 1.8.7.6
+
+- **UK & Japan regional profiles, large-store aisles, and seating orientation** (#272).
+  - Polished British (`gb`) residential interiors, high-street shops, exteriors,
+    and roof chimneys, added Japan (`jp`) regional profile rules, and improved
+    large-store aisle density (`knoxbuild/interiors.py`).
+  - Separated pedestrian streets from plazas, added plaza planters, and cleared
+    trees from dirt paths.
+- **Map Update / Upgrade pipeline** (#273).
+  - Repaired the map Update / Upgrade workflow for older KnoxMap maps and added
+    status filters and recovery prompts in the UI.
+- **Water bridges & eaves** (#274).
+  - Kept rivers beside water bridges and chamfered eaves cleanly on one line.
+- **Project Russia Tiles (`3850712463`) & picture cache lock** (#277).
+  - Switched `PROJECT_RUSSIA_WORKSHOP_ID` to `3850712463` (the clean Build 42
+    Workshop reupload with `common/` and `42/` layout) and fixed the concurrent
+    world picture cache `WinError 32` race in `knoxbuild/placement.py`.
+- **Roadmap page & fast test runner** (#275, #276).
+  - Added the interactive roadmap page (`docs/roadmap/`) and `--fast` mode in
+    the parallel test runner.
+
 ## 1.8.7.5
 
 - **Russian regional profile & Project Russia Tiles hotfix** (#271).
