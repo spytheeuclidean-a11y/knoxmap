@@ -30,6 +30,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
+import threading
+import time
 
 import knoxfiles
 
@@ -340,6 +343,9 @@ def _pyramid_bounds(text: str) -> tuple[int, int, int, int] | None:
     return None
 
 
+_PICTURE_LOCK = threading.Lock()
+
+
 def build_picture(folder: str, into: str) -> dict | None:
     """Assemble a map's picture from the smallest level of its pyramid.
 
@@ -381,38 +387,55 @@ def build_picture(folder: str, into: str) -> dict | None:
                 canvas.paste(tile, (tx * 256, ty * 256))
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         return None
-    os.makedirs(os.path.dirname(into), exist_ok=True)
-    tmp = into + ".part"
-    canvas.save(tmp, format="PNG")
-    os.replace(tmp, into)
+    parent = os.path.dirname(into)
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(into) + ".", suffix=".part", dir=parent)
+    os.close(fd)
+    try:
+        canvas.save(tmp, format="PNG")
+        for attempt in range(5):
+            try:
+                os.replace(tmp, into)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
     return {"file": into, "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0,
             "px": [width, height]}
 
 
 def picture_for(name: str, cache_dir: str) -> dict | None:
     """A map's picture by name, assembled on the first ask and kept."""
-    for folder, _kind, found in _map_folders():
-        if found != name:
-            continue
-        into = os.path.join(cache_dir, "world", f"{safe_file(found)}.png")
-        source = os.path.join(folder, PYRAMID)
-        try:
-            if os.path.getmtime(into) >= os.path.getmtime(source):
-                import zipfile
+    with _PICTURE_LOCK:
+        for folder, _kind, found in _map_folders():
+            if found != name:
+                continue
+            into = os.path.join(cache_dir, "world", f"{safe_file(found)}.png")
+            source = os.path.join(folder, PYRAMID)
+            try:
+                if os.path.getmtime(into) >= os.path.getmtime(source):
+                    import zipfile
 
-                from PIL import Image
-                with zipfile.ZipFile(source) as zf:
-                    bounds = _pyramid_bounds(
-                        zf.read("pyramid.txt").decode("utf-8", "replace"))
-                with Image.open(into) as im:
-                    size = im.size
-                if bounds:
-                    return {"file": into, "x": bounds[0], "y": bounds[1],
-                            "w": bounds[2] - bounds[0], "h": bounds[3] - bounds[1],
-                            "px": list(size)}
-        except Exception:                   # noqa: BLE001 - no cache, build it
-            pass
-        return build_picture(folder, into)
+                    from PIL import Image
+                    with zipfile.ZipFile(source) as zf:
+                        bounds = _pyramid_bounds(
+                            zf.read("pyramid.txt").decode("utf-8", "replace"))
+                    with Image.open(into) as im:
+                        size = im.size
+                    if bounds:
+                        return {"file": into, "x": bounds[0], "y": bounds[1],
+                                "w": bounds[2] - bounds[0], "h": bounds[3] - bounds[1],
+                                "px": list(size)}
+            except Exception:                   # noqa: BLE001 - no cache, build it
+                pass
+            return build_picture(folder, into)
     return None
 
 
