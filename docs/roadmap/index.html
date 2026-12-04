@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0c0e13">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Azeret+Mono:wght@500;600&family=Bitter:wght@600;700&family=Public+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Azeret+Mono:wght@500;600&family=Bitter:wght@600;700&family=Public+Sans:wght@400;500;600&family=Roboto:wght@500;600;700&display=swap">
 <link rel="icon" href="logo.png">
 <link rel="apple-touch-icon" href="logo.png">
 <meta property="og:type" content="website">
@@ -47,6 +47,7 @@
        the version labels are set and where most monospaces go thin. */
     --font: "Public Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --mono: "Azeret Mono", ui-monospace, Consolas, "Cascadia Mono", monospace;
+    --ver: "Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
     --display: "Bitter", Georgia, "Times New Roman", serif;
   }
   * { box-sizing: border-box; }
@@ -158,8 +159,8 @@
     box-shadow: 0 2px 10px rgba(0,0,0,.5);
   }
   .pin .ver {
-    display: block; font: 600 11px/1 var(--mono);
-    letter-spacing: .09em; color: #bcab8a;
+    display: block; font: 600 11px/1 var(--ver);
+    letter-spacing: .04em; color: #bcab8a;
   }
   .pin.here .ver { color: var(--accent); }
   .pin .what { display: none; }
@@ -250,7 +251,7 @@
     font: 600 13px/1.4 var(--font); letter-spacing: 0;
     color: var(--muted);
   }
-  .series > h3 .n { font-family: var(--mono); color: var(--text); }
+  .series > h3 .n { font-family: var(--ver); color: var(--text); }
   .series > h3 .sub { margin-left: 11px; font-weight: 500; color: var(--faint); }
   .row {
     display: grid; grid-template-columns: 86px 1fr auto; gap: 18px;
@@ -266,7 +267,7 @@
   .row:hover::before { background: var(--line-strong); }
   .row.next::before { background: var(--accent); }
   .row.major::before { background: var(--warn); }
-  .row .v { font: 600 14px/1.5 var(--mono); color: var(--text); }
+  .row .v { font: 600 14px/1.5 var(--ver); color: var(--text); font-variant-numeric: tabular-nums; }
   .row.next .v, .row.major .v { color: var(--accent); }
   .row .t { color: var(--muted); }
   .row.next .t, .row.major .t { color: var(--text); }
