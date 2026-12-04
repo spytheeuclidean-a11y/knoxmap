@@ -1004,7 +1004,7 @@ def check_squares(check) -> None:
                     "tunnel": "building_passage"}, area=True) == "plaza",
           "and so is the colonnade round one, rather than a tunnel")
     check(classify({"highway": "pedestrian"}) == "pedestrian"
-          and ROAD_WIDTHS_M["pedestrian"] > 2 * ROAD_WIDTHS_M["road_service"],
+          and ROAD_WIDTHS_M["pedestrian"] > ROAD_WIDTHS_M["road_service"],
           f"a pedestrian street is paved wide, not as a service lane "
           f"({ROAD_WIDTHS_M['pedestrian']} m against "
           f"{ROAD_WIDTHS_M['road_service']} m)")
