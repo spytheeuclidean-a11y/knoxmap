@@ -85,6 +85,8 @@ class BuildingProfile:
     # Russian interiors: a ru_interiors.InteriorProfile for a building in the
     # Russian region, None everywhere else.
     interior: object | None = None
+    # Active regional profile code (e.g. "gb", "ru") when set by the builder.
+    region: str | None = None
 
     @classmethod
     def infer(cls, tags: dict, kind: str | None, density: float,

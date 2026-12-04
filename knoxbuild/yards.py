@@ -71,6 +71,11 @@ FENCED_SHARE = 0.85
 GB_YARD_FENCE_STYLES = ("tall_wooden", "short_wooden")
 GB_YARD_FENCE_WEIGHTS = (75, 25)
 GB_FENCED_SHARE = 0.95
+# A Japanese urban house sits in a tight walled/fenced plot with compact rear yards.
+JP_YARD_DEPTH = 6
+JP_YARD_FENCE_STYLES = ("short_wooden", "tall_wooden", "short_chainlink")
+JP_YARD_FENCE_WEIGHTS = (45, 40, 15)
+JP_FENCED_SHARE = 0.90
 # ...and its front garden has a low boundary at the pavement: railings on a
 # low wall (the game has the railing, not the wall) or a short fence, with
 # the path and the drive left open. Some are open-plan, and many are a privet
@@ -139,6 +144,9 @@ def yard_plan(bx0: int, by0: int, region: str | None = None) -> tuple[str, bool,
     elif region == "gb":
         style = rng.choices(GB_YARD_FENCE_STYLES, weights=GB_YARD_FENCE_WEIGHTS)[0]
         fenced = rng.random() < GB_FENCED_SHARE
+    elif region == "jp":
+        style = rng.choices(JP_YARD_FENCE_STYLES, weights=JP_YARD_FENCE_WEIGHTS)[0]
+        fenced = rng.random() < JP_FENCED_SHARE
     else:
         style = rng.choices(YARD_FENCE_STYLES, weights=YARD_FENCE_WEIGHTS)[0]
         fenced = rng.random() < FENCED_SHARE
@@ -1312,7 +1320,9 @@ def _add_exterior_house_props(bx0: int, by0: int, bw: int, bh: int,
                               doors: list, window_tiles: set,
                               occupied_at: bytearray, w: int, h: int,
                               frng: random.Random, lights: list,
-                              garage_doors: set | None = None) -> None:
+                              garage_doors: set | None = None,
+                              allow_ac: bool = True,
+                              ac_chance: float = 0.65) -> None:
     """Add secondary door outdoor wall lights and wall AC units on camera-facing
     walls, verified against wall geometry and PZ tile orientation."""
     added: list[tuple[int, int, int, str, str]] = []
@@ -1335,31 +1345,33 @@ def _add_exterior_house_props(bx0: int, by0: int, bw: int, bh: int,
 
     # Camera-facing (S/E exterior -> side N/W) non-window, non-corner tiles for AC units
     # Garage doors are not in `doors` for a home, so keep clear of them too.
-    avoid = set(door_tiles) | set(window_tiles) | set(garage_doors or ())
-    avoid |= {(ax + dx_, ay + dy_) for ax, ay in avoid
-              for dx_, dy_ in ((-1, 0), (1, 0), (0, -1), (0, 1))}
-    candidates: list[tuple[int, int, str]] = []
-    sy_out = by0 + bh
-    if 0 < sy_out < h:
-        for tx in range(bx0 + 1, bx0 + bw - 1):
-            if (0 <= tx < w and not occupied_at[sy_out * w + tx]
-                    and occupied_at[(sy_out - 1) * w + tx]
-                    and (tx == 0 or not occupied_at[sy_out * w + (tx - 1)])
-                    and (tx, sy_out) not in avoid):
-                candidates.append((tx, sy_out, "N"))
-    ex_out = bx0 + bw
-    if 0 < ex_out < w:
-        for ty in range(by0 + 1, by0 + bh - 1):
-            if (0 <= ty < h and not occupied_at[ty * w + ex_out]
-                    and occupied_at[ty * w + (ex_out - 1)]
-                    and (ty == 0 or not occupied_at[(ty - 1) * w + ex_out])
-                    and (ex_out, ty) not in avoid):
-                candidates.append((ex_out, ty, "W"))
-    if candidates and frng.random() < 0.65:
-        tx, ty, side = frng.choice(candidates)
-        prop = (tx, ty, 0, PORCH_LIGHT_LAYER, WALL_AC_UNIT[side])
-        if not verify_exterior_props([prop], occupied_at, w, h, window_tiles):
-            added.append(prop)
+    # British houses rarely have external US-style wall AC units.
+    if allow_ac:
+        avoid = set(door_tiles) | set(window_tiles) | set(garage_doors or ())
+        avoid |= {(ax + dx_, ay + dy_) for ax, ay in avoid
+                  for dx_, dy_ in ((-1, 0), (1, 0), (0, -1), (0, 1))}
+        candidates: list[tuple[int, int, str]] = []
+        sy_out = by0 + bh
+        if 0 < sy_out < h:
+            for tx in range(bx0 + 1, bx0 + bw - 1):
+                if (0 <= tx < w and not occupied_at[sy_out * w + tx]
+                        and occupied_at[(sy_out - 1) * w + tx]
+                        and (tx == 0 or not occupied_at[sy_out * w + (tx - 1)])
+                        and (tx, sy_out) not in avoid):
+                    candidates.append((tx, sy_out, "N"))
+        ex_out = bx0 + bw
+        if 0 < ex_out < w:
+            for ty in range(by0 + 1, by0 + bh - 1):
+                if (0 <= ty < h and not occupied_at[ty * w + ex_out]
+                        and occupied_at[ty * w + (ex_out - 1)]
+                        and (ty == 0 or not occupied_at[(ty - 1) * w + ex_out])
+                        and (ex_out, ty) not in avoid):
+                    candidates.append((ex_out, ty, "W"))
+        if candidates and frng.random() < ac_chance:
+            tx, ty, side = frng.choice(candidates)
+            prop = (tx, ty, 0, PORCH_LIGHT_LAYER, WALL_AC_UNIT[side])
+            if not verify_exterior_props([prop], occupied_at, w, h, window_tiles):
+                added.append(prop)
     lights.extend(added)
 
 
@@ -1750,25 +1762,36 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                 if (free(fx, fy) and tuple(ground[fy, fx]) not in LAWNLESS
                         and not (bed_colour == C.BUSHES and (fx, fy) in window_tiles)):
                     put(fx, fy, bed_colour)
-        # The mailbox, beside the path where it reaches the street.
+        # The mailbox, beside the path where it reaches the street. British and
+        # Japanese houses do not use US roadside mailboxes, so put a front-edge
+        # bin beside the path instead.
         if home and walk and (end is not None and end not in drive_tiles or primary in merged):
             mx, my = walk[0]
-            mb_side = None
-            for k in (1, -1):
-                if free(mx + px * k, my + py * k):
-                    put(mx + px * k, my + py * k, C.MAILBOX)
-                    mb_side = k
-                    break
-            if mb_side is not None and veg is not None and frng.random() < 0.35:
-                bx_, by_ = mx - px * mb_side, my - py * mb_side
-                if free(bx_, by_) and tuple(ground[by_, bx_]) not in LAWNLESS:
-                    put(bx_, by_, C.BIN)
+            if region in ("gb", "jp"):
+                if veg is not None and frng.random() < 0.70:
+                    for k in (1, -1):
+                        bx_, by_ = mx + px * k, my + py * k
+                        if free(bx_, by_) and tuple(ground[by_, bx_]) not in LAWNLESS:
+                            put(bx_, by_, C.BIN)
+                            break
+            else:
+                mb_side = None
+                for k in (1, -1):
+                    if free(mx + px * k, my + py * k):
+                        put(mx + px * k, my + py * k, C.MAILBOX)
+                        mb_side = k
+                        break
+                if mb_side is not None and veg is not None and frng.random() < 0.35:
+                    bx_, by_ = mx - px * mb_side, my - py * mb_side
+                    if free(bx_, by_) and tuple(ground[by_, bx_]) not in LAWNLESS:
+                        put(bx_, by_, C.BIN)
         if home and lights is not None:
             garage_doors = {(bx0 + gx, by0 + gy)
                             for gx, gy, _ix, _iy in _outside_garage_doors(tbx_file)}
             _add_exterior_house_props(bx0, by0, bw, bh, doors, window_tiles,
                                       occupied_at, w, h, frng, lights,
-                                      garage_doors)
+                                      garage_doors, allow_ac=(region != "gb"),
+                                      ac_chance=(0.85 if region == "jp" else 0.65))
         if home and structures is not None and walk and not merged:
             _add_front_porch(sx, sy, dx, dy, px, py, bw, bh, free,
                              claimed_bytes, paved_at, w, h, drive_tiles,
@@ -1792,7 +1815,8 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         british = region == "gb"
         want_depth = max(YARD_MIN_DEPTH,
                          (RU_YARD_DEPTH if region == "ru"
-                          else GB_YARD_DEPTH if british else YARD_DEPTH)
+                          else GB_YARD_DEPTH if british
+                          else JP_YARD_DEPTH if region == "jp" else YARD_DEPTH)
                          - random.Random((bx0 * 31 + by0) ^ 0xA5A5)
                          .choice((0, 0, 1, 1, 2, 3)))
         base_u0 = bx0 if dy else by0
