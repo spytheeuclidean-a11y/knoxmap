@@ -668,7 +668,13 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
         if line is None or line.length < 2:
             continue
         width = max(1.0, way_width(feat, "pier") / meters_per_tile)
-        plan.water_rails.append(line.buffer(width / 2, cap_style=2))
+        # The shape, the line down it and how wide it is - the three things
+        # rail_water reads. Appending the shape by itself crashed the whole
+        # render on any map with a pier on it, and left the landward end
+        # unaccounted for even in principle: the line and the width are what
+        # tell that pass where the ends are, so that the end on the bank is
+        # the one left open.
+        plan.water_rails.append((line.buffer(width / 2, cap_style=2), line, width))
 
 
 def plan_monuments(feats: list, proj, meters_per_tile: float, plan: Plan) -> None:
