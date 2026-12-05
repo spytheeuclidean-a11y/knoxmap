@@ -1,3 +1,16 @@
+## 1.8.7.6.1
+
+- **A map with a pier on it no longer fails to generate**
+  (`generator/structures.py`). `rail_water` reads its work as
+  `(shape, line, width)`, and both bridges append that, but `plan_piers`
+  appended the shape on its own - so the render threw `cannot unpack
+  non-iterable Polygon object` and took the whole map down with it. Any map
+  with a `man_made=pier` anywhere in it was affected, whatever its size.
+  The line and the width are also what tell that pass where the ends are,
+  so the pier keeps its railing along the sides and the landward end where
+  it meets the bank stays open, which is what the function always said it
+  did.
+
 ## 1.8.7.6
 
 - **UK & Japan regional profiles, large-store aisles, and seating orientation** (#272).

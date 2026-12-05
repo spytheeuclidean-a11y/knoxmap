@@ -123,5 +123,54 @@ class RailCaps(unittest.TestCase):
         self.assertFalse(any(x <= 11 or x >= 30 for x, _y, _z, _l, _t in made))
 
 
+class PierRails(unittest.TestCase):
+    """A pier is railed by the same pass, and so must be handed the same three.
+
+    plan_piers appended the shape on its own where every other producer
+    appends (shape, line, width), so rail_water - which unpacks all three -
+    threw `cannot unpack non-iterable Polygon object` and took the whole
+    render down with it on any map that had a pier on it.
+    """
+
+    def _plan(self):
+        from generator.rendering.widths import _way_width_m
+
+        proj = _proj()
+        w, h = proj.width, proj.height
+        pier = OSMFeature(3, "way", {"man_made": "pier"},
+                          [proj.to_latlon(w * 0.5, h * 0.3),
+                           proj.to_latlon(w * 0.5, h * 0.7)])
+        plan = structures.Plan()
+        structures.plan_piers({"pier": [pier]}, proj, 1.0, _way_width_m, plan)
+        return plan
+
+    def test_a_pier_is_planned_as_shape_line_and_width(self):
+        plan = self._plan()
+        self.assertTrue(plan.water_rails)
+        for entry in plan.water_rails:
+            shape, line, width = entry          # the unpacking that crashed
+            self.assertTrue(hasattr(shape, "bounds"))
+            self.assertGreater(line.length, 0)
+            self.assertGreater(width, 0)
+
+    def test_railing_a_pier_does_not_throw(self):
+        plan = self._plan()
+        img = Image.new("RGB", (_proj().width, _proj().height), C.WATER)
+        structures.rail_water(plan, img, C.WATER)   # used to raise TypeError
+        self.assertTrue(plan.rows(), "a pier over water got no railing at all")
+
+    def test_the_landward_ends_are_left_open(self):
+        # The line and the width are what tell rail_water where the ends
+        # are; without them there is nothing to leave open.
+        plan = self._plan()
+        proj = _proj()
+        img = Image.new("RGB", (proj.width, proj.height), C.WATER)
+        structures.rail_water(plan, img, C.WATER)
+        ys = [y for _x, y, _z, _l, _t in plan.rows()]
+        self.assertTrue(ys)
+        self.assertGreater(min(ys), proj.height * 0.3)
+        self.assertLess(max(ys), proj.height * 0.7)
+
+
 if __name__ == "__main__":
     unittest.main()
