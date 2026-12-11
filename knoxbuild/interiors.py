@@ -1073,9 +1073,13 @@ def furnish_salon(plan, idx: int, room, rng: random.Random, occupied: set,
             cx, cy = x + sx, y + sy
             if (x, y) in occupied or (cx, cy) in occupied:
                 continue
+            pieces, walls_before = len(plan.furniture), set(plan.wall_pieces)
             if not _hang(plan, idx, "mirror", x, y, wall):
                 continue
             if not _put(plan, idx, chair, cx, cy, OPPOSITE[wall], occupied, no_go, keeps_open):
+                # no chair, no station: take the mirror back down
+                del plan.furniture[pieces:]
+                plan.wall_pieces.intersection_update(walls_before)
                 continue
             # Vanity counter against the wall in front of the chair.
             _put(plan, idx, "shop_counter", x, y, wall, occupied, no_go, keeps_open)

@@ -96,7 +96,9 @@ def pick_core(width: int, height: int, mask: list[list[bool]] | None,
         best_score = None
         for west in (True, False):
             base = _shape(n, west)
-            bw = SERVICE_WIDE + layout.CORE_WIDE + layout.SHAFT_SIZE
+            # Measured off the shape: its hall is one tile wide, not CORE_WIDE.
+            bw = max(r[2] for r in [base.stair] + [rc for rc, _d in base.lifts]
+                     + [rc for rc, _k in base.service]) + 1
             bl = base.stair[3] + 1
             for across in (False, True):
                 w, h = (bl, bw) if across else (bw, bl)

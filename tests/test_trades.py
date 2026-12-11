@@ -69,6 +69,20 @@ class Trades(unittest.TestCase):
         self.assertGreater(chairs, 6)
         self.assertGreater(at_mirror / chairs, 0.5)
 
+    def test_a_salon_mirror_is_not_hung_without_its_chair(self):
+        # A station whose chair did not fit used to leave its mirror on the wall.
+        lone = total = 0
+        for seed in range(20):
+            s, idx, _roles = trade_room("shop", "aesthetic", seed)
+            chairs = {(x, y) for r, x, y, o in s.furniture if r in ("salon_chair", "office_chair")}
+            for r, x, y, o in s.furniture:
+                if r == "mirror" and s.grid[y][x] == idx:
+                    total += 1
+                    lone += not any((x + dx, y + dy) in chairs
+                                    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+        self.assertGreater(total, 20)
+        self.assertLess(lone / total, 0.05)
+
     def test_a_church_has_pews_facing_an_altar(self):
         pews = altars = 0
         for seed in range(6):

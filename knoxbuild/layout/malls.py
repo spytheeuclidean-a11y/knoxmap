@@ -359,7 +359,8 @@ def _mall_plan(plan: Plan, rng: random.Random, target: int, level: int,
                         r0 = s1 + 1
                     else:
                         r1 = s0 - 1
-                    count = max(1, n // MALL_UNIT_FRONT[1])
+                    # enough units that none is wider than the widest front
+                    count = max(1, -(-n // MALL_UNIT_FRONT[1]))
                     if n < MALL_UNIT_FRONT[0]:
                         put(s0, back[0], s1, back[1], "storage")
                         continue

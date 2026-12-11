@@ -607,13 +607,14 @@ def _stop_the_road(ground: np.ndarray, width: int, height: int, x: int, y: int,
     across = run_y if road_along_x else run_x
     barrier = BARRICADE_Y if road_along_x else BARRICADE_X
     placed = 0
-    if len(across) >= len(barrier):
-        for (bx, by), tile in zip(across[:len(barrier)], barrier):
+    # Barricade after barricade while a whole one fits, then crates: the full
+    # width of a wide road is closed, not four tiles of it.
+    spare = across
+    while len(spare) >= len(barrier):
+        for (bx, by), tile in zip(spare[:len(barrier)], barrier):
             placed += put(bx, by, tile, road=True)
-        spare = across[len(barrier):]
-    else:
-        spare = across
-    for bx, by in spare[:2]:
+        spare = spare[len(barrier):]
+    for bx, by in spare:
         placed += put(bx, by, rng.choice(CRATES), road=True)
     return placed
 

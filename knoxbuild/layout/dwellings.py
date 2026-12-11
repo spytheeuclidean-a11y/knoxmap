@@ -785,7 +785,12 @@ def thin_plan(plan: Plan, limit: int) -> int:
             for x in range(plan.width):
                 if row[x] == gone:
                     row[x] = keep
-        plan.rooms[gone - 1].kind = None
+        # The room that stays now spans both: its bounds are what the next
+        # pick reads its size from.
+        rk, rg = plan.rooms[keep - 1], plan.rooms[gone - 1]
+        rk.x0, rk.y0 = min(rk.x0, rg.x0), min(rk.y0, rg.y0)
+        rk.x1, rk.y1 = max(rk.x1, rg.x1), max(rk.y1, rg.y1)
+        rg.kind = None
         _renumber(plan)
         merged += 1
     return merged
