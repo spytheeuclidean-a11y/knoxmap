@@ -107,7 +107,10 @@ def _set_key(text: str, key: str, value: str) -> tuple[str, bool]:
 
 def spawn_regions_lua(name: str, map_folder: str, standalone: bool) -> str:
     """The spawn regions file, named for the map inside and the server out."""
-    rows = [f'        {{ name = "{name}", '
+    from knoxbuild.worldmap import lua_string
+
+    # The title is the mapper's own text: a quote or backslash in it broke the file.
+    rows = [f'        {{ name = {lua_string(str(name))}, '
             f'file = "media/maps/{map_folder}/spawnpoints.lua" }},']
     if not standalone:
         rows.append(f'        {{ name = "{VANILLA_MAP}", '

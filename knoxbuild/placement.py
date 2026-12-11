@@ -703,32 +703,45 @@ SCENERY = (("forest", 34), ("farmland", 26), ("scrub", 12), ("grass", 10),
 
 
 def _clip_to_box(points, width, height):
-    """A line cut to the sheet, as however many runs of it are inside."""
-    def inside(p):
-        return 0 <= p[0] <= width and 0 <= p[1] <= height
+    """A line cut to the sheet, as however many runs of it are inside.
 
-    def cross(a, b):
-        lo, hi = 0.0, 1.0
-        for _ in range(24):
-            mid = (lo + hi) / 2
-            at = (a[0] + (b[0] - a[0]) * mid, a[1] + (b[1] - a[1]) * mid)
-            if inside(at):
-                lo = mid
+    Each segment is clipped on its own (Liang-Barsky), so one that crosses the
+    sheet with both ends outside it - a link road between two maps, whose ends
+    sit on those maps - still counts."""
+    def clip(a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        t0, t1 = 0.0, 1.0
+        for p, q in ((-dx, a[0]), (dx, width - a[0]), (-dy, a[1]), (dy, height - a[1])):
+            if p == 0:
+                if q < 0:
+                    return None
+                continue
+            r = q / p
+            if p < 0:
+                t0 = max(t0, r)
             else:
-                hi = mid
-        return (a[0] + (b[0] - a[0]) * lo, a[1] + (b[1] - a[1]) * lo)
+                t1 = min(t1, r)
+            if t0 > t1:
+                return None
+        return ((a[0] + dx * t0, a[1] + dy * t0), (a[0] + dx * t1, a[1] + dy * t1),
+                t0 > 0, t1 < 1)
 
     out, run = [], []
-    for i, here in enumerate(points):
-        if inside(here):
-            if not run and i:
-                run.append(cross(here, points[i - 1]))
-            run.append(here)
-            continue
-        if run:
-            run.append(cross(run[-1], here))
+    for a, b in zip(points, points[1:]):
+        got = clip(a, b)
+        if got is None:
             if len(run) > 1:
                 out.append(run)
+            run = []
+            continue
+        start, end, entered, left = got
+        if entered or not run:
+            if len(run) > 1:
+                out.append(run)
+            run = [start]
+        run.append(end)
+        if left:
+            out.append(run)
             run = []
     if len(run) > 1:
         out.append(run)

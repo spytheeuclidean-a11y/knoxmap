@@ -187,6 +187,13 @@ class MergingLists(unittest.TestCase):
         self.assertEqual(self.merge("Muldraugh, KY", ["mine"], first=True),
                          "mine;Muldraugh, KY")
 
+class AMapTitleInLua(unittest.TestCase):
+    def test_quotes_and_backslashes_in_the_title_stay_valid_lua(self):
+        from knoxbuild.serverconf import spawn_regions_lua
+        text = spawn_regions_lua('My "Town" \\x', "m", True)
+        self.assertIn(r'name = "My \"Town\" \\x"', text)
+
+
 
 if __name__ == "__main__":
     unittest.main()

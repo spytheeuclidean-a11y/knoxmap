@@ -180,16 +180,23 @@ def rewrite_trees(text: str, available_deciduous: list[str] | None = None,
         for e in entries:
             if not tree.match(e):
                 others[e] = others.get(e, 0) + 1
-        factor = reduce(gcd, [trees, *others.values()])
         species = ever if "fir" in label.lower() else mixed
         mix = mix_for(label)
+        factor = reduce(gcd, [trees, *others.values()])
+        # Reduced by the common factor to keep the list short, then scaled
+        # back up (others with it, so the share of trees holds) until there
+        # is a slot for each size in the mix: a rule of trees alone came down
+        # to one slot, and every tree in it was the same size. The scale
+        # comes from the reduced counts only, so a second run changes nothing.
+        slots = trees // factor
+        scale = -(-len(mix) // slots) if slots < len(mix) else 1
         out = []
-        for slot in range(trees // factor):
+        for slot in range(slots * scale):
             size = SIZE_INDEX[mix[slot % len(mix)]]
             out += [f"{sheet}_{size}" for sheet in species]
         for entry, n in others.items():
-            out += [entry] * (n // factor * len(species))
-        count["n"] += len(out) - sum(others.values()) // factor * len(species)
+            out += [entry] * (n // factor * scale * len(species))
+        count["n"] += len(out) - sum(others.values()) // factor * scale * len(species)
         listed = "\n".join(f"        {e}" for e in out)
         return body[:tiles.start(2)] + listed + body[tiles.end(2):]
 

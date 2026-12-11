@@ -207,5 +207,21 @@ class WhatTheMapRemembers(unittest.TestCase):
         self.assertIn("error", answer.get_json() or {})
 
 
+    def test_a_map_being_generated_or_built_is_not_deleted(self):
+        import json
+        from pathlib import Path
+        from unittest import mock
+        from web import common
+        with tempfile.TemporaryDirectory() as out:
+            folder = Path(out) / "busy"
+            folder.mkdir()
+            (folder / "busy_info.json").write_text("{}", encoding="utf-8")
+            (folder / ".compiling").write_text(json.dumps(
+                {"pid": os.getpid(), "run": "r", "doing": "generated"}), encoding="utf-8")
+            with mock.patch.object(common, "OUTPUT_DIR", Path(out)):
+                answer = A.app.test_client().delete("/api/maps/busy")
+            self.assertEqual(answer.status_code, 409)
+            self.assertTrue(folder.is_dir())
+
 if __name__ == "__main__":
     unittest.main()

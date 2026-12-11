@@ -73,6 +73,15 @@ class PendingSketch(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertNotIn('stopped', response.get_json())
 
+    def test_a_build_that_returns_failure_is_not_stamped_done(self):
+        from knoxbuild import mapstate
+        self.build_patch.stop()
+        with patch('knoxbuild.build.build', return_value=2):
+            response = self.build(EMPTY)
+        self.build_patch.start()
+        self.assertEqual(response.status_code, 500, response.get_json())
+        self.assertNotIn('build', mapstate.read(str(self.map)).get('stages', {}))
+
     def test_build_applies_a_building_drawn_after_terrain_generation(self):
         response = self.build({'type': 'FeatureCollection', 'features': [HOUSE]})
         self.assertEqual(response.status_code, 200, response.get_json())

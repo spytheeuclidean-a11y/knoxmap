@@ -65,7 +65,7 @@ def clean(raw: dict | None) -> dict:
     for value in _as_list(raw.get("removed")):
         try:
             out["removed"].append(int(value))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):      # OverflowError: Infinity
             continue
     for key, ring in _as_dict(raw.get("moved")).items():
         try:
@@ -76,7 +76,7 @@ def clean(raw: dict | None) -> dict:
         for point in _as_list(ring):
             try:
                 lat, lon = float(point[0]), float(point[1])
-            except (TypeError, ValueError, IndexError):
+            except (TypeError, ValueError, IndexError, KeyError):
                 points = []
                 break
             points.append((lat, lon))

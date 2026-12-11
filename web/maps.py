@@ -29,6 +29,21 @@ def api_maps():
     return jsonify({"maps": maps, "current": knoxlog.version()})
 
 
+def _held(map_dir: Path) -> bool:
+    """Whether a Generate or Build (here or in another KnoxMap) holds the
+    map's lock right now (tools/compile_map.claim): deleting the folder
+    under it leaves that job writing into nothing."""
+    import json
+
+    from tools.compile_map import LOCK_FILE, _pid_alive
+
+    try:
+        held = json.loads((map_dir / LOCK_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(held, dict) and _pid_alive(int(held.get("pid") or 0))
+
+
 @bp.route("/api/maps/<map_name>", methods=["GET", "DELETE"])
 def api_map(map_name: str):
     """One map: GET shows its summary; DELETE removes its folder in output/
@@ -41,7 +56,7 @@ def api_map(map_name: str):
         from web.jobs import _COMPILE, _PROGRESS_LOCK
         with _PROGRESS_LOCK:
             compiling = _COMPILE.get(map_dir.name, {}).get("state") in ("running", "stopping")
-        if compiling:
+        if compiling or _held(map_dir):
             return jsonify({"error": "The map is busy. Stop it first."}), 409
 
         # If installed, also clean up the installed mod in ~/Zomboid/mods

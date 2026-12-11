@@ -36,5 +36,23 @@ class MicrosoftBuildings(unittest.TestCase):
             self.assertEqual(f.call_count, 1)
 
 
+class CutShortCaches(unittest.TestCase):
+    """A footprint cache cut short is a cache miss, not an error every run."""
+
+    def test_a_truncated_cache_reads_as_none(self):
+        from generator import overture
+        bbox = (1.0, 2.0, 3.0, 4.0)
+        for module in (msbuildings, overture):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, "c.json.gz")
+                module.save_cache(path, bbox, [{"id": i} for i in range(2000)])
+                self.assertFalse(os.path.exists(path + ".part"))
+                with open(path, "rb") as f:
+                    whole = f.read()
+                with open(path, "wb") as f:
+                    f.write(whole[: len(whole) // 2])
+                self.assertIsNone(module.load_cache(path, bbox), module.__name__)
+
+
 if __name__ == "__main__":
     unittest.main()

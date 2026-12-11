@@ -720,7 +720,7 @@ def write_server_setup(mod_root: str, mod_id: str, name: str,
                 "-- the server, not the map.\n"
                 "function SpawnRegions()\n"
                 "    return {\n"
-                f'        {{ name = "{name}", '
+                f'        {{ name = {_lua_string(name)}, '
                 f'file = "media/maps/{map_folder}/spawnpoints.lua" }},\n'
                 + ("" if standalone else
                    '        { name = "Muldraugh, KY", '

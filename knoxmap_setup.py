@@ -443,15 +443,20 @@ def configure_tools(tools: Path, game: Path | None) -> None:
                    encoding="utf-8")
     say("      editor paths written")
 
+    media = knoxpaths.pz_media_dir(game) if game is not None else None
     if game is None:
         say("      skipped tile extraction - no game folder. Run Setup again once "
             "it is installed.")
+    elif media is None:
+        say(f"      skipped tile extraction - {game} has no media/texturepacks "
+            "folder. Check the game is installed there (or verify its files in "
+            "Steam), then run Setup again.")
     else:
         from tools import extract_tiles, prune_tilesets
 
         # Wherever this system keeps the game's artwork - inside the application
         # bundle on a Mac, in <game>/media everywhere else.
-        packs = knoxpaths.pz_media_dir(game) / "texturepacks"
+        packs = media / "texturepacks"
         tilesets = config_dir / "Tilesets.txt"
         # Start again from the full catalogue, so a sheet pruned by an earlier run
         # (say, before the game was updated) gets another chance to be extracted.

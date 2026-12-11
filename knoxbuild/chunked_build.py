@@ -13,6 +13,7 @@ import math
 import os
 import shutil
 from collections import Counter
+from dataclasses import replace
 
 from PIL import Image
 
@@ -59,6 +60,20 @@ def _split_cells(total_cells: int, parts: int) -> list[tuple[int, int]]:
         out.append((cur * CELL_SIZE, n * CELL_SIZE))
         cur += n
     return out
+
+
+def _split_budget(total: int, weights: list[int]) -> list[int]:
+    """`total` shared out in proportion to `weights`, each part at least 1
+    (0 would mean "no limit" to that part's build)."""
+    weight = sum(weights)
+    if weight <= 0:
+        weights, weight = [1] * len(weights), len(weights)
+    exact = [total * w_ / weight for w_ in weights]
+    out = [int(x) for x in exact]
+    by_remainder = sorted(range(len(weights)), key=lambda i: exact[i] - out[i], reverse=True)
+    for i in by_remainder[:total - sum(out)]:
+        out[i] += 1
+    return [max(1, n) for n in out]
 
 
 def _quadrant_boxes(cells_x: int, cells_y: int, width: int, height: int,
@@ -207,6 +222,15 @@ def build_chunked(
     fence_profile = os.path.join(out_dir, FENCE_TILE_PROFILE)
     fence_dependencies: dict[str, set[str]] = {}
 
+    # max_buildings is for the whole map: each part gets its share of it, by
+    # how many of the map's buildings it holds, or the map ends up parts x N.
+    part_settings = {b[0]: settings for b in boxes}
+    if settings.max_buildings:
+        shares = _split_budget(int(settings.max_buildings),
+                               [len(buckets[b[0]]) for b in boxes])
+        part_settings = {b[0]: replace(settings, max_buildings=n)
+                         for b, n in zip(boxes, shares)}
+
     try:
         for qi, qx0, qy0, qw, qh, hx0, hy0, hw, hh in boxes:
             knoxstop.check(should_stop, "the buildings")
@@ -268,7 +292,7 @@ def build_chunked(
 
             rc = build(
                 q_dir, seed=seed + qi, min_size=min_size, max_size=max_size,
-                settings=settings, should_stop=should_stop, progress=q_say,
+                settings=part_settings[qi], should_stop=should_stop, progress=q_say,
                 _proj_override=sub_proj, _skip_chunked=True, _stitch_out=stitch,
                 _taken=[(x0 - hx0, y0 - hy0, m) for x0, y0, m in taken
                         if x0 < hx0 + hw and y0 < hy0 + hh

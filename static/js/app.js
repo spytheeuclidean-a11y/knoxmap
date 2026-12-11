@@ -2928,7 +2928,7 @@ function renderLandmarks(items) {
       landmarkMarkers.clearLayers();
       L.circleMarker([lat, lon], {
         radius: 8, color: '#ffd23c', weight: 2, fillOpacity: 0.4,
-      }).addTo(landmarkMarkers).bindPopup(li.textContent).openPopup();
+      }).addTo(landmarkMarkers).bindPopup(escapeHtml(li.textContent)).openPopup();
     });
   });
 }

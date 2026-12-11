@@ -559,6 +559,16 @@ class ThePictureOfAMap(unittest.TestCase):
         leftover = [f for f in os.listdir(os.path.join(cache, "world")) if f.endswith(".part")]
         self.assertEqual(leftover, [])
 
+class ClippingALinkRoad(unittest.TestCase):
+    def test_a_road_crossing_the_sheet_with_both_ends_off_it_is_kept(self):
+        from knoxbuild.placement import _clip_to_box
+        self.assertEqual(_clip_to_box([(-10, 50), (110, 50)], 100, 100),
+                         [[(0.0, 50.0), (100.0, 50.0)]])
+        runs = _clip_to_box([(10, 10), (150, 10), (150, 50), (10, 50)], 100, 100)
+        self.assertEqual(runs, [[(10.0, 10.0), (100.0, 10.0)],
+                                [(100.0, 50.0), (10.0, 50.0)]])
+
+
 
 if __name__ == "__main__":
     unittest.main()

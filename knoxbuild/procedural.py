@@ -387,6 +387,9 @@ def cap(items: list[tuple], limit: int, budgets: dict | None = None,
             want = int(budgets.get(key, 0))
             if want > 0:
                 kept |= cap(group, want)
+            else:
+                # A group with no share still keeps its landmarks.
+                kept |= {it[0] for it in group if it[4]}
         return kept
     return _cap_one(items, limit)
 

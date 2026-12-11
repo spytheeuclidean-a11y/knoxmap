@@ -796,7 +796,10 @@ KEPT = {"lot: made", "lot: trimmed to fit", "lot: outline copied from a neighbou
 # moves a footprint off the road where it can (footprint._clear_of) and refuses
 # one that is still more than ROAD_SHARE_MAX road; here the ones that cannot be
 # moved out are dropped up front, while the roads are still lines with a width.
-GAP_FILL_IDS = (-2 * 10**9, 0)     # Overture's and Microsoft's, not the infill's
+# Overture's and Microsoft's (generator/overture.FIRST_ID down), not the
+# infill's below them nor the drawn ones above (-1 down, knoxbuild/build.py
+# _is_user_drawn): a house drawn across a road is the mapper's to keep.
+GAP_FILL_IDS = (-2 * 10**9, -10**9 + 1)
 ROAD_DROP_SHARE = 0.5              # of its own area on a carriageway
 
 

@@ -88,6 +88,14 @@ class SharingOut(unittest.TestCase):
         got = mixer.share_out({f"g{i}": 50 for i in range(20)}, 5)
         self.assertEqual(sum(got.values()), 5)
 
+    def test_kinds_left_out_of_the_mix_fill_what_the_mix_cannot(self):
+        # "house=50,shop=50" with 12 of them on the map and 50 asked for:
+        # the other kinds make up the rest rather than the map stopping at 12.
+        got = mixer.share_out({"house": 10, "shop": 2, "school": 3, "other": 100}, 50,
+                              {"house": 0.5, "shop": 0.5, "school": 0.0, "other": 0.0})
+        self.assertEqual(sum(got.values()), 50)
+        self.assertEqual((got["house"], got["shop"]), (10, 2))
+
     def test_nothing_to_share(self):
         self.assertEqual(mixer.share_out({}, 100), {})
         self.assertEqual(mixer.share_out({"a": 5}, 0), {})
@@ -165,6 +173,13 @@ class TheCeilingItself(unittest.TestCase):
         group_of = {i: ("keep",) if i < 200 else ("drop",) for i in range(400)}
         kept = cap(items, 10, {("keep",): 10}, group_of)
         self.assertTrue(all(i < 200 for i in kept))
+
+    def test_a_group_with_no_budget_keeps_its_landmarks(self):
+        items = self.grid()
+        items[300] = (300, *items[300][1:4], True)          # a police station
+        group_of = {i: ("keep",) if i < 200 else ("drop",) for i in range(400)}
+        kept = cap(items, 10, {("keep",): 10}, group_of)
+        self.assertIn(300, kept)
 
     def test_without_budgets_it_behaves_as_it_always_did(self):
         self.assertEqual(len(cap(self.grid(), 50)), 50)

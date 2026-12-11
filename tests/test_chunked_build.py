@@ -55,6 +55,12 @@ class QuadrantBuildTests(unittest.TestCase):
         self.assertTrue(chunked_build.should_chunk_build(13, 12))
         self.assertTrue(chunked_build.should_chunk_build(16, 16))
 
+    def test_max_buildings_is_shared_out_not_given_to_every_part(self):
+        self.assertEqual(chunked_build._split_budget(300, [10, 10, 10, 10]), [75] * 4)
+        self.assertEqual(sum(chunked_build._split_budget(300, [7, 1, 2, 3])), 300)
+        # 0 would mean "no limit" to a part, so even an empty part gets 1.
+        self.assertEqual(chunked_build._split_budget(10, [5, 0]), [10, 1])
+
     def test_chunk_grid_scales_for_50x50_and_100x100_maps(self):
         self.assertEqual(chunked_build._chunk_grid(16, 16), (2, 2))     # 4 parts
         self.assertEqual(chunked_build._chunk_grid(50, 50), (4, 2))     # 8 parts

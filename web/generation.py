@@ -750,8 +750,15 @@ def api_buildings():
 
         say("Starting", 0.0)
         with redirect_stdout(out):
-            build_buildings(str(map_dir), settings=settings,
-                            should_stop=_stopper(map_dir.name), progress=say)
+            rc = build_buildings(str(map_dir), settings=settings,
+                                 should_stop=_stopper(map_dir.name), progress=say)
+        if rc:
+            # build() says why on stderr and returns non-zero; stamping "build"
+            # here would tell Update the buildings are done when there are none.
+            log.info("buildings %s returned %s; output:\n%s", map_dir.name, rc,
+                     out.getvalue()[-4000:])
+            return failed("Building generation did not finish. Generate the map "
+                          "again, then build its buildings.", 500)
         _set_progress(map_dir.name, stage="buildings-done", note="", fraction=1.0)
     except knoxstop.Stopped:
         return _stopped(map_dir.name, "buildings")
