@@ -62,6 +62,19 @@ class CleanRoadRuns(unittest.TestCase):
         self.assertTrue(np.all(result[0, :2] == C.VEG_NOTHING))
         self.assertEqual(tuple(result[0, 2]), C.TREES)
 
+    def test_rock_fields_on_bare_dirt_survive_the_road_clear(self):
+        import numpy as np
+        from PIL import Image
+        from generator import pz_colors as C
+        from generator.rendering.vegetation import _clear_road_vegetation
+        ground = Image.fromarray(np.array([[C.DIRT] * 4], dtype=np.uint8))
+        vegetation = Image.fromarray(np.array(
+            [[C.ROCKS, C.BOULDERS, C.BUSHES, C.TREES]], dtype=np.uint8))
+        _clear_road_vegetation(vegetation, ground)
+        result = np.array(vegetation)
+        self.assertEqual([tuple(p) for p in result[0, :3]], [C.ROCKS, C.BOULDERS, C.BUSHES])
+        self.assertEqual(tuple(result[0, 3]), C.VEG_NOTHING)
+
     def test_shared_junctions_move_within_the_existing_cap(self):
         roads=[self.road(1,[(10,50),(110,55),(230,60)]),
                self.road(2,[(110,55),(113,180)]),

@@ -62,6 +62,19 @@ class PedestrianAndPlazaRendering(unittest.TestCase):
         self.assertTrue(np.all(land_arr == C.MEDIUM_GRASS, axis=2).any())
         self.assertTrue(np.any(veg_arr != 0))
 
+    def test_planters_on_a_portrait_map_read_the_right_pixels(self):
+        # Taller than wide: the planter check once read land_px[y, x], which
+        # ran off the right edge past the map's width and killed the render.
+        south, west, north, east = 55.07, -3.61, 55.0735, -3.6085
+        proj = Projector.build(south, west, north, east, 1.0)
+        self.assertGreater(proj.height, proj.width)
+        landscape = Image.new("RGB", (proj.width, proj.height), C.PAVING)
+        veg = Image.new("RGB", (proj.width, proj.height), C.VEG_NOTHING)
+        ring_ll = [(south, west), (north, west), (north, east), (south, east), (south, west)]
+        feat = OSMFeature(1, "way", {"highway": "pedestrian", "area": "yes"}, ring_ll)
+        planted = _paint_plaza_planters(veg, landscape, [feat], proj, None)
+        self.assertGreater(planted, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

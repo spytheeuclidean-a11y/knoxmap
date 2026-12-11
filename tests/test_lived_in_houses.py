@@ -23,6 +23,29 @@ class LivedInHouseStructuresTests(unittest.TestCase):
                 inner = (x if dy else y)
                 self.assertTrue(inner in ((0, cw) if dy else (0, ch)), (x, y))
 
+    def test_a_porch_goes_over_the_walk_painted_for_its_own_door(self):
+        # The walk is painted (and claimed) before the porch is tried; the
+        # porch's first row is that walk and its stoop, so it was never free.
+        w = h = 40
+        claimed = bytearray(w * h)
+        sx, sy, dx, dy, px, py = 20, 10, 0, 1, -1, 0
+        walk = [(sx, sy + v) for v in range(6)]
+        own = set(walk) | {(sx - 1, sy), (sx + 1, sy)}
+        for x, y in own:
+            claimed[y * w + x] = 1
+
+        def free(x, y):
+            return not claimed[y * w + x]
+
+        placed = []
+        for seed in range(40):
+            out = []
+            yards._add_front_porch(sx, sy, dx, dy, px, py, 10, 8, free,
+                                   bytearray(claimed), bytearray(w * h), w, h, set(),
+                                   random.Random(seed), out, own=own)
+            placed.append(bool(out))
+        self.assertTrue(any(placed))
+
     def test_carport_and_porch_pass_validate_tbx(self):
         structures_out = []
         top = [(10 + x, 20 + y) for y in range(5) for x in range(3)]

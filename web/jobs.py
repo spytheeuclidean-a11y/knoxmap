@@ -92,7 +92,7 @@ def stop_all() -> None:
     log.info("stop: every job, the window has closed")
 
 
-def _hold(map_dir, doing: str):
+def _hold(map_dir, doing: str, fresh: bool = True):
     """Take the map's lock for the length of this request, so a second KnoxMap
     process cannot generate, build or compile the same map alongside it
     (tools/compile_map.claim). Returns the reply to send instead when another
@@ -108,6 +108,11 @@ def _hold(map_dir, doing: str):
         claim(map_dir, run, doing)
     except RuntimeError as exc:
         return failed(str(exc), 409)
+    # A Stop pressed after the last job on this map had finished is still on
+    # the list; it was not meant for this one. Not for a step inside a job
+    # (Build regenerating first), whose Stop is meant for the whole job.
+    if fresh:
+        _done_stopping(map_dir.name)
 
     @after_this_request
     def _let_go(response):

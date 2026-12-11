@@ -26,6 +26,7 @@ from .fences import FENCE_TILE_DEPENDENCIES, FENCE_TILE_PROFILE
 from .population import build_spawn_map, official_population, save_footprints
 from .settings import Settings
 from .world import CELL_SIZE, Placement, origin, render_pzw, set_origin
+from .zones import Zoning
 
 BUILD_CHUNK_MIN_CELLS = 144  # > 12x12 cells (3600x3600 tiles)
 HALO_TILES = 64
@@ -194,7 +195,8 @@ def build_chunked(
     src_veg = os.path.join(out_dir, f"{map_name}_veg.bmp")
     src_hier = os.path.join(out_dir, f"{map_name}_road_hierarchy.bmp")
     # _knoxdata.json carries the map's country, which each part reads for its regional profile.
-    sidecars = ["_areas.geojson", "_points.json", "_knoxdata.json"]
+    # _zones.json is in lon/lat, so each part projects the hand-drawn zones into its own window.
+    sidecars = ["_areas.geojson", "_points.json", "_knoxdata.json", "_zones.json"]
     if apartment_plans:
         # Plans need the same pedestrian network and OSM entrances/shops in
         # each part, with the sub-projector translating them into its window.
@@ -376,7 +378,7 @@ def build_chunked(
         # Global spawn map, paper map, .pzw, and CSVs.
         spawn_img, pop = build_spawn_map(
             all_peopled, proj.width, proj.height, info["meters_per_tile"],
-            src_bmp, settings, None,
+            src_bmp, settings, Zoning.load(out_dir, map_name, proj, settings),
         )
         knoxfiles.save(spawn_img, os.path.join(out_dir, f"{map_name}_ZombieSpawnMap.bmp"),
                        format="BMP")

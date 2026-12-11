@@ -54,6 +54,25 @@ class PendingSketch(unittest.TestCase):
             'mapName': 'test', 'settings': self.settings,
             'sketch': sketch, 'drawnOnly': True})
 
+    def test_regenerating_without_saying_keeps_a_drawn_only_map_drawn_only(self):
+        # Update/Upgrade post /api/generate without the form's drawnOnly box.
+        again = {k: v for k, v in self.initial.items() if k != 'drawnOnly'}
+        with patch.object(generation.osm, 'load_cache',
+                          side_effect=AssertionError('fetched OSM')) as load:
+            response = self.client.post('/api/generate', json=again)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        load.assert_not_called()
+        info = json.loads((self.map / 'test_info.json').read_text())
+        self.assertTrue(info['drawn_only'])
+
+    def test_a_stop_left_over_from_a_finished_job_does_not_stop_the_next(self):
+        from web import jobs
+        jobs._STOPPING.add('test')          # Stop pressed after the last job ended
+        self.addCleanup(jobs._STOPPING.discard, 'test')
+        response = self.client.post('/api/generate', json=self.initial)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertNotIn('stopped', response.get_json())
+
     def test_build_applies_a_building_drawn_after_terrain_generation(self):
         response = self.build({'type': 'FeatureCollection', 'features': [HOUSE]})
         self.assertEqual(response.status_code, 200, response.get_json())

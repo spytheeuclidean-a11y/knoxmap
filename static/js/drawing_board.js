@@ -1357,13 +1357,19 @@ function zonesSync() {
   drawZoneEditor();
 }
 
+// Why this map's zones did not load, or null: Save would overwrite them.
+let zoneLoadFailed = null;
+
 async function loadZones(mapName) {
   const request = mapOpenRequest;
   const items = [];
+  let failed = null;
   if (mapName) {
     await loadZoneMeta();
     try {
-      const data = await (await fetch(`/api/zones/${encodeURIComponent(mapName)}`)).json();
+      const res = await fetch(`/api/zones/${encodeURIComponent(mapName)}`);
+      const data = await res.json();
+      if (!res.ok) throw apiError(data, res);
       for (const z of data.zones || []) {
         items.push({
           kind: 'zone',
@@ -1372,13 +1378,18 @@ async function loadZones(mapName) {
                   wall_style: z.wall_style, presets: z.presets },
         });
       }
-    } catch { /* a map with no zones simply has none */ }
+    } catch (err) {
+      // Not "no zones": saving this empty list would wipe the map's real ones.
+      failed = err.message || 'The zones could not be read.';
+    }
   }
   if (request !== mapOpenRequest || mapName !== currentMap) return;
+  zoneLoadFailed = failed;
   zoneLoading = true;
   zoneEd.replace(items);
   zoneLoading = false;
   zoneDirty(false);
+  if (failed) zoneNote(`${failed} Saving is off until the map's zones load.`);
 }
 
 document.getElementById('zoneDraw').addEventListener('click', () => {
@@ -1421,6 +1432,10 @@ document.getElementById('zoneSave').addEventListener('click', async () => {
   const target = openedMap;
   if (!target) {
     zoneNote('Open or generate a map first: zones are saved beside one.');
+    return;
+  }
+  if (zoneLoadFailed) {
+    zoneNote(`${zoneLoadFailed} Open the map again before saving zones.`);
     return;
   }
   try {

@@ -330,7 +330,9 @@ def _stage(release: dict, chosen: bool) -> None:
                 ", chosen in the window" if chosen else "")
     UPDATE_DIR.mkdir(exist_ok=True)
     target = UPDATE_DIR / asset["name"]
-    partial = target.with_suffix(".part")
+    # The extension stays last: _Bundle tells a tarball from a zip by it, and
+    # with_suffix(".part") turned "x.tar.gz" into "x.tar.part", read as a zip.
+    partial = target.with_name(".part-" + target.name)
     h = hashlib.sha256()
     with requests.get(asset["browser_download_url"], headers={"User-Agent": USER_AGENT},
                       stream=True, timeout=60) as dl:
