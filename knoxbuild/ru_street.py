@@ -209,7 +209,8 @@ def _bus_stop(g: _Grid, x: int, y: int, mod: bool) -> bool:
         return False
     for k, (a, b) in enumerate(run):
         g.put(a, b, corner if k == 0 and (dy > 0 or dx > 0) else (back if dy else wall))
-    g.put(*sign, _sheet("rus_bus_stop", BUS_SIGN["y" if dy else "x"]))
+    # the road is north or south of the stop (dy): it runs along x
+    g.put(*sign, _sheet("rus_bus_stop", BUS_SIGN["x" if dy else "y"]))
     return True
 
 
