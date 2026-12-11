@@ -720,7 +720,7 @@ def _paint_plaza_planters(veg: Image.Image, landscape: Image.Image,
                 gy - 2:gy + 5, gx - 2:gx + 5
             ].any():
                 continue
-            if not all(land_px[gy + dy, gx + dx] == C.PAVING
+            if not all(land_px[gx + dx, gy + dy] == C.PAVING
                        for dy in range(-1, 4) for dx in range(-1, 4)):
                 continue
             rng = random.Random((gx * 73856093) ^ (gy * 19349663) ^ 0x51A2A)

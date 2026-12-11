@@ -1077,6 +1077,7 @@ def main(argv: list[str]) -> int:
         check_osm_cache(check, work)
         check_windows_open(check)
         check_trees_are_trees(check)
+        check_plaza_planters(check)
         check_shared_buildings(check, work)
         check_config_file(check, work)
         check_install_clears(check, work)
@@ -1379,7 +1380,7 @@ if __package__:                      # imported as tools.selftest
         check_big_bitmaps, check_car_park_stalls, check_ground_shares,
         check_long_streets, check_no_size_wall, check_prop_lattice,
         check_repeatable_seeds, check_straight_roads, check_street_angle,
-        check_street_zombies, check_trees_are_trees,
+        check_street_zombies, check_trees_are_trees, check_plaza_planters,
     )
     from .selftest_suite.web_presets import (  # noqa: E402
         check_box_any, check_config_file, check_flat_selection, check_health,
@@ -1412,7 +1413,7 @@ else:                                # run as a script
         check_big_bitmaps, check_car_park_stalls, check_ground_shares,
         check_long_streets, check_no_size_wall, check_prop_lattice,
         check_repeatable_seeds, check_straight_roads, check_street_angle,
-        check_street_zombies, check_trees_are_trees,
+        check_street_zombies, check_trees_are_trees, check_plaza_planters,
     )
     from selftest_suite.web_presets import (  # noqa: E402
         check_box_any, check_config_file, check_flat_selection, check_health,
