@@ -13,7 +13,7 @@ from flask import Blueprint, jsonify, request, send_file
 from generator import osm, places
 
 from web.checks import BIG_LANDMARK_KM2
-from web.common import CACHE_DIR, _bbox_area_km2, _json_body, log
+from web.common import CACHE_DIR, _bbox_area_km2, _json_body, failed, log
 
 bp = Blueprint("geo", __name__)
 
@@ -424,10 +424,10 @@ def api_pbf_check():
         from generator import extract
         path = extract.local_path()      # the one picked, env or settings
     bbox = body.get("bbox")
-    if isinstance(bbox, list) and len(bbox) == 4:
-        bbox = tuple(float(v) for v in bbox)
-    else:
-        bbox = None
+    try:
+        bbox = tuple(float(v) for v in bbox) if isinstance(bbox, list) and len(bbox) == 4 else None
+    except (TypeError, ValueError):
+        return failed("The bbox must be four numbers.", 400)
     limit = body.get("limit")
     kwargs = {"limit": int(limit)} if isinstance(limit, int) and limit > 0 else {}
     result = pbfcheck.check(path, bbox=bbox, **kwargs)

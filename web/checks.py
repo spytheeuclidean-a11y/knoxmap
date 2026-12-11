@@ -150,7 +150,8 @@ def _normalise_bbox(south: float, west: float, north: float,
     """
     south = max(-85.05, min(85.05, south))
     north = max(-85.05, min(85.05, north))
-    west, east = _wrap_lon(west), _wrap_lon(east)
+    # East folds into (-180, 180] so a box ending on the date line keeps 180.
+    west, east = _wrap_lon(west), -_wrap_lon(-east)
     if not south < north:
         return (south, west, north, east), "BBox is degenerate."
     if west == east:

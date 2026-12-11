@@ -223,5 +223,29 @@ class WhatTheMapRemembers(unittest.TestCase):
             self.assertEqual(answer.status_code, 409)
             self.assertTrue(folder.is_dir())
 
+    def test_a_map_still_compiling_is_not_installed(self):
+        from pathlib import Path
+        from web import common, jobs
+        with tempfile.TemporaryDirectory() as out:
+            folder = Path(out) / "busy"
+            folder.mkdir()
+            (folder / "busy_info.json").write_text("{}", encoding="utf-8")
+            with mock.patch.object(common, "OUTPUT_DIR", Path(out)), \
+                    mock.patch.dict(jobs._COMPILE, {"busy": {"state": "running"}}):
+                answer = A.app.test_client().post("/api/install", json={"mapName": "busy"})
+            self.assertEqual(answer.status_code, 409)
+
+    def test_a_bbox_that_is_not_numbers_is_a_refusal(self):
+        answer = A.app.test_client().post("/api/tools/pbf/check",
+                                          json={"path": "x.pbf", "bbox": ["a", 1, 2, 3]})
+        self.assertEqual(answer.status_code, 400)
+
+    def test_a_box_ending_on_the_date_line_is_not_said_to_cross_it(self):
+        from web.checks import _normalise_bbox
+        box, why = _normalise_bbox(-10.0, 170.0, 10.0, 180.0)
+        self.assertIsNone(why)
+        self.assertEqual(box, (-10.0, 170.0, 10.0, 180.0))
+        self.assertEqual(_normalise_bbox(1.0, 747.0, 2.0, 748.0)[0], (1.0, 27.0, 2.0, 28.0))
+
 if __name__ == "__main__":
     unittest.main()

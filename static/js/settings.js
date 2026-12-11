@@ -270,14 +270,16 @@ function forestPreview(card, group) {
   const img = fig.querySelector('img');
   const keys = groupKeys(group).filter(k => !NOT_IN_PREVIEW.has(k));
   let timer = null;
+  let asked = 0;
   const refresh = () => {
+    const ask = ++asked;
     const q = new URLSearchParams();
     for (const key of keys) {
       const el = card.querySelector(`[data-key="${key}"]`);
       if (el && el.value !== '') q.set(key, el.value);
     }
     const next = new Image();
-    next.onload = () => { img.src = next.src; };
+    next.onload = () => { if (ask === asked) img.src = next.src; };   // a slower, older one loses
     next.src = `/api/forest-preview?${q}`;
   };
   card.addEventListener('input', e => {
@@ -466,6 +468,7 @@ function differs(el, want) {
   if (el.type === 'checkbox') return el.checked !== !!want;
   if (el.tagName === 'SELECT') return el.value !== String(want);
   if (el.value.trim() === '') return false;
+  if (typeof want !== 'number') return el.value.trim() !== String(want);   // a text setting
   return Math.abs(parseFloat(el.value) - Number(want)) > 1e-9;
 }
 

@@ -53,6 +53,7 @@
     const crsSimple = map.options.crs === L.CRS.Simple;
 
     let kind = null, handler = null, picked = null, editing = false;
+    let starting = false;     // true while our own handler fires DRAWSTART
     let rect = false, geometry = null;
     let history = [], at = -1, rev = 0;
     let clipboard = null, pasteCount = 0;
@@ -367,7 +368,8 @@
       else if (geom === 'area') {
         handler = new L.Draw.Polygon(map, { allowIntersection: false, shapeOptions });
       } else handler = new L.Draw.Marker(map, {});
-      handler.enable();
+      starting = true;
+      try { handler.enable(); } finally { starting = false; }
       if (o.palette) {
         for (const b of o.palette.querySelectorAll('.sketch-pick')) {
           b.classList.toggle('on', b.dataset.kind === k);
@@ -482,6 +484,7 @@
     at = 0;
 
     return {
+      starting: () => starting,
       group, start, stop, claim, commit, add, remove, clear, replace, each, copy, paste, duplicate,
       undo, redo, pick, setEditing, setRect, nudge, measure,
       get kind() { return kind; },

@@ -357,7 +357,11 @@ const fx = (() => {
     const box = $('#updateNote');
     if (!box) return;
     let st;
-    try { st = await (await fetch('/api/update')).json(); } catch (_) { return; }
+    try { st = await (await fetch('/api/update')).json(); } catch (_) {
+      // One failed ask (a busy server, a restart) must not end the watching.
+      setTimeout(() => watchUpdates(round + 1), round < 20 ? 30 * 1000 : 10 * 60 * 1000);
+      return;
+    }
     versionDot(st.state === 'ready' ? 'ready'
                : (st.latest && st.latest !== st.current ? 'new' : ''), st.latest);
     if (st.state === 'ready') {

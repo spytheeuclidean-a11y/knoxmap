@@ -554,7 +554,9 @@ map.on(L.Draw.Event.CREATED, (e) => {
 // palette and the zone tool each arm one, and two armed at once would both
 // answer the same clicks. Whichever started last wins.
 map.on(L.Draw.Event.DRAWSTART, () => {
-  const mine = [sketchEd, zoneEd].find(e => e.kind);
+  // Neither editor starting means the area toolbar did: both editors let go,
+  // or the area they were armed for would be claimed as a sketch shape.
+  const mine = [sketchEd, zoneEd].find(e => e.starting());
   for (const e of [sketchEd, zoneEd]) if (e !== mine) e.stop();
 });
 
@@ -1850,6 +1852,9 @@ async function updateMap(mapOrName, btn) {
   const mapName = m.mapName;
   const needs = Array.isArray(m.needs) ? m.needs : [];
   const idleLabel = needs.length ? 'Upgrade' : 'Update';
+  // It runs the same steps as the cards, so it holds the same one-job lock.
+  if (busyElsewhere(null)) return;
+  runningMap = mapName;
   const row = btn.closest('li');
   const rowButtons = row?.querySelectorAll ? [...row.querySelectorAll('button')] : [btn];
   for (const b of rowButtons) b.disabled = true;
@@ -1880,6 +1885,7 @@ async function updateMap(mapOrName, btn) {
       btn.textContent = idleLabel;
     } finally {
       shown.remove();
+      if (runningMap === mapName) runningMap = null;
     }
     return;
   }
@@ -1905,6 +1911,7 @@ async function updateMap(mapOrName, btn) {
   } finally {
     stop();
     shown.remove();
+    if (runningMap === mapName) runningMap = null;
   }
 }
 
@@ -2416,11 +2423,14 @@ async function runAuto() {
   for (const [message, failure, run] of steps) {
     status.className = '';
     status.textContent = message;
+    const stopsBefore = stopsAsked;
     const ok = await run();
     if (!stillHere()) return;
     if (!ok) {
-      status.className = 'error';
-      status.textContent = failure;
+      // Stop pressed during the step: that is not a failure.
+      const stopped = stopsAsked !== stopsBefore;
+      status.className = stopped ? '' : 'error';
+      status.textContent = stopped ? 'Auto mode stopped.' : failure;
       return;
     }
   }
@@ -2484,6 +2494,7 @@ function showGapFill(data, status) {
 // map name, so pressing the step again starts the same map over.
 
 let stoppingMap = null;
+let stopsAsked = 0;         // counts Stop presses, so Auto can tell a stop from a failure
 
 function showStop(mapName) {
   stoppingMap = null;
@@ -2500,6 +2511,7 @@ let runningMap = null;
 async function requestStop() {
   if (!runningMap || stoppingMap === runningMap) return;
   stoppingMap = runningMap;
+  stopsAsked += 1;
   document.querySelectorAll('[data-stop]').forEach(b => {
     b.disabled = true;
     b.textContent = 'Stopping…';

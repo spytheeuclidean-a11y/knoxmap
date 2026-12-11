@@ -426,7 +426,7 @@ def api_iso_delete(name: str):
     map_dir = _map_dir(name)
     if map_dir is None:
         return jsonify({"error": "Unknown map."}), 404
-    data = request.get_json(silent=True) or {}
+    data = _json_body()
     mode = str(data.get("mode") or "").strip().lower()
     box = data.get("box")
     pics_dir = map_dir / "pictures"

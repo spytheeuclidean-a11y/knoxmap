@@ -466,9 +466,11 @@ function sayIfInstallable() {
 
 async function putMapAt(body) {
   if (!currentMap) { placeNote('Open or generate a map first.', true); return; }
+  const target = currentMap;
   try {
-    const res = await fetch(`/api/placement/${encodeURIComponent(currentMap)}`, body);
+    const res = await fetch(`/api/placement/${encodeURIComponent(target)}`, body);
     const out = await res.json();
+    if (currentMap !== target) return;      // the answer is for a map no longer open
     if (!res.ok) throw apiError(out, res);
     placeWorld = out;
     placePicked = null;
@@ -487,6 +489,7 @@ async function putMapAt(body) {
       fx.toast('ok', 'Map placed', `It will be built at cell ${out.map.x},${out.map.y}.`);
     }
   } catch (err) {
+    if (currentMap !== target) return;
     placeFields();      // a refused change leaves the checkbox as it really is
     placeNote(err.message, true);
   }
