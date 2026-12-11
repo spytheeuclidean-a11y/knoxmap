@@ -128,5 +128,26 @@ class ChunkedVegetationTests(unittest.TestCase):
             self.assertGreater(planted, 0)
 
 
+    def test_plaza_planters_are_the_same_in_a_chunk(self):
+        from generator.rendering.noise import global_tile_offset
+
+        def paint(size, off):
+            ring = [(-off, -off), (-off, 300 - off), (300 - off, 300 - off), (300 - off, -off),
+                    (-off, -off)]
+            plaza = OSMFeature(osm_id=1, kind="way", tags={"highway": "pedestrian", "area": "yes"},
+                               geometry=ring)
+            veg = Image.new("RGB", (size, size), C.VEG_NOTHING)
+            land = Image.new("RGB", (size, size), C.PAVING)
+            with global_tile_offset(off, off):
+                V._paint_plaza_planters(veg, land, [plaza], self.proj, None)
+            return np.asarray(veg)
+
+        whole = paint(300, 0)
+        part = paint(120, 37)
+        self.assertTrue((whole[37 + 20:37 + 100, 37 + 20:37 + 100]
+                         == part[20:100, 20:100]).all())
+        self.assertTrue((part != C.VEG_NOTHING).any())
+
+
 if __name__ == "__main__":
     unittest.main()

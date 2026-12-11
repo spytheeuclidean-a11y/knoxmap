@@ -883,7 +883,8 @@ def _back_sheds(buckets: dict, vegetation_feats: list, building_feats: list,
     in Russia, Belarus and Kazakhstan a bigger one, well back on most plots.
     """
     british = country == "GB"
-    if country in RU_COUNTRIES:
+    in_metres = country in RU_COUNTRIES       # RU setbacks are metres; the others tiles at 1 m/tile
+    if in_metres:
         house_m2, share, size_m, setbacks = (RU_SHED_HOUSE_M2, RU_SHED_SHARE,
                                              RU_SHED_SIZE_M, RU_SHED_SETBACKS)
     else:
@@ -943,7 +944,7 @@ def _back_sheds(buckets: dict, vegetation_feats: list, building_feats: list,
         # Allow for the house and shed footprints snapping to the tile grid.
         # On coarse maps keep the clearance in tiles, so it cannot shrink to a single tile.
         for setback in setbacks:
-            depth = back + setback * max(1.0, k)
+            depth = back + (setback if in_metres else setback * max(1.0, k))
             x = c.x + nx * depth + tx * side
             y = c.y + ny * depth + ty * side
             corners = [(x - tx * w / 2, y - ty * w / 2),

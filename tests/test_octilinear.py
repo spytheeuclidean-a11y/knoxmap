@@ -133,5 +133,13 @@ class StraighteningKnowsWhenToStop(unittest.TestCase):
         self.assertEqual(_tidy(_de_dogleg(stepped)), [(0, 0), (30, 30)])
 
 
+    def test_the_leg_after_a_moved_run_stays_octilinear(self):
+        from generator.octilinear import _de_dogleg
+        out = _de_dogleg([(0, 0), (0, 1), (5, 1), (8, 4)])
+        for a, b in zip(out, out[1:]):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            self.assertTrue(dx == 0 or dy == 0 or abs(dx) == abs(dy), out)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -24,7 +24,7 @@ import math
 
 from .. import pz_colors as C
 from .geometry import _feature_coords_px, _is_polygon
-from .widths import _way_width_m
+from .widths import MIN_ROAD_TILES, _way_width_m
 
 CROSSWALK_TILES = 2        # how deep along the street the stripes run
 CROSSWALK_MIN_TILES = 4.5  # a lane narrower than this is not painted
@@ -59,7 +59,9 @@ def _street_ways(buckets, proj) -> list[tuple[list[tuple[float, float]], float]]
                 continue
             if str(tags.get("layer", "0")).strip() not in ("", "0"):
                 continue
-            width = _way_width_m(feat, cat) / proj.meters_per_tile
+            # As wide as the road is drawn: never under its floor in tiles
+            # (at 2 m a tile a 6 m street is drawn 6 tiles wide, not 3).
+            width = max(_way_width_m(feat, cat) / proj.meters_per_tile, MIN_ROAD_TILES.get(cat, 0))
             if width < CROSSWALK_MIN_TILES:
                 continue
             for ring in _feature_coords_px(feat, proj):

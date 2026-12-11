@@ -54,6 +54,14 @@ class JunctionDetection(unittest.TestCase):
         ways = crossings._street_ways(buckets, projection())
         self.assertEqual(crossings.junction_points(ways), [(20.0, 20.0)])
 
+    def test_streets_keep_their_drawn_width_at_two_metres_a_tile(self):
+        # A 6 m street is 3 tiles at 2 m a tile, but it is drawn at the road's floor.
+        _vegetation, _ground, buckets = cross_junction()
+        streets = [osm.OSMFeature(f.osm_id, "way", {"highway": "residential"}, f.geometry)
+                   for f in buckets["road_medium"]]
+        coarse = SimpleNamespace(meters_per_tile=2.0, to_px=projection().to_px)
+        self.assertEqual(len(crossings._street_ways({"road_minor": streets}, coarse)), 4)
+
     def test_a_street_split_in_line_is_not_a_junction(self):
         _vegetation, _ground, buckets = cross_junction(split=False)
         ways = crossings._street_ways(buckets, projection())
