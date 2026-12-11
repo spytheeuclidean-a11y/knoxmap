@@ -43,5 +43,25 @@ class NoMapTools(unittest.TestCase):
         self.assertIn("if tools_dir is None:", source)
 
 
+
+class HalfWrittenCells(unittest.TestCase):
+    def test_a_header_without_its_pack_is_cleared_for_the_rerun(self):
+        import tempfile
+        from pathlib import Path
+
+        from tools import compile_map
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "town"
+            lots = project / "lots"
+            lots.mkdir(parents=True)
+            for name, data in (("1_1.lotheader", b"h"), ("world_1_1.lotpack", b"p"),
+                               ("2_1.lotheader", b"h"), ("3_1.lotheader", b"h"),
+                               ("world_3_1.lotpack", b"")):
+                (lots / name).write_bytes(data)
+            with mock.patch.object(knoxpaths, "mapping_tools_dir", return_value=None):
+                compile_map.clear_stale(project)
+            self.assertEqual(sorted(p.name for p in lots.glob("*.lotheader")), ["1_1.lotheader"])
+
+
 if __name__ == "__main__":
     unittest.main()

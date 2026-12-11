@@ -53,6 +53,39 @@ def tile_name(lat: float, lon: float) -> str:
     return f"USGS_13_{_cell(lat, lon)}.tif"
 
 
+def _tiles(bbox) -> list[tuple[float, float]]:
+    """A (lat, lon) inside each 1-degree tile the box touches, centre first."""
+    s, w, n, e = bbox
+    out, seen = [], set()
+    for lat, lon in [((s + n) / 2.0, (w + e) / 2.0), (s, w), (s, e), (n, w), (n, e)]:
+        cell = _cell(lat, lon)
+        if cell not in seen:
+            seen.add(cell)
+            out.append((lat, lon))
+    return out
+
+
+def _mosaic(paths, bbox, width: int, height: int):
+    """The box sampled from every tile that covers part of it, one value a map
+    tile; NaN where no tile reaches."""
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_bounds
+    from rasterio.warp import Resampling, reproject
+
+    s, w, n, e = bbox
+    out = np.full((height, width), np.nan, dtype="float32")
+    for path in paths:
+        with rasterio.open(path) as src:
+            part = np.full((height, width), np.nan, dtype="float32")
+            reproject(rasterio.band(src, 1), part,
+                      src_nodata=src.nodata, dst_nodata=np.nan,
+                      dst_transform=from_bounds(w, s, e, n, width, height),
+                      dst_crs=src.crs, resampling=Resampling.average)
+        out = np.where(np.isnan(out), part, out)
+    return out
+
+
 class Elevation3DEP(DatasetSource):
     name = "elevation_3dep"
     license = "USGS 3DEP (public domain)"
@@ -74,32 +107,29 @@ class Elevation3DEP(DatasetSource):
                 / tile_name((s + n) / 2.0, (w + e) / 2.0)).exists()
 
     def fetch(self, bbox, cache_dir=None, progress_cb=None):
+        """Every tile the box touches (a box across a degree line needs two
+        or four); the one under the centre is returned."""
+        return self._fetch_all(bbox, progress_cb)[0]
+
+    def _fetch_all(self, bbox, progress_cb=None) -> list:
         root = cache.DATASET_DIR / "3dep"
-        s, w, n, e = bbox
-        lat = (s + n) / 2.0
-        lon = (w + e) / 2.0
-        name = tile_name(lat, lon)
-        path = root / name
-        if not cache.fresh(path, TTL_DAYS):
-            folder = _cell(lat, lon)
-            cache.download(f"{BASE}/{folder}/{name}", path, progress_cb=progress_cb)
-        return path
+        paths = []
+        for lat, lon in _tiles(bbox):
+            name = tile_name(lat, lon)
+            path = root / name
+            if not cache.fresh(path, TTL_DAYS):
+                cache.download(f"{BASE}/{_cell(lat, lon)}/{name}", path, progress_cb=progress_cb)
+            paths.append(path)
+        return paths
 
     def build_layer(self, ctx) -> Layer:
         """One elevation sample per map tile, normalised and clamped."""
         import numpy as np
-        import rasterio
-        from rasterio.windows import from_bounds
 
-        path = self.fetch(ctx.bbox)
         proj = getattr(ctx, "proj", None)
         width = getattr(proj, "width", 256)
         height = getattr(proj, "height", 256)
-        s, w, n, e = ctx.bbox
-        with rasterio.open(path) as src:
-            data = src.read(1, window=from_bounds(w, s, e, n, src.transform),
-                            out_shape=(height, width), resampling=rasterio.enums.Resampling.average)
-        metres = np.asarray(data, dtype="float32")
+        metres = _mosaic(self._fetch_all(ctx.bbox), ctx.bbox, width, height)
         finite = metres[np.isfinite(metres)]
         if finite.size == 0:
             return Layer(metres=None)
