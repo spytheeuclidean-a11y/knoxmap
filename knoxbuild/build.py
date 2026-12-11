@@ -394,7 +394,8 @@ def row_units(fp, special: str | None, btag: str, n_uses: int,
         unit = max(1, int(round(frontage / metres_per_tile)))
         # split_at drops any piece under MIN_ROOM_SIDE, so a 3.5 m cut at a
         # metre a tile (4 tiles) would drop them all; RU holds the cut to a
-        # room's width instead. GB keeps its 5 m cut exactly as it was.
+        # room's width instead. GB keeps its 5 m cut, except that split_row
+        # never cuts a unit narrower than a room (a short row gets wider units).
         return _cut_big(split_row(fp, unit,
                                   min_unit=MIN_ROOM_SIDE if region == "ru" else 1),
                         metres_per_tile, max_side)

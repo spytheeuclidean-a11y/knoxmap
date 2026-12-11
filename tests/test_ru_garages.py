@@ -51,8 +51,9 @@ class RussianGarages(unittest.TestCase):
                                          region="gb")), [(5, 6, 30)] * 7)
         self.assertEqual(shape(row_units(footprint(60, 8), "garage", "garages", 0, 1.0,
                                          region="gb")), [(5, 8, 40)] * 12)
+        # 14 tiles used to be 5 + (4, dropped) + 5, a hole in the row (bug hunt #24).
         self.assertEqual(shape(row_units(footprint(14, 6), "garage", "garages", 0, 1.0,
-                                         region="gb")), [(5, 6, 30)] * 2)
+                                         region="gb")), [(7, 6, 42)] * 2)
 
     def test_no_region_is_unchanged(self):
         self.assertEqual(shape(row_units(footprint(35, 6), "garage", "garages", 0, 1.0)),

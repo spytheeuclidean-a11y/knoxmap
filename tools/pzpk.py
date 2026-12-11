@@ -39,9 +39,8 @@ def read_pack(path) -> tuple[list[Tile], list[Image.Image]]:
     for index in range(atlases):
         length, = struct.unpack_from("<I", data, pos)
         pos += 4
-        # The length covers the atlas number too ("Tiles2x0" is 8). Reading
+        # The name's length covers the atlas number too ("Tiles2x0" is 8). Reading
         # digits past it ate the tile count when its low byte was 0x30-0x39.
-        name = data[pos:pos + length].decode("ascii")
         pos += length
         count, = struct.unpack_from("<I", data, pos)
         pos += 4

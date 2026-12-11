@@ -1,3 +1,33 @@
+## Unreleased
+
+- **Bug hunt: about 80 fixes from a full audit of the code.** Most of them
+  come with a test that fails without the fix.
+  - **Generated maps change.** Most houses now get the front porch meant for
+    about half of them (the front walk used to block it every time). Seats
+    beside a sofa follow it and one in front faces it. A short row of GB
+    lock-up garages is cut into wider units instead of leaving a gap. Rock
+    fields and tundra scrub stay on bare dirt. A tree rule keeps its size mix.
+  - **Maps and sheets.** A sheet now reads its roads from the correct edge of
+    the map. A chunked build shares `max_buildings` across its parts and
+    copies drawn zones to every part. Drawn shapes are no longer dropped as
+    if they were footprints. Update/Upgrade keeps a drawn-only map drawn-only.
+  - **Files that were overwritten or left broken.** An unreadable map state or
+    config is no longer written over. A failed zones load can no longer let
+    Save wipe the saved zones. Caches, the paper map and the worldmap `.bin`
+    are written whole. The server `.ini` keeps its own line endings. A rebuild
+    without a gun cache removes the old one. An updater rollback no longer
+    deletes a file it could not back up.
+  - **The window.** Fixes for answers that arrived after a map switch
+    (placement, pictures), a Stop that carried over to the next job, Ctrl+W
+    on Home, Ctrl+Z undoing in two editors at once, Auto mode reporting a
+    Stop as a failure, and Upgrade running beside another job.
+  - **Tools and setup.** `compile_map` exits 2 when batches failed. Texture
+    packs with 48-57 tiles in an atlas are read correctly. The map tools zip
+    is checked against GitHub's fingerprint. `setup.sh` reports missing
+    modules again. knoxroute no longer opens a console window. A corrupt lot
+    pack is refused instead of using all the memory.
+  - `max_basement_depth` now also caps large buildings and installations.
+
 ## 1.8.7.6.1
 
 - **A map with a pier on it no longer fails to generate**
