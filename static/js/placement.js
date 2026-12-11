@@ -304,14 +304,15 @@ async function loadPlacement(mapName, layout) {
   try {
     layout ??= await (await fetch(`/api/placement/${encodeURIComponent(mapName)}`)).json();
   } catch {
-    return;                     // the step simply shows nothing about place
+    layout = null;              // the step simply shows nothing about place
   }
   if (request !== placementRequest || currentMap !== mapName) return;
-  placeWorld = layout;
-  if (placeWorld.error) { placeWorld = null; return; }
+  // Forget the last map's layout and corner even on failure: Apply must never post them for this map.
   placePicked = null;
   placeRoad = [];
   placeDrawingRoad = false;
+  placeWorld = layout && !layout.error ? layout : null;
+  if (!placeWorld) return;
   placeLinkState();
   placeFetchPictures();
   // The map as it came out, drawn in its place in the world.

@@ -139,6 +139,7 @@ const fx = (() => {
 
   // ---- terrain progress ---------------------------------------------------
   let clockTimer = null;
+  let hideTimer = null;
   let started = 0;
 
   function formatLeft(seconds) {
@@ -155,6 +156,7 @@ const fx = (() => {
   const overlay = {
     show() {
       const el = $('#gen-overlay');
+      clearTimeout(hideTimer);  // a pending hide from the last run must not close this one
       el.hidden = false;
       $('.gen-kicker', el).textContent = 'Generating terrain';
       $('#gen-stage').textContent = 'Contacting OpenStreetMap…';
@@ -218,7 +220,8 @@ const fx = (() => {
       this.hide(2500);
     },
     hide(delay = 0) {
-      setTimeout(() => {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
         $('#gen-overlay').hidden = true;
         clearInterval(clockTimer);
       }, delay);

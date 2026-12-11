@@ -29,6 +29,20 @@ class GunCache(unittest.TestCase):
             shipped = root / 'mod/common/media/lua/server/KnoxMap/KnoxMapGunCache.lua'
             self.assertEqual(shipped.read_bytes(), HANDLER.read_bytes())
 
+    def test_rebuild_without_a_cache_drops_the_old_box(self):
+        from tools.make_map_mod import write_gun_cache
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'project').mkdir()
+            cache = root / 'project' / 'town_guncache.json'
+            cache.write_text(json.dumps({'x': 1, 'y': 2, 'w': 3, 'h': 4, 'items': []}))
+            write_gun_cache(str(root / 'project'), str(root / 'mod'), 'town')
+            box = root / 'mod/common/media/lua/server/KnoxMap/KnoxMapGunCache_town.lua'
+            self.assertTrue(box.exists())
+            cache.unlink()
+            self.assertIsNone(write_gun_cache(str(root / 'project'), str(root / 'mod'), 'town'))
+            self.assertFalse(box.exists())
+
     @unittest.skipUnless(LuaRuntime, 'optional Lua test runtime not installed')
     def test_wrong_userdata_is_ignored_and_valid_container_receives_rifle_once(self):
         lua = LuaRuntime(unpack_returned_tuples=True)

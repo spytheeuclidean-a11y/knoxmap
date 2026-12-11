@@ -2052,6 +2052,7 @@ function wirePictures(mapName) {
   const shots = document.getElementById('pictureShots');
   if (!button) return;
   button.hidden = false;
+  button.disabled = false;    // a poll for the last map may still hold it
   note.textContent = '';
   shots.hidden = true;
   shots.innerHTML = '';
@@ -2075,6 +2076,8 @@ function wirePictures(mapName) {
     shots.hidden = files.length === 0;
   };
 
+  // A map switch mid-poll: the old poll stops and leaves this panel to the new map.
+  const stale = () => currentMap !== mapName;
   button.onclick = async () => {
     button.disabled = true;
     note.className = 'hint';
@@ -2088,8 +2091,10 @@ function wirePictures(mapName) {
       if (!res.ok) throw apiError(started, res);
       for (;;) {
         await new Promise(r => setTimeout(r, 1500));
+        if (stale()) return;
         const st = await (await fetch(
           `/api/pictures-status?map=${encodeURIComponent(mapName)}`)).json();
+        if (stale()) return;
         if (st.state === 'running') continue;
         if (st.error) throw new Error(st.error);
         show(st.files || []);
@@ -2097,11 +2102,14 @@ function wirePictures(mapName) {
         break;
       }
     } catch (err) {
+      if (stale()) return;
       note.className = 'hint error';
       note.textContent = err.message || String(err);
     } finally {
-      button.disabled = false;
-      button.textContent = 'Regenerate map images';
+      if (!stale()) {
+        button.disabled = false;
+        button.textContent = 'Regenerate map images';
+      }
     }
   };
 }

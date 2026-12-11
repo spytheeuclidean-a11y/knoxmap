@@ -1293,6 +1293,7 @@
     else if (e.ctrlKey && k === 'h') { e.preventDefault(); goHome(); }
     else if (e.ctrlKey && k === 'w') {
       e.preventDefault();
+      if (ws.home) return;      // no tab is in front on Home; the hidden draft stays
       if (ws.activeDraft) closeDraftTab(ws.activeDraft);
       else closeTab(currentMap);
     }
