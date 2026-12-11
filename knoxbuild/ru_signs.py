@@ -194,7 +194,7 @@ def _fascia(g: _Grid, occ: np.ndarray, word: str, x: int, y: int, walls: dict | 
                 run = [(bx, by - k) for k in range(n)]
                 out = [(a + 1, b) for a, b in run]
                 ok = all((a, b) in blob and (a + 1, b) not in blob for a, b in run)
-                placed = list(zip(reversed(out), names))      # left = larger y
+                placed = list(zip(out, names))                # out runs from larger y; left = larger y
             if ok and walls is not None:
                 clear = walls["S"] if face == "S" else walls["E"]
                 shut = walls["NO_N"] if face == "S" else walls["NO_W"]

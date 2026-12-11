@@ -69,7 +69,8 @@ class Router:
             raise FileNotFoundError("knoxroute not built: cargo build --release --manifest-path "
                                     "rust/knoxroute/Cargo.toml")
         self.proc = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     bufsize=0)
+                                     bufsize=0,
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self._moves: dict = {}
         self._lock = threading.Lock()       # one search at a time on this pipe
         self._timer: threading.Timer | None = None
