@@ -89,9 +89,19 @@ def _airfield_of(ring, fields) -> int:
     return -1
 
 
+def _polygons(geometry) -> list:
+    """(outer ring, [hole rings]) for each polygon of a geojson geometry."""
+    if not isinstance(geometry, dict):
+        return []
+    kind, coords = geometry.get("type"), geometry.get("coordinates") or []
+    polys = [coords] if kind == "Polygon" else coords if kind == "MultiPolygon" else []
+    return [(rings[0], list(rings[1:])) for rings in polys
+            if isinstance(rings, list) and rings]
+
+
 def apron_spots(aprons, buildings, metres_per_tile: float,
                 spacing_m: float = SPOT_SPACING_M,
-                limit: int = MAX_SPOTS, fields=()) -> list[dict]:
+                limit: int = MAX_SPOTS, fields=(), holes=()) -> list[dict]:
     """Candidate stands on each apron, in tiles.
 
     `aprons` is a list of rings of (tile x, tile y); `buildings` a list of
@@ -105,7 +115,8 @@ def apron_spots(aprons, buildings, metres_per_tile: float,
     clear = CLEAR_OF_BUILDINGS_M / max(0.05, metres_per_tile)
     least = MIN_APRON_M2 / (metres_per_tile * metres_per_tile)
     out = []
-    for ring in aprons:
+    holes = list(holes) + [[]] * (len(aprons) - len(holes))
+    for ring, cut in zip(aprons, holes):
         if len(ring) < 4 or _area_of(ring) < least:
             continue
         xs = [p[0] for p in ring]
@@ -120,7 +131,7 @@ def apron_spots(aprons, buildings, metres_per_tile: float,
         while y < y1 and len(spots) < limit:
             x = x0 + step / 2
             while x < x1 and len(spots) < limit:
-                if _inside(ring, x, y) and not any(
+                if _inside(ring, x, y) and not any(_inside(h, x, y) for h in cut) and not any(
                         bx - clear <= x <= bx + bw + clear
                         and by - clear <= y <= by + bh + clear
                         for bx, by, bw, bh in buildings):
@@ -175,14 +186,19 @@ def from_project(project_dir: str, map_name: str | None = None) -> list[dict]:
                            float(meta.get("rotation") or 0.0))
     with open(areas, encoding="utf-8") as fh:
         blob = json.load(fh)
-    aprons, fields = [], []
+    aprons, holes, fields = [], [], []
     for feature in blob.get("features", []):
         category = (feature.get("properties") or {}).get("category")
-        if category not in ("apron", "airfield"):
-            continue
-        where = aprons if category == "apron" else fields
-        for ring in _rings(feature.get("geometry") or {}):
-            where.append([proj.to_px(lat, lon) for lon, lat in ring])
+        geometry = feature.get("geometry") or {}
+        if category == "airfield":
+            for ring in _rings(geometry):
+                fields.append([proj.to_px(lat, lon) for lon, lat in ring])
+        elif category == "apron":
+            # A terminal or a grass island inside an apron is a hole in it,
+            # not more apron: no aircraft is parked there.
+            for outer, inner in _polygons(geometry):
+                aprons.append([proj.to_px(lat, lon) for lon, lat in outer])
+                holes.append([[proj.to_px(lat, lon) for lon, lat in h] for h in inner])
     if not aprons:
         return []
     buildings = []
@@ -199,7 +215,7 @@ def from_project(project_dir: str, map_name: str | None = None) -> list[dict]:
                     continue
     return apron_spots(aprons, buildings,
                        float(meta.get("meters_per_tile") or 1.0),
-                       fields=fields)
+                       fields=fields, holes=holes)
 
 
 def lua(sites: list[dict], origin_tiles: tuple[int, int], mod_id: str,

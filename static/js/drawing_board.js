@@ -20,6 +20,14 @@ let refreshSketchTools = () => {};
 // The editor itself is static/js/draw.js, shared with the drawing board. It
 // does not listen for finished shapes here: the area selection above also
 // ends in a CREATED event, so the handler up there asks it to claim the shape.
+// With both the sketch and the zones panels open, only one editor may take
+// the keys (Ctrl+Z would undo in both): the one opened or drawn in last.
+let mapKeysTo = 'sketch';
+for (const [id, who] of [['sketch', 'sketch'], ['zonesPanel', 'zone']]) {
+  document.getElementById(id).addEventListener('toggle', ev => {
+    if (ev.target.open) mapKeysTo = who;
+  });
+}
 const sketchEd = KnoxDraw.create(map, {
   group: sketchLayer,
   style: kind => sketchStyle(kind),
@@ -29,9 +37,10 @@ const sketchEd = KnoxDraw.create(map, {
   emptyPicked: 'No selection',
   palette: document.getElementById('sketchPalette'),
   active: () => document.getElementById('sketch').open
-                && document.getElementById('board').hidden,
+                && document.getElementById('board').hidden
+                && (mapKeysTo === 'sketch' || !document.getElementById('zonesPanel').open),
   listen: false,
-  onStart: () => { zoneEd.stop(); disarmAreaToolbar(); },
+  onStart: () => { mapKeysTo = 'sketch'; zoneEd.stop(); disarmAreaToolbar(); },
   onChange: () => { showSketchCount(); refreshSketchTools(); },
 });
 refreshSketchTools = KnoxDraw.toolbar(document.getElementById('sketchTools'), sketchEd, { rect: false });
@@ -424,12 +433,20 @@ document.getElementById('editSave').addEventListener('click', async () => {
 document.getElementById('editReset').addEventListener('click', async () => {
   const target = openedMap;
   if (!target) return;
-  mapEdits = { removed: [], moved: {}, tags: {} };
-  await fetch(`/api/edits/${encodeURIComponent(openedMap.mapName)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(mapEdits),
-  }).catch(() => {});
+  const none = { removed: [], moved: {}, tags: {} };
+  let failure = null;
+  try {
+    const res = await fetch(`/api/edits/${encodeURIComponent(openedMap.mapName)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(none),
+    });
+    if (!res.ok) throw apiError(await res.json().catch(() => ({})), res);
+  } catch (err) {
+    failure = err;
+  }
   if (openedMap !== target) return;
+  if (failure) { noteEdit(`Nothing was undone: ${failure.message}`); return; }
+  mapEdits = none;
   showEditCount();
   await loadEditable();
   if (openedMap === target) noteEdit('Every change undone. The map is back to what was downloaded.');
@@ -1309,9 +1326,10 @@ const zoneEd = KnoxDraw.create(map, {
   newMeta: () => ({ name: `Zone ${zoneList.length + 1}`, settings: {} }),
   cloneMeta: m => Object.assign(m, { name: `${m.name || 'Zone'} copy` }),
   active: () => document.getElementById('zonesPanel').open
-                && document.getElementById('board').hidden,
+                && document.getElementById('board').hidden
+                && (mapKeysTo === 'zone' || !document.getElementById('sketch').open),
   listen: false,
-  onStart: () => { sketchEd.stop(); disarmAreaToolbar(); },
+  onStart: () => { mapKeysTo = 'zone'; sketchEd.stop(); disarmAreaToolbar(); },
   onAttach: layer => {
     layer.on('mouseover', () => zoneDress(layer.kdMeta, true));
     layer.on('mouseout', () => zoneDress(layer.kdMeta, false));
@@ -1357,13 +1375,19 @@ function zonesSync() {
   drawZoneEditor();
 }
 
+// Why this map's zones did not load, or null: Save would overwrite them.
+let zoneLoadFailed = null;
+
 async function loadZones(mapName) {
   const request = mapOpenRequest;
   const items = [];
+  let failed = null;
   if (mapName) {
     await loadZoneMeta();
     try {
-      const data = await (await fetch(`/api/zones/${encodeURIComponent(mapName)}`)).json();
+      const res = await fetch(`/api/zones/${encodeURIComponent(mapName)}`);
+      const data = await res.json();
+      if (!res.ok) throw apiError(data, res);
       for (const z of data.zones || []) {
         items.push({
           kind: 'zone',
@@ -1372,13 +1396,18 @@ async function loadZones(mapName) {
                   wall_style: z.wall_style, presets: z.presets },
         });
       }
-    } catch { /* a map with no zones simply has none */ }
+    } catch (err) {
+      // Not "no zones": saving this empty list would wipe the map's real ones.
+      failed = err.message || 'The zones could not be read.';
+    }
   }
   if (request !== mapOpenRequest || mapName !== currentMap) return;
+  zoneLoadFailed = failed;
   zoneLoading = true;
   zoneEd.replace(items);
   zoneLoading = false;
   zoneDirty(false);
+  if (failed) zoneNote(`${failed} Saving is off until the map's zones load.`);
 }
 
 document.getElementById('zoneDraw').addEventListener('click', () => {
@@ -1421,6 +1450,10 @@ document.getElementById('zoneSave').addEventListener('click', async () => {
   const target = openedMap;
   if (!target) {
     zoneNote('Open or generate a map first: zones are saved beside one.');
+    return;
+  }
+  if (zoneLoadFailed) {
+    zoneNote(`${zoneLoadFailed} Open the map again before saving zones.`);
     return;
   }
   try {

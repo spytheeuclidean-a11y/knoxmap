@@ -30,6 +30,7 @@ its paper map back when it is installed again.
 """
 from __future__ import annotations
 
+import os
 import struct
 import xml.etree.ElementTree as ET
 
@@ -299,8 +300,10 @@ def write_bin(xml_path: str, bin_path: str) -> int:
     for text in sorted(strings, key=strings.get):
         raw = text.encode("utf-8")
         head += struct.pack("<h", len(raw)) + raw
-    with open(bin_path, "wb") as f:
+    # Whole or not at all: a half-written .bin is what the game would read.
+    with open(bin_path + ".tmp", "wb") as f:
         f.write(head + body)
+    os.replace(bin_path + ".tmp", bin_path)
     return count
 
 

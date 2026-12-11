@@ -460,7 +460,7 @@ def assign_converted_maps(pzw: Path) -> int:
 
 WORLD_CELL = 300      # tiles in one cell of the world, as the .pzw counts them
 LOT_CELL = 256        # tiles in one compiled lot file
-LOT_FILE = re.compile(r"^(?:world_|chunkdata_)?(\d+)_(\d+)\.(?:lotheader|lotpack|bin)$")
+LOT_FILE = re.compile(r"^(?:world_|chunkdata_)?(-?\d+)_(-?\d+)\.(?:lotheader|lotpack|bin)$")
 
 
 def world_extent(pzw: Path) -> tuple[int, int, int, int]:
@@ -1421,6 +1421,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Compile failed: {exc}", file=sys.stderr)
         return 1
     print(f"compiled {total} cells into {args.project_dir}/lots")
+    holes = failed_cells(args.project_dir)
+    if holes:
+        # A script must not take a map with holes in it for a finished one.
+        print(f"{len(holes)} batch(es) could not be compiled; see {FAILURES_FILE}",
+              file=sys.stderr)
+        return 2
     return 0
 
 

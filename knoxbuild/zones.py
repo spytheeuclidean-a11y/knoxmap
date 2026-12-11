@@ -101,7 +101,7 @@ def clean(raw) -> list[dict]:
         for point in _listed(item.get("ring")):
             try:
                 ring.append((float(point[0]), float(point[1])))
-            except (TypeError, ValueError, IndexError):
+            except (TypeError, ValueError, IndexError, KeyError):   # KeyError: a {"lon":..} point
                 ring = []
                 break
         if len(ring) < 3:
@@ -166,7 +166,7 @@ class Zoning:
         # The same zone is asked about over and over - every building in a
         # district, every chunk of the spawn map - and a Settings is frozen,
         # so each zone's answer is worked out once.
-        self._settled: dict[int, Settings] = {}
+        self._settled: dict[tuple, Settings] = {}
 
     @classmethod
     def build(cls, zones, proj, settings: Settings) -> "Zoning":
@@ -205,16 +205,32 @@ class Zoning:
                 best = (size, zone)
         return best[1] if best else None
 
+    def _all_at(self, x: float, y: float) -> list[dict]:
+        """Every zone a point is in, biggest first."""
+        if self._tree is None:
+            return []
+        point = Point(x, y)
+        found = {}
+        for i in self._tree.query(point):
+            shape, zone = self._items[int(i)]
+            if shape.contains(point):
+                found[id(zone)] = (self._whole.get(id(zone), shape.area), zone)
+        return [zone for _size, zone in sorted(found.values(), key=lambda t: -t[0])]
+
     def settings_at(self, x: float, y: float) -> Settings:
-        """The map's settings, with whatever the zone here says on top."""
-        zone = self.at(x, y)
-        if zone is None or not zone["settings"]:
+        """The map's settings, with whatever the zones here say on top: the
+        smallest has the last word, and what it says nothing about comes from
+        the zone round it, as the spawn map's chunk_values reads them."""
+        here = [z for z in self._all_at(x, y) if z["settings"]]
+        if not here:
             return self._base
-        key = id(zone)
+        key = tuple(id(z) for z in here)
         settled = self._settled.get(key)
         if settled is None:
-            fields = {f: type(getattr(self._base, f))(v)
-                      for f, v in zone["settings"].items()}
+            said: dict = {}
+            for zone in here:
+                said.update(zone["settings"])
+            fields = {f: type(getattr(self._base, f))(v) for f, v in said.items()}
             settled = self._settled[key] = replace(self._base, **fields)
         return settled
 

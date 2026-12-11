@@ -97,7 +97,8 @@ def _counts(path: str, limit: int) -> dict:
     try:
         handler.apply_file(path)
     except Exception:  # noqa: BLE001 - the limit is raised as an error, and a
-        pass           # malformed file is reported by the caller's try
+        if not stop["hit"]:
+            raise      # malformed file is reported by the caller's try
     bounds = None
     if box["north"] >= box["south"] and box["east"] >= box["west"]:
         bounds = [box["south"], box["west"], box["north"], box["east"]]

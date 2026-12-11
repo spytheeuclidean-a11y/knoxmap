@@ -4277,7 +4277,9 @@ def _align_seating(building: "Building") -> int:
                     if (nx, ny) in sofa_at and sofa_at[(nx, ny)][0] == here:
                         cand = sofa_at[(nx, ny)][1]
                         fx, fy = _STEP[_OPPOSITE[cand]]
-                        if front_free(x, y, cand, here) and (x + fx, y + fy) != (nx, ny):
+                        # Beside it only (across the way it faces): a seat in
+                        # front of the sofa or behind it is not in its row.
+                        if front_free(x, y, cand, here) and dx * fx + dy * fy == 0:
                             target = cand
                             break
                 if target is None:

@@ -1104,8 +1104,13 @@ def _add_house_carport(top: list[tuple[int, int]], dx: int, dy: int,
 def _add_front_porch(sx: int, sy: int, dx: int, dy: int, px: int, py: int,
                      bw: int, bh: int, free, claimed_bytes: bytearray,
                      paved_at: bytearray, w: int, h: int, drive_tiles: set,
-                     frng: random.Random, structures: list) -> None:
-    """Build a covered front porch outside the front door when clear lawn exists."""
+                     frng: random.Random, structures: list,
+                     own: set | frozenset = frozenset()) -> None:
+    """Build a covered front porch outside the front door when clear lawn exists.
+
+    `own` is the walk and stoop just painted for this door: the porch roofs
+    them over, so they count as clear even though they are claimed.
+    """
     if frng.random() >= FRONT_PORCH_SHARE:
         return
     want_w = 5 if (bw if dy else bh) >= 7 else 3
@@ -1117,7 +1122,8 @@ def _add_front_porch(sx: int, sy: int, dx: int, dy: int, px: int, py: int,
         for u in range(-half, half + 1):
             for v in range(pd):
                 tx, ty = sx + px * u + dx * v, sy + py * u + dy * v
-                if not (0 <= tx < w and 0 <= ty < h) or not free(tx, ty) or (tx, ty) in drive_tiles:
+                if (not (0 <= tx < w and 0 <= ty < h)
+                        or not (free(tx, ty) or (tx, ty) in own) or (tx, ty) in drive_tiles):
                     ok = False
                     break
                 cells.append((tx, ty, u, v))
@@ -1714,12 +1720,18 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         # the door first. It never crosses ground already painted for another
         # building: a neighbour's stoop, patio or vegetable bed.
         walk, end = None, None
+        walked: set = set()
+
+        def paint_walk(x, y, colour):
+            walked.add((x, y))
+            paint(x, y, colour)
+
         if primary not in merged and free(sx, sy):
             walk, end = _find_walk(sx, sy, dx, dy, w, h, paved_at, free,
                                    drive_tiles, max_steps=max_steps)
             if end is not None:
                 _paint_walk_and_stoop(walk, end, sx, sy, px, py, w, h,
-                                      free, paint, paved_at, road_at, drive_tiles)
+                                      free, paint_walk, paved_at, road_at, drive_tiles)
         elif primary in merged:
             walk = merged_walk
 
@@ -1795,7 +1807,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         if home and structures is not None and walk and not merged:
             _add_front_porch(sx, sy, dx, dy, px, py, bw, bh, free,
                              claimed_bytes, paved_at, w, h, drive_tiles,
-                             frng, structures)
+                             frng, structures, own=walked)
         if not home or not gardens:
             dressed += 1
             continue

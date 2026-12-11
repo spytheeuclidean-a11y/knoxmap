@@ -51,11 +51,12 @@ def levels_for(tier: str, footprint_m2: float, site_m2: float, max_depth: int,
     if tier == "house":
         return 1
     if tier == "large":
-        return 2 if footprint_m2 >= LARGE_TWO_LEVELS_M2 else 1
+        return min(2 if footprint_m2 >= LARGE_TWO_LEVELS_M2 else 1, max_depth)
     deepest = min(max_depth, -BOTTOM_LEVEL)
     if kind == "industrial":
         deepest = min(deepest, INDUSTRIAL_MAX_LEVELS)
-    return max(2, min(1 + int(site_m2 // SITE_M2_PER_LEVEL), deepest))
+    # The two-level floor gives way to the user's depth cap.
+    return min(max(2, 1 + int(site_m2 // SITE_M2_PER_LEVEL)), deepest)
 
 
 class Underground:

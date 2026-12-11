@@ -944,8 +944,15 @@ def _mend_fragments(plan: Plan) -> set[int]:
         pieces.sort(key=len, reverse=True)
         base = plan.rooms[idx - 1]
         for piece in pieces[1:]:
-            plan.rooms.append(replace(base) if base.surveyed else
-                              Room(0, 0, 0, 0, kind=base.kind, unit=base.unit))
+            if base.surveyed:
+                plan.rooms.append(replace(base))
+            elif _too_small(piece, plan.drawn):
+                # A sliver: a plain room, so the pass below folds it away.
+                plan.rooms.append(Room(0, 0, 0, 0, kind=base.kind, unit=base.unit))
+            else:
+                # A real piece stays what the room was: core, fixed, balcony.
+                plan.rooms.append(replace(base, x0=0, y0=0, x1=0, y1=0,
+                                          apartment_entry=False))
             new = len(plan.rooms)
             for x, y in piece:
                 plan.grid[y][x] = new

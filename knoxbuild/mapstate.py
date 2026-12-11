@@ -54,11 +54,25 @@ def _path(map_dir: str) -> str:
 
 def read(map_dir: str) -> dict:
     try:
-        with open(_path(map_dir), encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
+        return _read_to_change(map_dir)
     except (OSError, ValueError):
         return {}
+
+
+def _read_to_change(map_dir: str) -> dict:
+    """The state, for a caller about to write it back. A file that is there
+    but cannot be opened right now (locked by a virus scanner) raises OSError
+    instead of reading as empty: writing {} plus one record over it would lose
+    every other stage and the installed mod's folder. A file that opens but is
+    not JSON is beyond saving, and is written over."""
+    try:
+        with open(_path(map_dir), encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def stamp(map_dir: str, stage: str, version: str | None = None,
@@ -72,7 +86,10 @@ def stamp(map_dir: str, stage: str, version: str | None = None,
     if version is None:
         import knoxlog
         version = knoxlog.version()
-    state = read(map_dir)
+    try:
+        state = _read_to_change(map_dir)
+    except OSError:
+        return
     stages = state.setdefault("stages", {})
     stages[stage] = {"version": version, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
     if took is not None and took > 0:
@@ -102,7 +119,10 @@ def took(map_dir: str, stage: str) -> float | None:
 def record_install(map_dir: str, mod_root: str, mod_id: str, title: str = "") -> None:
     """Remember which mod folder this map was installed into, so the window can
     show it, check it is current and take it out again."""
-    state = read(map_dir)
+    try:
+        state = _read_to_change(map_dir)
+    except OSError:
+        return
     state["installed"] = {"modRoot": mod_root, "modId": mod_id, "title": title,
                           "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
     try:
@@ -123,7 +143,10 @@ def installed(map_dir: str) -> dict | None:
 
 
 def forget_install(map_dir: str) -> None:
-    state = read(map_dir)
+    try:
+        state = _read_to_change(map_dir)
+    except OSError:
+        return
     if state.pop("installed", None) is None:
         return
     try:
@@ -180,6 +203,8 @@ def needs(map_dir: str) -> list[str]:
         ran = stages.get(stage)
         if ran is None:
             continue                   # never done; not out of date either
+        if ran.get("version") == "unknown":
+            continue                   # a checkout with no CHANGELOG ran it; no telling, so no rerun
         if _parse(ran.get("version", "0")) < _parse(CHANGED_IN[stage]):
             out.append(stage)
     return out

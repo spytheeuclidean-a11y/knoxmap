@@ -70,6 +70,11 @@ class Cleaning(unittest.TestCase):
         self.assertNotIn(zones.STYLE_KEY, bare[0])
 
 
+class CleaningOddPoints(unittest.TestCase):
+    def test_a_point_written_as_an_object_drops_the_zone_not_the_request(self):
+        self.assertEqual(zones.clean([{"ring": [{"lon": 1, "lat": 2}, [0, 0], [1, 1]]}]), [])
+
+
 class Asking(unittest.TestCase):
     def test_inside_the_zone_its_settings_answer(self):
         z = zoning({"ring": square(0, 0, 1, 1),
@@ -96,6 +101,19 @@ class Asking(unittest.TestCase):
                    {"ring": square(1, 1, 2, 2), "settings": {"max_levels": 9}})
         self.assertEqual(z.settings_at(1500, 1500).max_levels, 9)   # inner
         self.assertEqual(z.settings_at(5000, 5000).max_levels, 3)   # outer
+
+    def test_an_inner_zone_that_says_nothing_keeps_the_outer_zones_numbers(self):
+        z = zoning({"ring": square(0, 0, 10, 10), "settings": {"max_levels": 3}},
+                   {"ring": square(1, 1, 2, 2), "wall_style": "brick"})
+        self.assertEqual(z.settings_at(1500, 1500).max_levels, 3)
+        self.assertEqual(z.style_at(1500, 1500), "brick")
+
+    def test_an_inner_zone_overrides_only_what_it_says(self):
+        z = zoning({"ring": square(0, 0, 10, 10),
+                    "settings": {"max_levels": 3, "spawn_density": 40}},
+                   {"ring": square(1, 1, 2, 2), "settings": {"max_levels": 9}})
+        inside = z.settings_at(1500, 1500)
+        self.assertEqual((inside.max_levels, inside.spawn_density), (9, 40))
 
     def test_an_int_setting_stays_an_int(self):
         # It is read straight into the generator, which indexes and ranges on
@@ -144,6 +162,19 @@ class AcrossTheWholeMap(unittest.TestCase):
         grid = zoning(settings=base).chunk_values(
             ("spawn_density",), gw=4, gh=4, tiles_per_chunk=10)["spawn_density"]
         self.assertTrue((grid == float(base.spawn_density)).all())
+
+
+class ZonesInTheSpawnMap(unittest.TestCase):
+    def test_a_zone_s_floor_area_per_person_is_used(self):
+        import numpy as np
+        from knoxbuild.population import build_spawn_map
+        base = Settings()
+        house = [(10, 10, np.ones((10, 10), dtype=bool), 1, "house")]
+        z = zoning({"ring": square(0, 0, 0.2, 0.2),
+                    "settings": {"m2_per_person": base.m2_per_person * 4}}, settings=base)
+        _img, plain = build_spawn_map(house, 200, 200, 1.0, None, base)
+        _img, zoned = build_spawn_map(house, 200, 200, 1.0, None, base, z)
+        self.assertLess(zoned["residents"], plain["residents"])
 
 
 class AZoneDrawnOverItself(unittest.TestCase):

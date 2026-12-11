@@ -164,7 +164,10 @@ def share_out(counts: dict, limit: int, shares: dict | None = None) -> dict:
     while left > 0 and open_groups:
         total = sum(weights[g] for g in open_groups)
         if total <= 0:
-            break
+            # Only groups nobody asked for still have buildings: the kinds
+            # asked for are used up, so the rest goes to these, evenly.
+            weights = {**weights, **{g: 1.0 for g in open_groups}}
+            continue
         handed = 0
         for g in sorted(open_groups):
             room = counts[g] - budget[g]

@@ -699,6 +699,9 @@
   }
   function closeDraftTab(id) {
     const wasActive = ws.activeDraft === id;
+    // While a job runs, the tab to show next cannot be opened, which left the
+    // closed draft's form on screen; close nothing instead.
+    if (wasActive && busyElsewhere(null)) return;
     ws.drafts = ws.drafts.filter(x => x.id !== id);
     if (!wasActive) { render(); return; }
     ws.activeDraft = null;
@@ -1293,6 +1296,7 @@
     else if (e.ctrlKey && k === 'h') { e.preventDefault(); goHome(); }
     else if (e.ctrlKey && k === 'w') {
       e.preventDefault();
+      if (ws.home) return;      // no tab is in front on Home; the hidden draft stays
       if (ws.activeDraft) closeDraftTab(ws.activeDraft);
       else closeTab(currentMap);
     }

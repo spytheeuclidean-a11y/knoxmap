@@ -139,6 +139,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--title", default="")
     parser.add_argument("--tags", default=DEFAULT_TAGS)
     parser.add_argument("--folder", default="", help="the folder under ~/Zomboid/Workshop")
+    parser.add_argument("--project", default="",
+                        help="the map's folder under output/, for the credit checks "
+                             "(default: output/<mod_id> when it exists)")
     args = parser.parse_args(argv)
 
     import knoxpaths
@@ -152,7 +155,10 @@ def main(argv: list[str] | None = None) -> int:
         print(exc, file=sys.stderr)
         return 2
     print(f"wrote {target}")
-    results = workshop_check.check(str(target / "Contents" / "mods" / args.mod_id))
+    project = Path(args.project) if args.project else \
+        BASE_DIR / "output" / args.mod_id
+    results = workshop_check.check(str(target / "Contents" / "mods" / args.mod_id),
+                                   str(project) if project.is_dir() else None)
     for r in results:
         print(f"  {r['level']:5} {r['what']}")
     print("Now: Project Zomboid -> Workshop -> Create and Upload, and pick that folder.")

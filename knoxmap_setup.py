@@ -87,8 +87,9 @@ def step(n: int, title: str) -> None:
     say(f"[{n}/5] {title}")
 
 
-def latest_tools() -> tuple[str, str]:
-    """(url, release name) of the newest map tools, or the pinned ones.
+def latest_tools() -> tuple[str, str, str]:
+    """(url, release name, GitHub's "sha256:..." digest or "") of the newest
+    map tools, or the pinned ones.
 
     Anything at all going wrong here - offline, rate limited, the release
     with no zip in it - falls back to the pinned build rather than stopping
@@ -104,10 +105,11 @@ def latest_tools() -> tuple[str, str]:
         for asset in release.get("assets", []):
             name = asset.get("name") or ""
             if name.lower().endswith(".zip") and asset.get("browser_download_url"):
-                return asset["browser_download_url"], release.get("tag_name") or name
+                return (asset["browser_download_url"], release.get("tag_name") or name,
+                        (asset.get("digest") or "").lower())
     except Exception:                                   # noqa: BLE001
         pass
-    return TOOLS_URL, TOOLS_RELEASE
+    return TOOLS_URL, TOOLS_RELEASE, ""
 
 
 def download(url: str, what: str) -> bytes:
@@ -140,8 +142,12 @@ def ensure_mapping_tools() -> Path:
         say(f"      found at {existing}")
         return existing
 
-    url, release = latest_tools()
+    url, release, digest = latest_tools()
     data = download(url, f"PZ Mapping Tools {release} (~40 MB)")
+    # GitHub gives each release file's fingerprint; a download that does not match it is not installed.
+    if digest.startswith("sha256:") and hashlib.sha256(data).hexdigest() != digest.split(":", 1)[1]:
+        raise SystemExit("The PZ Mapping Tools download does not match GitHub's fingerprint. "
+                         "Run Setup again.")
     target = knoxpaths.VENDOR_DIR / "PZMappingTools"
     with tempfile.TemporaryDirectory() as tmp:
         zipfile.ZipFile(io.BytesIO(data)).extractall(tmp)
@@ -320,6 +326,8 @@ def choose_steam_folders() -> None:
             say(f"      No Steam library in {', '.join(bad)} - try again.")
             continue
         saved = knoxpaths.load_config().get("steam_folders") or []
+        if isinstance(saved, str):
+            saved = [saved]       # a hand-edited config: list() would split it into letters
         knoxpaths.save_steam_folders(list(saved) + folders)
         say("      Steam libraries: " + ", ".join(f["path"] for f in knoxpaths.steam_libraries_found()))
         return
@@ -443,15 +451,20 @@ def configure_tools(tools: Path, game: Path | None) -> None:
                    encoding="utf-8")
     say("      editor paths written")
 
+    media = knoxpaths.pz_media_dir(game) if game is not None else None
     if game is None:
         say("      skipped tile extraction - no game folder. Run Setup again once "
             "it is installed.")
+    elif media is None:
+        say(f"      skipped tile extraction - {game} has no media/texturepacks "
+            "folder. Check the game is installed there (or verify its files in "
+            "Steam), then run Setup again.")
     else:
         from tools import extract_tiles, prune_tilesets
 
         # Wherever this system keeps the game's artwork - inside the application
         # bundle on a Mac, in <game>/media everywhere else.
-        packs = knoxpaths.pz_media_dir(game) / "texturepacks"
+        packs = media / "texturepacks"
         tilesets = config_dir / "Tilesets.txt"
         # Start again from the full catalogue, so a sheet pruned by an earlier run
         # (say, before the game was updated) gets another chance to be extracted.

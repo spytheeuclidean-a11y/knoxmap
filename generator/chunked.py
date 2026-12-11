@@ -149,6 +149,24 @@ class _BmpWriter:
         self.close()
 
 
+def _sig_value(value) -> str | None:
+    """A short, run-to-run stable stand-in for a render input in the resume sig."""
+    import hashlib
+
+    if value is None:
+        return None
+    if hasattr(value, "tobytes"):
+        raw = value.tobytes()
+    elif callable(value):
+        raw = type(value).__name__.encode()
+    else:
+        text = repr(value)
+        if " at 0x" in text:              # a default repr: its address changes every run
+            text = type(value).__name__
+        raw = text.encode()
+    return hashlib.sha1(raw).hexdigest()[:16]
+
+
 def _link_or_copy(src: str, dst: str) -> None:
     """Hardlink ``dst`` to ``src`` when on the same volume, else copy."""
     try:
@@ -238,7 +256,8 @@ def render_chunked(
     sheds_infilled = 0
     if not terrain_only:
         from .rendering.buildings import _houses_from_addresses
-        from .rendering.infill import _back_sheds, _drop_on_roads, _infill_frontage, _report_lines
+        from .rendering.infill import (GAP_FILL_IDS, _back_sheds, _drop_on_roads,
+                                       _infill_frontage, _report_lines)
 
         buckets_g, b_feats_g, *_ = R._collect_global_features(
             feats, full_proj, clip, include_proposed_roads
@@ -251,7 +270,8 @@ def render_chunked(
             keep = {id(f) for f in b_feats_g}
             buckets_g["building"] = [f for f in buckets_g.get("building", []) if id(f) in keep]
             feats[:] = [f for f in feats if f.osm_id is None or not isinstance(f.osm_id, int)
-                        or not (-2 * 10**9 < f.osm_id < 0) or id(f) in keep]
+                        or not (GAP_FILL_IDS[0] < f.osm_id < GAP_FILL_IDS[1])
+                        or id(f) in keep]
         addressed = _houses_from_addresses(feats, b_feats_g, full_proj)
         if addressed:
             houses_from_addresses = len(addressed)
@@ -330,6 +350,17 @@ def render_chunked(
         "spawn_density": int(spawn_density),
         "tree_density": float(tree_density),
         "forest_density": float(forest_density),
+        # Everything else that changes the picture: a resumed render keeps the
+        # chunks already done, so a sig that misses a setting stitches chunks
+        # made under the old one in beside new ones.
+        "forest_stand_m": float(forest_stand_m), "forest_edge_m": float(forest_edge_m),
+        "forest_params": _sig_value(forest_params), "shape": _sig_value(shape),
+        "straight_roads": int(straight_roads or 0),
+        "include_proposed_roads": int(include_proposed_roads or 0),
+        "landcover": landcover_for is not None, "climate": _sig_value(climate),
+        "country": country or "", "winter_look": str(winter_look),
+        "elevation": _sig_value(elevation), "features": _sig_value(
+            sorted(f.osm_id for f in features if isinstance(f.osm_id, int))),
     }
     done_chunks: set[tuple[int, int]] = set()
     can_resume = False

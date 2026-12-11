@@ -394,7 +394,8 @@ def row_units(fp, special: str | None, btag: str, n_uses: int,
         unit = max(1, int(round(frontage / metres_per_tile)))
         # split_at drops any piece under MIN_ROOM_SIDE, so a 3.5 m cut at a
         # metre a tile (4 tiles) would drop them all; RU holds the cut to a
-        # room's width instead. GB keeps its 5 m cut exactly as it was.
+        # room's width instead. GB keeps its 5 m cut, except that split_row
+        # never cuts a unit narrower than a room (a short row gets wider units).
         return _cut_big(split_row(fp, unit,
                                   min_unit=MIN_ROOM_SIDE if region == "ru" else 1),
                         metres_per_tile, max_side)
@@ -1320,7 +1321,11 @@ def _write_cache(out_dir: str, code: str, entries: dict) -> None:
             json.dump({"code": code, "buildings": entries}, f)
         os.replace(tmp, os.path.join(out_dir, CACHE_FILE))
     except OSError:
-        pass          # no cache means the next build lays everything out again
+        # no cache means the next build lays everything out again
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 # Buildings handed to a worker at a time. The jobs come largest first, so small

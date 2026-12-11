@@ -173,6 +173,12 @@ class WhatTheMapRemembers(unittest.TestCase):
             M.stamp(self.dir, stage, "1.8.7.3")
         self.assertEqual(M.needs(self.dir), ["build", "compile", "install"])
 
+    def test_a_step_stamped_unknown_is_not_redone(self):
+        from knoxbuild import mapstate as M
+        for stage in M.STAGES:
+            M.stamp(self.dir, stage, "unknown")
+        self.assertEqual(M.needs(self.dir), [])
+
     def test_a_map_that_is_up_to_date_needs_nothing(self):
         from knoxbuild import mapstate as M
         for stage in M.STAGES:
@@ -206,6 +212,46 @@ class WhatTheMapRemembers(unittest.TestCase):
         self.assertEqual(answer.status_code, 404)
         self.assertIn("error", answer.get_json() or {})
 
+
+    def test_a_map_being_generated_or_built_is_not_deleted(self):
+        import json
+        from pathlib import Path
+        from unittest import mock
+        from web import common
+        with tempfile.TemporaryDirectory() as out:
+            folder = Path(out) / "busy"
+            folder.mkdir()
+            (folder / "busy_info.json").write_text("{}", encoding="utf-8")
+            (folder / ".compiling").write_text(json.dumps(
+                {"pid": os.getpid(), "run": "r", "doing": "generated"}), encoding="utf-8")
+            with mock.patch.object(common, "OUTPUT_DIR", Path(out)):
+                answer = A.app.test_client().delete("/api/maps/busy")
+            self.assertEqual(answer.status_code, 409)
+            self.assertTrue(folder.is_dir())
+
+    def test_a_map_still_compiling_is_not_installed(self):
+        from pathlib import Path
+        from web import common, jobs
+        with tempfile.TemporaryDirectory() as out:
+            folder = Path(out) / "busy"
+            folder.mkdir()
+            (folder / "busy_info.json").write_text("{}", encoding="utf-8")
+            with mock.patch.object(common, "OUTPUT_DIR", Path(out)), \
+                    mock.patch.dict(jobs._COMPILE, {"busy": {"state": "running"}}):
+                answer = A.app.test_client().post("/api/install", json={"mapName": "busy"})
+            self.assertEqual(answer.status_code, 409)
+
+    def test_a_bbox_that_is_not_numbers_is_a_refusal(self):
+        answer = A.app.test_client().post("/api/tools/pbf/check",
+                                          json={"path": "x.pbf", "bbox": ["a", 1, 2, 3]})
+        self.assertEqual(answer.status_code, 400)
+
+    def test_a_box_ending_on_the_date_line_is_not_said_to_cross_it(self):
+        from web.checks import _normalise_bbox
+        box, why = _normalise_bbox(-10.0, 170.0, 10.0, 180.0)
+        self.assertIsNone(why)
+        self.assertEqual(box, (-10.0, 170.0, 10.0, 180.0))
+        self.assertEqual(_normalise_bbox(1.0, 747.0, 2.0, 748.0)[0], (1.0, 27.0, 2.0, 28.0))
 
 if __name__ == "__main__":
     unittest.main()

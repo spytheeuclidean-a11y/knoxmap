@@ -554,7 +554,9 @@ map.on(L.Draw.Event.CREATED, (e) => {
 // palette and the zone tool each arm one, and two armed at once would both
 // answer the same clicks. Whichever started last wins.
 map.on(L.Draw.Event.DRAWSTART, () => {
-  const mine = [sketchEd, zoneEd].find(e => e.kind);
+  // Neither editor starting means the area toolbar did: both editors let go,
+  // or the area they were armed for would be claimed as a sketch shape.
+  const mine = [sketchEd, zoneEd].find(e => e.starting());
   for (const e of [sketchEd, zoneEd]) if (e !== mine) e.stop();
 });
 
@@ -1850,6 +1852,9 @@ async function updateMap(mapOrName, btn) {
   const mapName = m.mapName;
   const needs = Array.isArray(m.needs) ? m.needs : [];
   const idleLabel = needs.length ? 'Upgrade' : 'Update';
+  // It runs the same steps as the cards, so it holds the same one-job lock.
+  if (busyElsewhere(null)) return;
+  runningMap = mapName;
   const row = btn.closest('li');
   const rowButtons = row?.querySelectorAll ? [...row.querySelectorAll('button')] : [btn];
   for (const b of rowButtons) b.disabled = true;
@@ -1880,6 +1885,7 @@ async function updateMap(mapOrName, btn) {
       btn.textContent = idleLabel;
     } finally {
       shown.remove();
+      if (runningMap === mapName) runningMap = null;
     }
     return;
   }
@@ -1905,6 +1911,7 @@ async function updateMap(mapOrName, btn) {
   } finally {
     stop();
     shown.remove();
+    if (runningMap === mapName) runningMap = null;
   }
 }
 
@@ -2052,6 +2059,7 @@ function wirePictures(mapName) {
   const shots = document.getElementById('pictureShots');
   if (!button) return;
   button.hidden = false;
+  button.disabled = false;    // a poll for the last map may still hold it
   note.textContent = '';
   shots.hidden = true;
   shots.innerHTML = '';
@@ -2075,6 +2083,8 @@ function wirePictures(mapName) {
     shots.hidden = files.length === 0;
   };
 
+  // A map switch mid-poll: the old poll stops and leaves this panel to the new map.
+  const stale = () => currentMap !== mapName;
   button.onclick = async () => {
     button.disabled = true;
     note.className = 'hint';
@@ -2088,8 +2098,10 @@ function wirePictures(mapName) {
       if (!res.ok) throw apiError(started, res);
       for (;;) {
         await new Promise(r => setTimeout(r, 1500));
+        if (stale()) return;
         const st = await (await fetch(
           `/api/pictures-status?map=${encodeURIComponent(mapName)}`)).json();
+        if (stale()) return;
         if (st.state === 'running') continue;
         if (st.error) throw new Error(st.error);
         show(st.files || []);
@@ -2097,11 +2109,14 @@ function wirePictures(mapName) {
         break;
       }
     } catch (err) {
+      if (stale()) return;
       note.className = 'hint error';
       note.textContent = err.message || String(err);
     } finally {
-      button.disabled = false;
-      button.textContent = 'Regenerate map images';
+      if (!stale()) {
+        button.disabled = false;
+        button.textContent = 'Regenerate map images';
+      }
     }
   };
 }
@@ -2408,11 +2423,14 @@ async function runAuto() {
   for (const [message, failure, run] of steps) {
     status.className = '';
     status.textContent = message;
+    const stopsBefore = stopsAsked;
     const ok = await run();
     if (!stillHere()) return;
     if (!ok) {
-      status.className = 'error';
-      status.textContent = failure;
+      // Stop pressed during the step: that is not a failure.
+      const stopped = stopsAsked !== stopsBefore;
+      status.className = stopped ? '' : 'error';
+      status.textContent = stopped ? 'Auto mode stopped.' : failure;
       return;
     }
   }
@@ -2476,6 +2494,7 @@ function showGapFill(data, status) {
 // map name, so pressing the step again starts the same map over.
 
 let stoppingMap = null;
+let stopsAsked = 0;         // counts Stop presses, so Auto can tell a stop from a failure
 
 function showStop(mapName) {
   stoppingMap = null;
@@ -2492,6 +2511,7 @@ let runningMap = null;
 async function requestStop() {
   if (!runningMap || stoppingMap === runningMap) return;
   stoppingMap = runningMap;
+  stopsAsked += 1;
   document.querySelectorAll('[data-stop]').forEach(b => {
     b.disabled = true;
     b.textContent = 'Stopping…';
@@ -2928,7 +2948,7 @@ function renderLandmarks(items) {
       landmarkMarkers.clearLayers();
       L.circleMarker([lat, lon], {
         radius: 8, color: '#ffd23c', weight: 2, fillOpacity: 0.4,
-      }).addTo(landmarkMarkers).bindPopup(li.textContent).openPopup();
+      }).addTo(landmarkMarkers).bindPopup(escapeHtml(li.textContent)).openPopup();
     });
   });
 }

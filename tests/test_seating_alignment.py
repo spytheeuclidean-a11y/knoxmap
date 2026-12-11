@@ -33,6 +33,14 @@ class SeatingAlignmentTests(unittest.TestCase):
         self.assertEqual(turned, 1)
         self.assertEqual(b.storeys[0].furniture[1][3], "W")
 
+    def test_a_chair_in_front_of_a_sofa_is_not_turned_away_from_it(self):
+        b = _make_room(8, 7, [
+            ("sofa", 2, 2, "N"),        # back to N, facing S
+            ("chair", 2, 3, "S"),       # in front of it, already facing it
+        ])
+        _align_seating(b)
+        self.assertEqual(b.storeys[0].furniture[1][3], "S")
+
     def test_side_by_side_armchairs_align_and_never_face_into_wall(self):
         b = _make_room(5, 5, [
             ("armchair", 0, 4, "S"),     # at S wall, facing N

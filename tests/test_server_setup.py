@@ -108,6 +108,16 @@ class OnARealServer(unittest.TestCase):
         self.assertEqual(Path(report["backup"]).read_text(encoding="utf-8"),
                          LIVED_IN)
 
+    def test_the_files_own_line_endings_are_kept(self):
+        for nl in ("\r\n", "\n"):
+            with self.subTest(nl=repr(nl)):
+                self.ini.write_bytes(LIVED_IN.replace("\r\n", "\n").replace("\n", nl).encode())
+                self.apply()
+                data = self.ini.read_bytes().decode()
+                self.assertEqual(data.count("\n"), data.count(nl))
+                if nl == "\n":
+                    self.assertNotIn("\r", data)
+
     def test_doing_it_twice_changes_nothing_the_second_time(self):
         self.apply()
         once = self.text()
@@ -186,6 +196,13 @@ class MergingLists(unittest.TestCase):
     def test_first_puts_it_at_the_front(self):
         self.assertEqual(self.merge("Muldraugh, KY", ["mine"], first=True),
                          "mine;Muldraugh, KY")
+
+class AMapTitleInLua(unittest.TestCase):
+    def test_quotes_and_backslashes_in_the_title_stay_valid_lua(self):
+        from knoxbuild.serverconf import spawn_regions_lua
+        text = spawn_regions_lua('My "Town" \\x', "m", True)
+        self.assertIn(r'name = "My \"Town\" \\x"', text)
+
 
 
 if __name__ == "__main__":

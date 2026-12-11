@@ -130,5 +130,25 @@ class OnTheNewSheet(unittest.TestCase):
             joins.sheet_joins(self.dir, "m", "up", 100.0, 100.0)
 
 
+
+class OneSidedRoads(unittest.TestCase):
+    """A road that reaches only one edge: the fixtures above cross the whole
+    map, so they could not tell which edge a sheet read its roads from."""
+
+    def setUp(self):
+        self.dir = a_map()
+        picture = np.zeros((80, 120), dtype=np.uint8)
+        picture[38:42, 100:] = 3                          # east edge only
+        Image.fromarray(picture).save(os.path.join(self.dir, "m_road_hierarchy.bmp"),
+                                      format="BMP")
+
+    def test_a_sheet_east_of_the_map_gets_the_eastern_road(self):
+        out = joins.sheet_joins(self.dir, "m", "E", 500.0, 160.0)
+        self.assertEqual([(j["x"], j["y"]) for j in out["joins"]], [(0.0, 80.0)])
+
+    def test_a_sheet_west_of_the_map_gets_nothing(self):
+        self.assertEqual(joins.sheet_joins(self.dir, "m", "W", 500.0, 160.0)["joins"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -61,6 +61,14 @@ class Cleaning(unittest.TestCase):
         self.assertEqual(cleaned["tags"][1], {"building": "retail"})
 
 
+class CleaningOddValues(unittest.TestCase):
+    def test_infinity_and_object_points_are_left_out_not_thrown(self):
+        out = edits.clean({"removed": [float("inf"), 3],
+                           "moved": {"1": [{"lat": 1, "lon": 2}, {"lat": 3, "lon": 4}]}})
+        self.assertEqual(out["removed"], [3])
+        self.assertEqual(out["moved"], {})
+
+
 class Applying(unittest.TestCase):
     def test_a_removed_feature_is_gone(self):
         out, used = edits.apply(town(), {"removed": [1]})

@@ -139,6 +139,7 @@ const fx = (() => {
 
   // ---- terrain progress ---------------------------------------------------
   let clockTimer = null;
+  let hideTimer = null;
   let started = 0;
 
   function formatLeft(seconds) {
@@ -155,6 +156,7 @@ const fx = (() => {
   const overlay = {
     show() {
       const el = $('#gen-overlay');
+      clearTimeout(hideTimer);  // a pending hide from the last run must not close this one
       el.hidden = false;
       $('.gen-kicker', el).textContent = 'Generating terrain';
       $('#gen-stage').textContent = 'Contacting OpenStreetMap…';
@@ -218,7 +220,8 @@ const fx = (() => {
       this.hide(2500);
     },
     hide(delay = 0) {
-      setTimeout(() => {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
         $('#gen-overlay').hidden = true;
         clearInterval(clockTimer);
       }, delay);
@@ -354,7 +357,11 @@ const fx = (() => {
     const box = $('#updateNote');
     if (!box) return;
     let st;
-    try { st = await (await fetch('/api/update')).json(); } catch (_) { return; }
+    try { st = await (await fetch('/api/update')).json(); } catch (_) {
+      // One failed ask (a busy server, a restart) must not end the watching.
+      setTimeout(() => watchUpdates(round + 1), round < 20 ? 30 * 1000 : 10 * 60 * 1000);
+      return;
+    }
     versionDot(st.state === 'ready' ? 'ready'
                : (st.latest && st.latest !== st.current ? 'new' : ''), st.latest);
     if (st.state === 'ready') {
@@ -563,7 +570,7 @@ const fx = (() => {
     menu.querySelector('.version-menu-close').addEventListener('click', close);
     document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
     document.addEventListener('click', e => {
-      if (!menu.hidden && !menu.contains(e.target) && e.target !== badge) close();
+      if (!menu.hidden && !menu.contains(e.target) && !badge.contains(e.target)) close();
     });
   }
 

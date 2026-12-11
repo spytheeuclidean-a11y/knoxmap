@@ -76,6 +76,9 @@ fn damaged_files_are_errors_not_panics() {
     let mut huge = h.clone();
     huge[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(Header::parse(&huge).is_err());
+    let mut huge_pack = p.clone();
+    huge_pack[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(Pack::parse(&huge_pack).is_err());
     let mut bad_offset = p.clone();
     bad_offset[12..20].copy_from_slice(&u64::MAX.to_le_bytes());
     assert!(Pack::parse(&bad_offset).is_err());
