@@ -64,3 +64,15 @@ class ForageAndNavZoneTests(unittest.TestCase):
             with open(os.path.join(td, "objects.lua"), encoding="utf-8") as f:
                 lua = f.read()
             self.assertIn('type = "Nav"', lua)
+
+    def test_a_non_ascii_zone_name_is_escaped_in_objects_lua(self):
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "t.pzw"), "w", encoding="utf-8") as f:
+                f.write('<cell x="0" y="0" map="">\n'
+                        '<object group="Nav" name="Caf\u00e9 \u0416" x="1" y="2" width="3" height="4"/>\n'
+                        '<object group="\u0416" name="x" x="1" y="2" width="3" height="4"/>\n')
+            counts = write_objects(td, td)
+            self.assertEqual(counts, {"Nav": 1})
+            with open(os.path.join(td, "objects.lua"), "rb") as f:
+                lua = f.read()
+            self.assertTrue(lua.isascii())

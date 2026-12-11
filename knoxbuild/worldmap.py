@@ -420,13 +420,14 @@ def _write_worldmap(path: str, features: list[tuple[Polygon, str, str]],
                         '   </geometry>\n   <properties>\n'
                         f'    <property name="{key}" value={quoteattr(value)}/>\n'
                         '   </properties>\n  </feature>')
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
+    with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as f:
         f.write('<?xml version="1.0" encoding="UTF-8"?>\n<world version="1.0">\n')
         for (cx, cy) in sorted(by_cell, key=lambda c: (c[1], c[0])):
             f.write(f' <cell x="{ox + cx}" y="{oy + cy}">\n')
             f.write("\n".join(by_cell[(cx, cy)]))
             f.write("\n </cell>\n")
         f.write("</world>\n")
+    os.replace(path + ".tmp", path)      # never a half-written map
     return len(by_cell)
     
 def _street_pieces(coords: list, most: int = MAX_STREET_POINTS) -> list[list]:
@@ -447,7 +448,7 @@ def _write_streets(path: str, streets: dict[str, list[tuple[LineString, float]]]
     """One entry per continuous stretch of each named street."""
     ox, oy = origin()[0] * CELL, origin()[1] * CELL
     count = 0
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
+    with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as f:
         f.write('<streets version="1">\n')
         for name in sorted(streets):
             pieces = streets[name]
@@ -467,4 +468,5 @@ def _write_streets(path: str, streets: dict[str, list[tuple[LineString, float]]]
                             f'        <points>\n{pts}\n        </points>\n    </street>\n')
                     count += 1
         f.write("</streets>\n")
+    os.replace(path + ".tmp", path)
     return count

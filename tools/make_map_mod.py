@@ -317,10 +317,11 @@ def write_objects(project_dir: str, map_dir: str) -> dict[str, int]:
                     z, w, h = int(attrs.get("level", 0)), int(attrs["width"]), int(attrs["height"])
                 except (KeyError, ValueError):
                     continue
-                if w <= 0 or h <= 0 or not re.fullmatch(r"\w+", kind):
+                if w <= 0 or h <= 0 or not re.fullmatch(r"\w+", kind, re.ASCII):
                     continue
-                name = re.sub(r'[^\w ]', "", attrs.get("name", ""))
-                rows.append(f'  {{ name = "{name}", type = "{kind}", x = {x}, y = {y}, '
+                # Escaped, not raw: the game's reader stops at a non-ASCII byte (see lua_string).
+                name = _lua_string(re.sub(r'[^\w ]', "", attrs.get("name", "")))
+                rows.append(f'  {{ name = {name}, type = "{kind}", x = {x}, y = {y}, '
                             f'z = {z}, width = {w}, height = {h} }}')
                 counts[kind] = counts.get(kind, 0) + 1
     with open(os.path.join(map_dir, "objects.lua"), "w", encoding="utf-8") as f:

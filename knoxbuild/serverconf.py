@@ -95,7 +95,7 @@ def merge_entries(current: str, wanted: list[str], first: bool = False) -> str:
 def _set_key(text: str, key: str, value: str) -> tuple[str, bool]:
     """The .ini with `key` set to `value`. Keeps the file's own line endings
     and leaves every other line exactly as it was."""
-    pattern = re.compile(rf"^({re.escape(key)}=)(.*)$", re.M)
+    pattern = re.compile(rf"^({re.escape(key)}=)([^\r\n]*)", re.M)
     match = pattern.search(text)
     if match is None:
         nl = "\r\n" if "\r\n" in text else "\n"
@@ -135,7 +135,8 @@ def apply(server: str, mod_id: str, map_folder: str, title: str = "",
     if not ini.is_file():
         raise FileNotFoundError(f"No {server}.ini in {folder}")
 
-    text = ini.read_text(encoding="utf-8", errors="replace")
+    # Bytes, not read_text: that turns CRLF into LF, and the file is written back as is.
+    text = ini.read_bytes().decode("utf-8", errors="replace")
     before = text
     changed: list[str] = []
 

@@ -58,5 +58,18 @@ class StagingATarball(unittest.TestCase):
             self.assertTrue((where / name).is_file())
 
 
+class RollingBack(unittest.TestCase):
+    def test_an_old_file_whose_backup_failed_is_not_deleted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "kept.py").write_text("new", encoding="utf-8")
+            (base / "added.py").write_text("new", encoding="utf-8")
+            with mock.patch.object(updater, "BASE_DIR", base), \
+                    mock.patch.object(updater, "ASIDE_DIR", base / "aside"):
+                updater._roll_back([("kept.py", None, True), ("added.py", None, False)])
+            self.assertTrue((base / "kept.py").exists())
+            self.assertFalse((base / "added.py").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -399,7 +399,7 @@ def build_picture(folder: str, into: str) -> dict | None:
                 break
             except PermissionError:
                 if attempt == 4:
-                    raise
+                    return None         # held open elsewhere: no picture, as for the other failures
                 time.sleep(0.05 * (attempt + 1))
     finally:
         if os.path.exists(tmp):

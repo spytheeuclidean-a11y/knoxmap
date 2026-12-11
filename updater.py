@@ -501,12 +501,12 @@ def _put_in_place(src: Path, dest: Path, rel: str, budget: list[float]) -> None:
     os.replace(src, dest)
 
 
-def _roll_back(done: list[tuple[str, Path | None]]) -> None:
+def _roll_back(done: list[tuple[str, Path | None, bool]]) -> None:
     """Put back what an update that failed part way had already replaced, newest
     first. Best effort: a file that cannot be put back is logged and the rest
-    still are."""
+    still are. Each entry is (path, its backup or None, whether it was there)."""
     log = _log()
-    for rel, saved in reversed(done):
+    for rel, saved, existed in reversed(done):
         dest = BASE_DIR / rel
         try:
             if saved is not None and saved.exists():
@@ -519,8 +519,9 @@ def _roll_back(done: list[tuple[str, Path | None]]) -> None:
                 else:
                     dest.unlink(missing_ok=True)
                 os.replace(aside, dest)
-            elif dest.is_file():
+            elif dest.is_file() and not existed:
                 dest.unlink(missing_ok=True)      # a file that was not there before
+            # An old file whose backup failed keeps the new copy: better than none.
         except OSError as exc:
             log.warning("update: could not put %s back: %s", rel, exc)
 
@@ -577,7 +578,7 @@ def apply_staged() -> bool:
             # nothing, but this loop is not: without it a failure on the fortieth
             # file left forty new files among the old until the next start.
             backups = Path(tmp) / "rollback"
-            done: list[tuple[str, Path | None]] = []
+            done: list[tuple[str, Path | None, bool]] = []
             try:
                 for rel in new_files:
                     src = Path(tmp) / "KnoxMap" / rel
@@ -585,14 +586,15 @@ def apply_staged() -> bool:
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     mode = src.stat().st_mode
                     saved = None
-                    if dest.is_file():
+                    existed = dest.is_file()
+                    if existed:
                         saved = backups / rel
                         try:
                             saved.parent.mkdir(parents=True, exist_ok=True)
                             shutil.copy2(dest, saved)
                         except OSError:
                             saved = None          # cannot be copied: cannot be put back
-                    done.append((rel, saved))
+                    done.append((rel, saved, existed))
                     _put_in_place(src, dest, rel, budget)
                     # Keep the executable bit the tarball carried, and put one on
                     # the launchers whatever it said: a zip has no such bit, so

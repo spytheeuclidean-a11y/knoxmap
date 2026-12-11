@@ -203,6 +203,8 @@ def needs(map_dir: str) -> list[str]:
         ran = stages.get(stage)
         if ran is None:
             continue                   # never done; not out of date either
+        if ran.get("version") == "unknown":
+            continue                   # a checkout with no CHANGELOG ran it; no telling, so no rerun
         if _parse(ran.get("version", "0")) < _parse(CHANGED_IN[stage]):
             out.append(stage)
     return out

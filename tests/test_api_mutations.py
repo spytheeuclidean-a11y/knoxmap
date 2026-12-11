@@ -173,6 +173,12 @@ class WhatTheMapRemembers(unittest.TestCase):
             M.stamp(self.dir, stage, "1.8.7.3")
         self.assertEqual(M.needs(self.dir), ["build", "compile", "install"])
 
+    def test_a_step_stamped_unknown_is_not_redone(self):
+        from knoxbuild import mapstate as M
+        for stage in M.STAGES:
+            M.stamp(self.dir, stage, "unknown")
+        self.assertEqual(M.needs(self.dir), [])
+
     def test_a_map_that_is_up_to_date_needs_nothing(self):
         from knoxbuild import mapstate as M
         for stage in M.STAGES:

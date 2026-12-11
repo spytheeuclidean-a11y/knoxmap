@@ -1320,7 +1320,11 @@ def _write_cache(out_dir: str, code: str, entries: dict) -> None:
             json.dump({"code": code, "buildings": entries}, f)
         os.replace(tmp, os.path.join(out_dir, CACHE_FILE))
     except OSError:
-        pass          # no cache means the next build lays everything out again
+        # no cache means the next build lays everything out again
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 # Buildings handed to a worker at a time. The jobs come largest first, so small
