@@ -220,10 +220,16 @@ def _water_shape(buckets: dict, proj, meters_per_tile: float):
     Lakes and rivers mapped as areas, and rivers mapped only by their centre
     line, buffered to the width they are drawn at.
     """
-    from shapely.geometry import LineString, Polygon
+    from shapely.geometry import LineString
+    from shapely.geometry import Polygon as _Polygon
     from shapely.ops import unary_union
+    from shapely.validation import make_valid
 
     from .rendering.landcover import WATERWAY_WIDTH_M
+
+    def Polygon(points):
+        # A mapped lake can cross itself; unary_union throws on that.
+        return make_valid(_Polygon(points))
 
     parts = []
     for feat in buckets.get("water", []):

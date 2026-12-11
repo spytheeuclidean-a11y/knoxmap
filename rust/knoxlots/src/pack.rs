@@ -75,6 +75,10 @@ impl Pack {
         }
         let version = r.u32()?;
         let count = r.u32()? as usize;
+        // Each chunk needs an 8-byte offset: a corrupt count must not ask for gigabytes.
+        if count > data.len() / 8 {
+            return Err(format!("{count} chunks cannot fit in {} bytes", data.len()));
+        }
         let mut offs = Vec::with_capacity(count + 1);
         for _ in 0..count {
             offs.push(r.u64()? as usize);
