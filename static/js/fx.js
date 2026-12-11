@@ -563,7 +563,7 @@ const fx = (() => {
     menu.querySelector('.version-menu-close').addEventListener('click', close);
     document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
     document.addEventListener('click', e => {
-      if (!menu.hidden && !menu.contains(e.target) && e.target !== badge) close();
+      if (!menu.hidden && !menu.contains(e.target) && !badge.contains(e.target)) close();
     });
   }
 
