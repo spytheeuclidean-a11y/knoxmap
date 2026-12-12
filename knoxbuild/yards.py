@@ -206,7 +206,10 @@ EXTERIOR_PROP_ORIENTATION: dict[str, tuple[str, str]] = {
 CARPORT_POST = "fixtures_railings_01_035"
 PORCH_POST_WOOD = "fixtures_railings_01_033"
 PORCH_POST_WHITE = "fencing_01_007"
-PORCH_RAIL_WOOD = {"W": "fencing_01_020", "N": "fencing_01_021", "NW": "fencing_01_017"}
+# A brown wooden balustrade with uprights. fencing_01_020/021 were the bare
+# wire strands of a ranch fence, which drew as thin lines round the porch.
+PORCH_RAIL_WOOD = {"W": "fixtures_railings_01_24", "N": "fixtures_railings_01_25",
+                   "NW": "fixtures_railings_01_26"}
 PORCH_RAIL_WHITE = {"W": "fencing_01_004", "N": "fencing_01_005", "NW": "fencing_01_006"}
 DECK_FLOOR_WOOD = "floors_interior_tilesandwood_01_042"
 PORCH_FLOOR_STONE = "floors_exterior_tilesandstone_01_000"
@@ -1063,10 +1066,25 @@ def _clear_trees_near_walls(veg: np.ndarray, occ: np.ndarray) -> int:
     return cleared
 
 
+def keep_clear_of(structure) -> set:
+    """The tiles a structure stands on, its posts included (they stand on the
+    far grid line, one past its last tile), and a tile round them: no other
+    carport or porch comes this close."""
+    gx0, gy0, gw, gh = structure[:4]
+    return {(x, y) for x in range(gx0 - 1, gx0 + gw + 2) for y in range(gy0 - 1, gy0 + gh + 2)}
+
+
+def _spans(gx0: int, gy0: int, gw: int, gh: int):
+    """A structure's tiles and the post line past its far edges."""
+    return ((x, y) for x in range(gx0, gx0 + gw + 1) for y in range(gy0, gy0 + gh + 1))
+
+
 def _add_house_carport(top: list[tuple[int, int]], dx: int, dy: int,
-                       frng: random.Random, structures: list) -> tuple[int, int, int, int] | None:
+                       frng: random.Random, structures: list,
+                       keep_off: set | frozenset = frozenset()) -> tuple[int, int, int, int] | None:
     """Place a 3x4 or 4x3 open-sided roofed carport over the house-end of a
-    driveway when the house has no garage."""
+    driveway when the house has no garage. Not within `keep_off` (the ground
+    round a porch): the two met post to post and read as one over the other."""
     if not top or frng.random() >= CARPORT_SHARE:
         return None
     xs = [p[0] for p in top]
@@ -1081,6 +1099,8 @@ def _add_house_carport(top: list[tuple[int, int]], dx: int, dy: int,
         cy0 = y0
         cx0 = x0 if dx > 0 else max(x0, x1 - cw + 1)
     if (x1 - x0 + 1) < cw or (y1 - y0 + 1) < ch:
+        return None
+    if any(t in keep_off for t in _spans(cx0, cy0, cw, ch)):
         return None
     # Place posts on the outer grid corners (0..cw, 0..ch) so they straddle
     # the 3-tile driveway instead of sitting inside the parked car.
@@ -1105,11 +1125,14 @@ def _add_front_porch(sx: int, sy: int, dx: int, dy: int, px: int, py: int,
                      bw: int, bh: int, free, claimed_bytes: bytearray,
                      paved_at: bytearray, w: int, h: int, drive_tiles: set,
                      frng: random.Random, structures: list,
-                     own: set | frozenset = frozenset()) -> None:
+                     own: set | frozenset = frozenset(),
+                     keep_off: set | frozenset = frozenset()) -> None:
     """Build a covered front porch outside the front door when clear lawn exists.
 
     `own` is the walk and stoop just painted for this door: the porch roofs
     them over, so they count as clear even though they are claimed.
+    `keep_off` is the ground round a carport, which the porch and its posts
+    stay out of.
     """
     if frng.random() >= FRONT_PORCH_SHARE:
         return
@@ -1129,6 +1152,10 @@ def _add_front_porch(sx: int, sy: int, dx: int, dy: int, px: int, py: int,
                 cells.append((tx, ty, u, v))
             if not ok:
                 break
+        if ok and keep_off:
+            xs_, ys_ = [c[0] for c in cells], [c[1] for c in cells]
+            gx, gy = min(xs_), min(ys_)
+            ok = not any(t in keep_off for t in _spans(gx, gy, max(xs_) - gx + 1, max(ys_) - gy + 1))
         if ok:
             chosen = (pw, pd, cells)
             break
@@ -1531,6 +1558,10 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
     # does. The masks that never change are read the same way, as flat lists
     # indexed y * w + x.
     claimed_bytes = bytearray(h * w)
+    # The ground round each carport and each porch built so far: the other
+    # kind keeps a tile clear of it (keep_clear_of).
+    near_carport: set = set()
+    near_porch: set = set()
     claimed = np.frombuffer(claimed_bytes, dtype=bool).reshape(h, w)
     crossable_at = bytearray(crossable.astype(np.uint8, copy=False).tobytes())
     paved_at = bytearray(paved.astype(np.uint8, copy=False).tobytes())
@@ -1694,8 +1725,10 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                     xs, ys = [p[0] for p in top], [p[1] for p in top]
                     drives.append((min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1))
                     if structures is not None and not _outside_garage_doors(tbx_file):
-                        box = _add_house_carport(top, dx, dy, random.Random((bx0 * 31 + by0) ^ 0xCA7), structures)
+                        box = _add_house_carport(top, dx, dy, random.Random((bx0 * 31 + by0) ^ 0xCA7),
+                                                 structures, keep_off=near_porch)
                         if box is not None:
+                            near_carport |= keep_clear_of(box)
                             cx0, cy0, cw, ch = box
                             for cy_ in range(cy0, cy0 + ch + 1):
                                 for cx_ in range(cx0, cx0 + cw + 1):
@@ -1805,9 +1838,12 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                                       garage_doors, allow_ac=(region != "gb"),
                                       ac_chance=(0.85 if region == "jp" else 0.65))
         if home and structures is not None and walk and not merged:
+            before = len(structures)
             _add_front_porch(sx, sy, dx, dy, px, py, bw, bh, free,
                              claimed_bytes, paved_at, w, h, drive_tiles,
-                             frng, structures, own=walked)
+                             frng, structures, own=walked, keep_off=near_carport)
+            if len(structures) > before:
+                near_porch |= keep_clear_of(structures[-1])
         if not home or not gardens:
             dressed += 1
             continue
