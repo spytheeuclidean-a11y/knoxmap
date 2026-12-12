@@ -1774,12 +1774,12 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                 if (free(fx, fy) and tuple(ground[fy, fx]) not in LAWNLESS
                         and not (bed_colour == C.BUSHES and (fx, fy) in window_tiles)):
                     put(fx, fy, bed_colour)
-        # The mailbox, beside the path where it reaches the street. British and
-        # Japanese houses do not use US roadside mailboxes, so put a front-edge
-        # bin beside the path instead.
+        # The mailbox, beside the path where it reaches the street. British,
+        # Japanese and Italian houses do not use US roadside mailboxes, so put a
+        # front-edge bin beside the path instead.
         if home and walk and (end is not None and end not in drive_tiles or primary in merged):
             mx, my = walk[0]
-            if region in ("gb", "jp"):
+            if region in ("gb", "jp", "it"):
                 if veg is not None and frng.random() < 0.70:
                     for k in (1, -1):
                         bx_, by_ = mx + px * k, my + py * k
