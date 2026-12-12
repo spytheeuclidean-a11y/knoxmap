@@ -68,12 +68,25 @@ _BOX_COUNTRIES = {"jp": {"JP"}, "kr": {"KR"}, "cn": {"CN", "TW", "HK", "MO"}}
 # Countries built their own way that the names cannot tell apart from the
 # default (Latin script), by the ISO code Natural Earth gives the map's centre
 # (`region` in <map>_knoxdata.json, written when the map is generated).
-COUNTRY_REGIONS = {"GB": "gb", "RU": "ru", "BY": "ru", "KZ": "ru", "JP": "jp"}
+COUNTRY_REGIONS = {"GB": "gb", "RU": "ru", "BY": "ru", "KZ": "ru", "JP": "jp",
+                   "IT": "it", "SM": "it", "VA": "it"}
 # The same, for a map with no country on record (made before it was recorded,
 # or with Natural Earth unreachable). Great Britain east of Dublin: Northern
 # Ireland and the Outer Hebrides fall outside and build the default way.
 _COUNTRY_BOXES = (
     ("gb", (-6.0, 49.8, 1.8, 60.9)),
+    # Italy, in pieces so that no box reaches Ticino, Nice and Menton, Corsica,
+    # Slovenia, Austria, the Croatian islands or Malta. The Alpine fringe (Aosta,
+    # Como) is left out rather than let a box over the border.
+    ("it", (7.6, 43.8, 12.8, 45.8)),      # Piedmont, Liguria, Lombardy, Veneto, Emilia
+    ("it", (10.5, 45.8, 12.4, 46.9)),     # Trentino and South Tyrol
+    ("it", (12.4, 44.8, 13.45, 46.5)),    # Friuli (Savudrija, Croatia, at 13.49)
+    ("it", (13.7, 45.6, 13.85, 45.75)),   # Trieste
+    ("it", (9.6, 41.7, 14.1, 44.0)),      # Tuscany, Umbria, Marche, Lazio
+    ("it", (11.5, 39.9, 16.0, 42.6)),     # Abruzzo, Campania, Molise
+    ("it", (15.0, 37.9, 18.6, 41.9)),     # Apulia, Basilicata, Calabria
+    ("it", (12.3, 36.6, 15.7, 38.4)),     # Sicily
+    ("it", (8.1, 38.8, 9.9, 41.26)),      # Sardinia
 )
 
 
@@ -90,7 +103,8 @@ class Profile:
 PROFILES = {"us": Profile(), "cn": Profile(code="cn"),
             "gb": Profile(code="gb", survey_layout=True),
             "ru": Profile(code="ru"),
-            "jp": Profile(code="jp")}
+            "jp": Profile(code="jp"),
+            "it": Profile(code="it")}
 
 
 def profile(region: str | None) -> Profile:
@@ -324,6 +338,116 @@ def jp_house_styles(levels: int | None = None) -> list[dict]:
     if levels is not None and levels >= 3:
         return _JP_STYLES_FLAT
     return _JP_STYLES_PITCHED
+
+
+# An Italian street: rendered and brick walls under clay roofs, with louvred
+# shutters (persiane) at the windows. The game has no smooth warm plaster, so
+# the pool is the nearest it has: the cream scored render of its commercial
+# walls, the orange brick of a Po-valley or Tuscan town, its tan stone (the
+# catalog's "stucco") and its brick. All of them wear the red or brown roofs.
+# Never clapboard, sidings, timber, logs or trailers. Repeats are weights.
+# (name, catalog style it is built on, exterior wall base tile or None for the
+# style's own, catalog style whose roof kit it wears, shutter base index)
+IT_BASES = (
+    ("intonaco", "stucco", "walls_commercial_03_016", "render", 24),
+    ("intonaco", "stucco", "walls_commercial_03_016", "stucco", 32),
+    ("intonaco", "stucco", "walls_commercial_03_016", "render", 24),
+    ("cotto", "brick", "walls_exterior_house_02_084", "render", 32),
+    ("cotto", "brick", "walls_exterior_house_02_084", "brick", 24),
+    ("pietra", "stucco", None, "stucco", 24),
+    ("pietra", "stucco", None, "render", 32),
+    ("mattoni", "brick", None, "render", 24),
+)
+# The eight pieces of a wall set, offset from its base tile.
+_WALL_PIECES = {"West": 0, "North": 1, "NorthWest": 2, "SouthEast": 3,
+                "WestWindow": 8, "NorthWindow": 9, "WestDoor": 10, "NorthDoor": 11}
+
+# The orange brick's shaped window cut-outs (arched, tall, round: West then
+# North for each of 16 window sprites), laid out as the catalog brick's are in
+# walls_exterior_house_05 from 064, and its gable caps: stucco's set moved to
+# the orange-brick block of the same sheet and the matching 30-degree sheet.
+_IT_WINDOW_CUTS = {"walls_exterior_house_02_084": "walls_exterior_house_09_064"}
+_IT_CAPS = {"walls_exterior_house_02_084": (("walls_exterior_roofs_01_", 96),
+                                            ("walls_exterior_roofs_30_05_", "walls_exterior_roofs_30_10_"))}
+
+_IT_STYLES: dict = {}
+
+
+def _wall_set(base_tile: str) -> dict:
+    """The exterior wall entry whose West piece is `base_tile`, with its shaped
+    window cut-outs where the game has them (else the plain one throughout)."""
+    from . import catalog as C
+    sheet, _, first = base_tile.rpartition("_")
+    tiles = {k: f"{sheet}_{int(first) + n:03d}" for k, n in _WALL_PIECES.items()}
+    cuts = _IT_WINDOW_CUTS.get(base_tile)
+    if cuts:
+        csheet, _, c0 = cuts.rpartition("_")
+        for n in range(1, 17):
+            tiles[f"WestWindow{n}"] = f"{csheet}_{int(c0) + 2 * (n - 1):03d}"
+            tiles[f"NorthWindow{n}"] = f"{csheet}_{int(c0) + 2 * (n - 1) + 1:03d}"
+    entry = {"category": "exterior_walls", "tiles": tiles}
+    C._complete_window_cutouts(entry)
+    return entry
+
+
+def _it_caps(wall: str, stucco_caps: dict) -> dict | None:
+    """The gable caps drawn in `wall`'s own texture, from stucco's, or None."""
+    moves = _IT_CAPS.get(wall)
+    if not moves:
+        return None
+    (sheet, shift), (old30, new30) = moves
+    tiles = {}
+    for key, tile in stucco_caps["tiles"].items():
+        if tile.startswith(sheet):
+            tile = f"{sheet}{int(tile[len(sheet):]) + shift:03d}"
+        tiles[key] = tile.replace(old30, new30)
+    return {**stucco_caps, "tiles": tiles}
+
+
+def _italian(base: dict, name: str, wall: dict | None, roof: dict, shutter: int,
+             caps: dict | None = None) -> dict:
+    """One catalog house style rebuilt the Italian way: its walls swapped for
+    the `wall` entry when given, `roof`'s clay slopes on `caps` or else its own
+    gable caps, and the game's louvred (24) or dark (32) shutters."""
+    style = dict(base)
+    style["name"] = f"it_{name}"
+    caps = dict(caps or (base.get("roof") or {}).get("caps") or {})
+    if wall:
+        style["exterior"] = wall
+        if caps.get("tiles"):     # the gap pieces are the wall itself
+            tiles = style["exterior"]["tiles"]
+            caps["tiles"] = {**caps["tiles"], "CapGapS3": tiles["North"],
+                             "CapGapE3": tiles["West"]}
+    style["roof"] = {**roof, "caps": caps or roof.get("caps")}
+    style["shutters"] = {"category": "shutters", "tiles": {
+        k: f"fixtures_windows_detailing_01_{shutter + n:03d}"
+        for n, k in enumerate(("WestBelow", "WestAbove", "NorthLeft", "NorthRight"))}}
+    return style
+
+
+def it_house_styles() -> list[dict]:
+    """The house styles an Italian town is built from, composed once per state
+    of Melos Tiles: with that mod in use its plaster walls join the pool."""
+    from . import catalog as C
+    from .layout import _melos_ready
+
+    mods = bool(_melos_ready())
+    if mods not in _IT_STYLES:
+        by_name = {s["name"]: s for s in C.HOUSE_STYLES}
+        pool = []
+        for i, (name, base, wall, roof, shutter) in enumerate(IT_BASES):
+            if base in by_name and roof in by_name:
+                style = _italian(by_name[base], name, wall and _wall_set(wall),
+                                 by_name[roof]["roof"], shutter,
+                                 wall and _it_caps(wall, by_name["stucco"]["roof"]["caps"]))
+                pool.append({**style, "name": f"it_{name}_{i}"})
+        if mods and "stucco" in by_name:
+            for item in (getattr(C, "MELOS_EXTERIOR_WALLS", {}) or {}).get("plaster", ()):
+                if "plaster" in item["name"]:
+                    pool.append(_italian(by_name["stucco"], item["name"], item["entry"],
+                                         by_name["render"]["roof"], 24))
+        _IT_STYLES[mods] = pool
+    return _IT_STYLES[mods]
 
 
 # A Russian town: precast panel and brick blocks under flat bitumen, and in the
@@ -651,8 +775,17 @@ JP_AREA_OVERRIDES = {
                   (None, (5, 6, 8, 10))),
     None: ((80, (1, 2, 2)), (160, (2, 2, 3)), (None, (2, 3, 3))),
 }
+# Italy: a town house or villetta is two or three storeys even on a small
+# footprint, and the palazzine and condomini of a town run four to six. Not
+# surveyed: set by eye from typical Italian towns, to replace the bungalows the
+# default reads off a small footprint.
+IT_AREA_OVERRIDES = {
+    "apartment": ((600, (3, 4, 4, 5)), (None, (4, 5, 5, 6))),
+    None: ((100, (1, 2, 2, 2)), (250, (2, 2, 3)), (None, (2, 3, 3))),
+}
 _AREA_OVERRIDES = {"cn": CN_AREA_OVERRIDES, "gb": GB_AREA_OVERRIDES,
-                   "ru": RU_AREA_OVERRIDES, "jp": JP_AREA_OVERRIDES}
+                   "ru": RU_AREA_OVERRIDES, "jp": JP_AREA_OVERRIDES,
+                   "it": IT_AREA_OVERRIDES}
 
 
 # ---------------------------------------------------------------------------

@@ -1,3 +1,18 @@
+## Unreleased
+
+- **Italian regional profile (`it`).** A map whose country on record is Italy,
+  San Marino or the Vatican, or with no country recorded whose box lies in
+  Italy, is built the Italian way. The fallback boxes are cut so that Ticino,
+  Nice, Corsica, Slovenia, Austria and Malta stay default. Houses come from a
+  pool of the game's own tiles: cream render (`walls_commercial_03`), orange
+  brick, tan stone and brick, all under red or brown clay roofs, with louvred
+  or dark shutters. With Melos Tiles installed its plaster walls join the pool.
+  A small untagged house is two storeys more often than a bungalow, and blocks
+  run four to six. Houses have a bin, not a US mailbox, at the path, and a
+  small shop keeps the game's own front. Blocks of flats, shops and civic
+  buildings keep the default styles for now. Default, British, Russian,
+  Chinese and Japanese maps are unchanged.
+
 ## 1.8.7.7
 
 - **knoxlots exports and compiles negative cells** (#282). Lots west or north
