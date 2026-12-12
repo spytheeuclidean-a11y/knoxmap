@@ -1,3 +1,20 @@
+## Unreleased
+
+- **Piers are built from their `man_made=pier` tag alone.** A pier tagged as a
+  footway too, or drawn as an outline (Huntington Beach), is a pier and not a
+  path. Land use mapped out over the sea round a pier (Naples, a construction
+  site) no longer leaves a lawn beside it: land use within 20 tiles that lies
+  in the water comes back as water, while roads, bridges and breakwaters stay.
+  A pier is laid as one straight run square to the grid from where it leaves
+  the bank, instead of stepping like a road. A building standing on the pier
+  (Naples' huts) turns with it and becomes part of the deck, with a walk round
+  it; Build no longer nudges it off the deck as if off a pavement, so its door
+  opens onto the deck. The deck is railed along both sides and across the
+  seaward end, and left open at the bank. A pier is wood, with plank floor
+  and a brown wooden balustrade, unless its `surface` says otherwise; a
+  concrete one keeps the black metal rail.
+  **Maps with piers change.**
+
 ## 1.8.7.7
 
 - **knoxlots exports and compiles negative cells** (#282). Lots west or north

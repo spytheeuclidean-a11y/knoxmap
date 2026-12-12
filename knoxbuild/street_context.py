@@ -185,7 +185,8 @@ def _load_road_hierarchy(out_dir: str, map_name: str, proj) -> np.ndarray | None
 # industrial estate's gravel yard. A car park is left out - a building in the
 # middle of one is a kiosk nobody mapped, and keeping footprints off car parks
 # is right.
-YARD_AREAS = {"industrial"}
+# A pier deck is pale concrete like a pavement, but a hut on it stands there.
+YARD_AREAS = {"industrial", "pier"}
 
 
 def _road_weight(out_dir: str, map_name: str, proj,
