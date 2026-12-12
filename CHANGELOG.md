@@ -3,9 +3,11 @@
 - **Piers are built from their `man_made=pier` tag alone.** A pier tagged as a
   footway too, or drawn as an outline (Huntington Beach), is a pier and not a
   path. Land use mapped out over the sea round a pier (Naples, a construction
-  site) no longer leaves a lawn beside it: the water within 20 tiles comes
-  back. The deck is railed along both sides and across the seaward end, and
-  left open at the bank. A pier is wood, with plank floor and wooden rails,
+  site) no longer leaves a lawn beside it: land use within 20 tiles that lies
+  in the water comes back as water, while roads, bridges and breakwaters stay.
+  A building standing on the pier (Naples' huts) becomes part of the deck, so
+  it stands on planks and the rails go round it. The deck is railed along both
+  sides and across the seaward end, and left open at the bank. A pier is wood, with plank floor and wooden rails,
   unless its `surface` says otherwise; a concrete one keeps the metal rail.
   **Maps with piers change.**
 

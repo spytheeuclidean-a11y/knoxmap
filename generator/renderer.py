@@ -953,8 +953,14 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
         from shapely.ops import unary_union as _union
         known = [*seas, structures._water_shape(buckets, proj, meters_per_tile)]
         known = [g for g in known if g is not None and not g.is_empty]
+        from .rendering.landcover import WORLDCOVER_PAINT
+        # Land use and land cover only: never a road, a bridge deck, paving or a pier.
+        uses = LANDSCAPE_ORDER[:LANDSCAPE_ORDER.index("railway")]
+        soft = ({LANDSCAPE_FILL[c] for c in uses if c in LANDSCAPE_FILL}
+                | set(WORLDCOVER_PAINT.values()) | {C.DARK_GRASS})
+        soft -= {C.WATER, C.CLAY, C.PAVING, C.PALE_CONCRETE, C.GRAVEL_DIRT}
         structures.open_water_beside_piers(lifted, landscape, _union(known) if known else None,
-                                           C.WATER, {C.PALE_CONCRETE, C.GRAVEL_DIRT})
+                                           C.WATER, soft, LANDSCAPE_FILL["pier"])
     # Nothing grows through a deck or a ramp, and no lamp stands on one.
     veg_px = vegetation.load()
     for x, y in lifted.clear_veg:

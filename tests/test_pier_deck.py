@@ -10,7 +10,10 @@ import os
 import tempfile
 import unittest
 
+from PIL import Image
+
 from generator import osm, renderer, structures
+from generator import pz_colors as C
 from generator.osm import OSMFeature
 from generator.rendering.projection import Projector
 
@@ -43,10 +46,12 @@ def _line_pier(proj, tags):
                       [proj.to_latlon(w // 2, h * 0.3), proj.to_latlon(w // 2, h * 0.8)])
 
 
-def _render(features):
+def _render(features, ground=False):
     with tempfile.TemporaryDirectory() as out:
-        renderer.render(features, SOUTH, WEST, NORTH, EAST,
-                        meters_per_tile=1.0, output_dir=out, map_name="pd")
+        res = renderer.render(features, SOUTH, WEST, NORTH, EAST,
+                              meters_per_tile=1.0, output_dir=out, map_name="pd")
+        if ground:
+            return Image.open(res.landscape_path).convert("RGB").copy()
         with open(os.path.join(out, "pd_structures.json"), encoding="utf-8") as f:
             return json.load(f)["tiles"]
 
@@ -109,6 +114,36 @@ class Railed(unittest.TestCase):
         tiles = _render([_sea(self.proj), pier])
         self._check_railed(_rails(tiles, structures.PIER_RAIL_METAL))
         self.assertFalse(_planks(tiles), "a concrete pier got plank floor")
+
+
+class HutOnThePier(unittest.TestCase):
+    def test_a_hut_wider_than_the_deck_stands_on_it_and_is_not_railed_through(self):
+        # Naples: 8 m huts at the far end of a narrower pier.
+        proj = _proj()
+        w, h = proj.width, proj.height
+        mid, y0 = w // 2, int(h * 0.7)
+        hut = OSMFeature(7, "way", {"building": "yes"},
+                         _ring(proj, [(mid - 4, y0), (mid + 4, y0), (mid + 4, y0 + 8), (mid - 4, y0 + 8)]))
+        feats = [_sea(proj), hut, _line_pier(proj, {})]
+        tiles = _render(feats)
+        land = _render(feats, ground=True)
+        inside = {(x, y) for x in range(mid - 3, mid + 3) for y in range(y0 + 1, y0 + 7)}
+        self.assertFalse([p for p in inside if land.getpixel(p) == C.WATER], "the hut is in the water")
+        self.assertFalse(set(_rails(tiles, structures.PIER_RAIL_WOOD)) & inside, "a rail through the hut")
+        self.assertTrue(inside <= set(_planks(tiles)), "the hut does not stand on the deck")
+
+
+class OnlyLandIsCleared(unittest.TestCase):
+    def test_a_road_out_over_the_water_beside_a_pier_stays_road(self):
+        # Water comes back beside a pier only where land use covered it: a
+        # road or bridge deck there is left alone.
+        proj = _proj()
+        w, h = proj.width, proj.height
+        road = OSMFeature(6, "way", {"highway": "residential"},
+                          [proj.to_latlon(w // 2 + 10, h * 0.3),
+                           proj.to_latlon(w // 2 + 10, h * 0.8)])
+        land = _render([_sea(proj), road, _line_pier(proj, {})], ground=True)
+        self.assertNotEqual(land.getpixel((w // 2 + 10, int(h * 0.65))), C.WATER)
 
 
 class Material(unittest.TestCase):

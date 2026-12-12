@@ -67,6 +67,9 @@ PIER_FLOOR_WOOD = "floors_interior_tilesandwood_01_042"
 # Tiles beside a pier made water again where the map knows it is water: wide
 # enough to clear a site mapped out over the sea round it (Naples, ~15 m).
 PIER_WATER_REACH = 20
+# A building this close to a pier stands on it (Naples' huts): the deck takes
+# it in, closing gaps up to twice this, so the rails go round it.
+PIER_BUILDING_REACH = 4
 STATUES = ["location_community_cemetary_01_11", "location_community_cemetary_01_12",
            "location_community_cemetary_01_13", "location_community_cemetary_01_14"]
 FOUNTAIN = "location_community_park_01_48"
@@ -105,6 +108,7 @@ class Plan:
     water_rails: list = field(default_factory=list)
     paving: list = field(default_factory=list)     # polygons to pave on the ground
     piers: list = field(default_factory=list)      # pier decks, to keep water beside
+    pier_huts: set = field(default_factory=set)    # (x, y) of buildings on a pier: no rail
     not_buildings: set = field(default_factory=set)  # building ids made monuments
     posts: list = field(default_factory=list)      # (x, y, top level) under decks
     straight: list = field(default_factory=list)   # (rectangle, category) squared bridges
@@ -555,6 +559,8 @@ def rail_water(plan: Plan, landscape, water_colour) -> None:
         # rail anyway, and its far end stands in the water and needs one.
         cap = min(max(width / 2, 1.5), line.length * 0.25) if (capped or [True])[0] else -1.0
         for x, y in tiles:
+            if pier and (x, y) in plan.pier_huts:
+                continue                 # the hut's own wall closes this edge
             s = line.project(Point(x + 0.5, y + 0.5))
             if s <= cap or s >= line.length - cap:
                 continue
@@ -698,6 +704,23 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
     where the pier meets the bank is left open by itself, and the seaward end
     is railed.
     """
+    huts = []
+    for feat in buckets.get("building", []):
+        if feat.kind == "way" and len(feat.geometry) >= 4:
+            hut = make_valid(Polygon([proj.to_px(la, lo) for la, lo in feat.geometry]))
+            if not hut.is_empty:
+                huts.append(hut)
+
+    def take_in_huts(deck):
+        near = [h for h in huts if h.intersects(deck.buffer(PIER_BUILDING_REACH))]
+        if not near:
+            return deck
+        for hut in near:
+            x0, y0, x1, y1 = (int(math.floor(v)) for v in hut.bounds)
+            plan.pier_huts.update(_covered_tiles(hut, x0, y0, x1 + 1, y1 + 1))
+        r = PIER_BUILDING_REACH
+        return unary_union([deck, *near]).buffer(r, join_style=2).buffer(-r, join_style=2)
+
     for feat in buckets.get("pier", []):
         # Planks go down with the rails (rail_water), on the deck as painted.
         rails = PIER_RAIL_WOOD if feat.tags.get("surface", "wood") == "wood" else PIER_RAIL_METAL
@@ -706,6 +729,7 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
             deck = make_valid(Polygon([proj.to_px(la, lo) for la, lo in feat.geometry]))
             if deck.is_empty or deck.area < 2:
                 continue
+            deck = take_in_huts(deck)
             # Uncapped, so the line is only measured along: its outline will do.
             plan.water_rails.append((deck, deck.boundary, 1.0, False, rails))
             plan.piers.append(deck)
@@ -720,31 +744,39 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
         # unaccounted for even in principle: the line and the width are what
         # tell that pass where the ends are, so that the end on the bank is
         # the one left open.
-        deck = line.buffer(width / 2, cap_style=2)
+        deck = take_in_huts(line.buffer(width / 2, cap_style=2))
         plan.water_rails.append((deck, line, width, False, rails))
         plan.piers.append(deck)
 
 
-def open_water_beside_piers(plan: Plan, landscape, water, water_colour, keep) -> None:
+def open_water_beside_piers(plan: Plan, landscape, water, water_colour, soft,
+                            deck_colour) -> None:
     """Water again beside a pier, wherever the map knows the water is.
 
     Land use or WorldCover painted out over the sea (Naples Pier stands in a
     construction site) left grass beside the deck, and rail_water rails only
     an edge with water beyond it. Real land at the bank end is outside the
-    water shape, so that end stays land and stays open. `keep` are the colours
-    left as they are: the deck itself and a breakwater beside it.
+    water shape, so that end stays land and stays open. Only `soft` colours
+    are repainted - land use and land cover - so a road bridge, a breakwater
+    or the deck itself beside the pier is left as it is. The deck is painted
+    solid first: a platform taken in round a hut is wider than the pier's stroke.
     """
-    if water is None or water.is_empty:
-        return
     px = landscape.load()
     w, h = landscape.size
+    for deck in plan.piers:
+        x0, y0, x1, y1 = (int(math.floor(v)) for v in deck.bounds)
+        for x, y in _covered_tiles(deck, max(0, x0), max(0, y0), min(w, x1 + 1), min(h, y1 + 1)):
+            if px[x, y] in soft or px[x, y] == water_colour:
+                px[x, y] = deck_colour
+    if water is None or water.is_empty:
+        return
     for deck in plan.piers:
         beside = deck.buffer(PIER_WATER_REACH, join_style=2).difference(deck).intersection(water)
         if beside.is_empty:
             continue
         x0, y0, x1, y1 = (int(math.floor(v)) for v in beside.bounds)
         for x, y in _covered_tiles(beside, max(0, x0), max(0, y0), min(w, x1 + 1), min(h, y1 + 1)):
-            if px[x, y] not in keep:
+            if px[x, y] in soft:
                 px[x, y] = water_colour
                 plan.clear_veg.add((x, y))
 
