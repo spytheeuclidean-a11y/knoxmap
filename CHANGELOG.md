@@ -17,6 +17,9 @@
     cell half-written by a stopped compile is done again. The knoxlots preview
     no longer cuts off basements, and a negative cell is reported instead of
     skipped.
+  - **knoxlots exports and compiles negative cells.** Lots west or north of
+    cell 0 (`-1_4.lotheader`) become cell sources and compile back the same.
+    Cell numbers in a `.kcell` are now signed; older files read unchanged.
 
 - **Bug hunt: about 80 fixes from a full audit of the code.** Most of them
   come with a test that fails without the fix.

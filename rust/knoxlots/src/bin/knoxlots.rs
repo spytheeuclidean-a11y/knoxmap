@@ -155,7 +155,7 @@ fn blank(input: &str, output: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn cell_of(name: &str, prefix: &str, suffix: &str) -> Option<(u32, u32)> {
+fn cell_of(name: &str, prefix: &str, suffix: &str) -> Option<(i32, i32)> {
     let rest = name.strip_prefix(prefix)?.strip_suffix(suffix)?;
     let (x, y) = rest.split_once('_')?;
     Some((x.parse().ok()?, y.parse().ok()?))
@@ -179,9 +179,8 @@ fn export(lots: &str, src: &str, keep_zombie: bool) -> ExitCode {
         let name = name_of(path);
         let Some((x, y)) = cell_of(&name, "", ".lotheader") else {
             if name.ends_with(".lotheader") {
-                // Cells are u32 here: a negative one cannot be exported, so say so.
                 failed += 1;
-                eprintln!("{name}: not a cell this tool can read (negative or malformed coordinates)");
+                eprintln!("{name}: not a cell name this tool can read");
             }
             continue;
         };
@@ -249,7 +248,7 @@ fn compile(src: &str, out: &str, threads: usize) -> ExitCode {
         .filter(|p| name_of(p).ends_with(".kcell"))
         .partition(|p| cell_of(&name_of(p), "cell_", ".kcell").is_some());
     if let Some(p) = unreadable.first() {
-        eprintln!("{}: not a cell_<x>_<y>.kcell this tool can read (negative or malformed)", name_of(p));
+        eprintln!("{}: not a cell_<x>_<y>.kcell name this tool can read", name_of(p));
         return ExitCode::from(2);
     }
     if cells.is_empty() {
