@@ -663,7 +663,8 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
 
     # The sea first, under everything: a pier or a beach mapped over it
     # paints on top.
-    for sea in sea_polygons(buckets.get("coastline", []), proj):
+    seas = sea_polygons(buckets.get("coastline", []), proj)
+    for sea in seas:
         for part in getattr(sea, "geoms", None) or [sea]:
             if hasattr(part, "exterior"):
                 l_draw.polygon(list(part.exterior.coords), fill=C.WATER)
@@ -948,6 +949,12 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
     t_details = time.perf_counter()
     if render_progress:
         render_progress(0.90, "Saving bitmaps")
+    if lifted.piers:
+        from shapely.ops import unary_union as _union
+        known = [*seas, structures._water_shape(buckets, proj, meters_per_tile)]
+        known = [g for g in known if g is not None and not g.is_empty]
+        structures.open_water_beside_piers(lifted, landscape, _union(known) if known else None,
+                                           C.WATER, {C.PALE_CONCRETE, C.GRAVEL_DIRT})
     # Nothing grows through a deck or a ramp, and no lamp stands on one.
     veg_px = vegetation.load()
     for x, y in lifted.clear_veg:

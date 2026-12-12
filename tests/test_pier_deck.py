@@ -1,0 +1,131 @@
+"""A pier is built from its man_made=pier tag alone.
+
+Two real piers came out with no railing at all. Naples Pier is mapped inside a
+construction site that runs out over the water, and the site's lawn hid the
+sea from the rail pass. Huntington Beach Pier is tagged highway=footway (and is
+an outline, area=yes), so it was drawn as a footpath and never seen as a pier.
+"""
+import json
+import os
+import tempfile
+import unittest
+
+from generator import osm, renderer, structures
+from generator.osm import OSMFeature
+from generator.rendering.projection import Projector
+
+SOUTH, WEST, NORTH, EAST = 40.0, -85.0, 40.0018, -84.9978
+
+
+def _proj():
+    return Projector.build(SOUTH, WEST, NORTH, EAST, 1.0, 0.0)
+
+
+def _ring(proj, points):
+    return [proj.to_latlon(x, y) for x, y in points] + [proj.to_latlon(*points[0])]
+
+
+def _sea(proj):
+    """Sea over the bottom half of the map; the top half is the shore.
+
+    A coastline, as real sea is mapped: it is painted first, under the land
+    use, which is how a site mapped out over it covered it.
+    """
+    w, h = proj.width, proj.height
+    # Land on the left of the way, water on the right: west to east, land north.
+    return OSMFeature(1, "way", {"natural": "coastline"},
+                      [proj.to_latlon(-20, h // 2), proj.to_latlon(w + 20, h // 2)])
+
+
+def _line_pier(proj, tags):
+    w, h = proj.width, proj.height
+    return OSMFeature(2, "way", {"man_made": "pier", **tags},
+                      [proj.to_latlon(w // 2, h * 0.3), proj.to_latlon(w // 2, h * 0.8)])
+
+
+def _render(features):
+    with tempfile.TemporaryDirectory() as out:
+        renderer.render(features, SOUTH, WEST, NORTH, EAST,
+                        meters_per_tile=1.0, output_dir=out, map_name="pd")
+        with open(os.path.join(out, "pd_structures.json"), encoding="utf-8") as f:
+            return json.load(f)["tiles"]
+
+
+def _rails(tiles, kind):
+    names = set(kind.values())
+    return [(x, y) for x, y, z, layer, t in tiles
+            if layer == "Furniture" and z == 0 and t in names]
+
+
+def _planks(tiles):
+    return [(x, y) for x, y, z, layer, t in tiles
+            if layer == "Floor" and z == 0 and t == structures.PIER_FLOOR_WOOD]
+
+
+class Classified(unittest.TestCase):
+    def test_a_pier_tagged_as_a_footway_is_a_pier(self):
+        self.assertEqual(osm.classify({"highway": "footway", "man_made": "pier"}), "pier")
+
+    def test_a_pier_outline_is_a_pier(self):
+        tags = {"highway": "footway", "man_made": "pier", "area": "yes",
+                "bridge": "yes", "layer": "1"}
+        self.assertEqual(osm.classify(tags, area=True), "pier")
+
+
+class Railed(unittest.TestCase):
+    def setUp(self):
+        self.proj = _proj()
+        self.w, self.h = self.proj.width, self.proj.height
+
+    def _check_railed(self, rails):
+        mid, shore = self.w // 2, self.h // 2
+        out = [(x, y) for x, y in rails if y > shore + 2]
+        self.assertTrue(any(x < mid for x, _ in out), "no rail on the west side")
+        self.assertTrue(any(x > mid for x, _ in out), "no rail on the east side")
+        self.assertTrue(any(y >= int(self.h * 0.8) - 1 for _, y in out),
+                        "the seaward end is open")
+        self.assertFalse([p for p in rails if p[1] < shore - 1], "a rail on the shore")
+
+    def test_land_use_over_the_water_does_not_hide_the_sea(self):
+        # Naples: a construction site runs out over the water around the pier,
+        # with the pier's buildings on it.
+        mid, h = self.w // 2, self.h
+        site = OSMFeature(3, "way", {"landuse": "construction"},
+                          _ring(self.proj, [(mid - 15, h * 0.35), (mid + 15, h * 0.35),
+                                            (mid + 15, h * 0.85), (mid - 15, h * 0.85)]))
+        hut = OSMFeature(4, "way", {"building": "yes"},
+                         _ring(self.proj, [(mid - 2, h * 0.7), (mid + 2, h * 0.7),
+                                           (mid + 2, h * 0.7 + 4), (mid - 2, h * 0.7 + 4)]))
+        tiles = _render([_sea(self.proj), site, hut, _line_pier(self.proj, {})])
+        self._check_railed(_rails(tiles, structures.PIER_RAIL_WOOD))
+
+    def test_an_outline_pier_tagged_as_a_footway_is_railed(self):
+        # Huntington Beach: highway=footway, area=yes, bridge=yes, concrete.
+        mid, h = self.w // 2, self.h
+        pier = OSMFeature(5, "way", {"man_made": "pier", "highway": "footway", "area": "yes",
+                                     "bridge": "yes", "layer": "1", "surface": "concrete"},
+                          _ring(self.proj, [(mid - 3, h * 0.3), (mid + 3, h * 0.3),
+                                            (mid + 3, h * 0.8), (mid - 3, h * 0.8)]))
+        tiles = _render([_sea(self.proj), pier])
+        self._check_railed(_rails(tiles, structures.PIER_RAIL_METAL))
+        self.assertFalse(_planks(tiles), "a concrete pier got plank floor")
+
+
+class Material(unittest.TestCase):
+    def test_a_pier_is_wood_unless_its_surface_says_otherwise(self):
+        proj = _proj()
+        tiles = _render([_sea(proj), _line_pier(proj, {})])
+        self.assertTrue(_planks(tiles), "no plank floor on an untagged pier")
+        self.assertTrue(_rails(tiles, structures.PIER_RAIL_WOOD))
+        self.assertFalse(_rails(tiles, structures.PIER_RAIL_METAL))
+
+    def test_a_concrete_pier_keeps_metal_rails(self):
+        proj = _proj()
+        tiles = _render([_sea(proj), _line_pier(proj, {"surface": "concrete"})])
+        self.assertTrue(_rails(tiles, structures.PIER_RAIL_METAL))
+        self.assertFalse(_rails(tiles, structures.PIER_RAIL_WOOD))
+        self.assertFalse(_planks(tiles))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
+from shapely.validation import make_valid
 
 # --- ramps -----------------------------------------------------------------
 
@@ -58,6 +59,14 @@ PAVING = "floors_exterior_tilesandstone_01_0"
 # fencing_01, black metal railing (knoxbuild/fences.py STYLES["black_metal"])
 RAIL_W, RAIL_N, RAIL_NW = "fencing_01_002", "fencing_01_001", "fencing_01_003"
 POST = "fencing_01_043"              # tall concrete post
+# A pier is wood unless OSM says its surface is something else: planks and the
+# wooden porch rail of knoxbuild/yards.py (DECK_FLOOR_WOOD, PORCH_RAIL_WOOD).
+PIER_RAIL_METAL = {"W": RAIL_W, "N": RAIL_N, "NW": RAIL_NW}
+PIER_RAIL_WOOD = {"W": "fencing_01_020", "N": "fencing_01_021", "NW": "fencing_01_017"}
+PIER_FLOOR_WOOD = "floors_interior_tilesandwood_01_042"
+# Tiles beside a pier made water again where the map knows it is water: wide
+# enough to clear a site mapped out over the sea round it (Naples, ~15 m).
+PIER_WATER_REACH = 20
 STATUES = ["location_community_cemetary_01_11", "location_community_cemetary_01_12",
            "location_community_cemetary_01_13", "location_community_cemetary_01_14"]
 FOUNTAIN = "location_community_park_01_48"
@@ -95,6 +104,7 @@ class Plan:
     # width keep the rails off the deck's ends, which meet the bank.
     water_rails: list = field(default_factory=list)
     paving: list = field(default_factory=list)     # polygons to pave on the ground
+    piers: list = field(default_factory=list)      # pier decks, to keep water beside
     not_buildings: set = field(default_factory=set)  # building ids made monuments
     posts: list = field(default_factory=list)      # (x, y, top level) under decks
     straight: list = field(default_factory=list)   # (rectangle, category) squared bridges
@@ -522,10 +532,23 @@ def rail_water(plan: Plan, landscape, water_colour) -> None:
     stand in a road taken back out."""
     px = landscape.load()
     w, h = landscape.size
-    for shape, line, width, *capped in plan.water_rails:
+    for shape, line, width, *more in plan.water_rails:
+        capped = more[:1]
+        rails = more[1] if len(more) > 1 else PIER_RAIL_METAL
+        rail_w, rail_n, rail_nw = rails["W"], rails["N"], rails["NW"]
+        pier = bool(capped) and not capped[0]
+        if pier:
+            # The deck as painted, which rounds a tile wider than the shape's
+            # tile centres: railing the narrower one put every rail on concrete.
+            shape = shape.buffer(1, join_style=2)
         x0, y0, x1, y1 = (int(math.floor(v)) for v in shape.bounds)
         tiles = set(_covered_tiles(shape, max(0, x0), max(0, y0),
                                    min(w, x1 + 1), min(h, y1 + 1)))
+        if pier:
+            tiles = {t for t in tiles if px[t] != water_colour}
+            if rails is PIER_RAIL_WOOD:
+                for x, y in tiles:
+                    plan.put(x, y, 0, "Floor", PIER_FLOOR_WOOD)
         # Rails run along the sides of the deck, never across its ends: the ends
         # meet the bank. A tile within half the deck of either end is a cap.
         # A pier (capped False) has no cap: its bank end faces land and gets no
@@ -543,11 +566,11 @@ def rail_water(plan: Plan, landscape, water_colour) -> None:
                     continue
                 prev = plan.tiles.get((ex, ey, 0, "Furniture"))
                 sides = {side}
-                if prev in (RAIL_W, RAIL_NW):
+                if prev in (rail_w, rail_nw):
                     sides.add("W")
-                if prev in (RAIL_N, RAIL_NW):
+                if prev in (rail_n, rail_nw):
                     sides.add("N")
-                tile = RAIL_NW if len(sides) == 2 else RAIL_W if "W" in sides else RAIL_N
+                tile = rail_nw if len(sides) == 2 else rail_w if "W" in sides else rail_n
                 plan.put(ex, ey, 0, "Furniture", tile)
 
 
@@ -676,6 +699,17 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
     is railed.
     """
     for feat in buckets.get("pier", []):
+        # Planks go down with the rails (rail_water), on the deck as painted.
+        rails = PIER_RAIL_WOOD if feat.tags.get("surface", "wood") == "wood" else PIER_RAIL_METAL
+        if len(feat.geometry) >= 4 and feat.geometry[0] == feat.geometry[-1]:
+            # An outline (Huntington Beach): the deck is the shape as drawn.
+            deck = make_valid(Polygon([proj.to_px(la, lo) for la, lo in feat.geometry]))
+            if deck.is_empty or deck.area < 2:
+                continue
+            # Uncapped, so the line is only measured along: its outline will do.
+            plan.water_rails.append((deck, deck.boundary, 1.0, False, rails))
+            plan.piers.append(deck)
+            continue
         line = _line_px(feat, proj)
         if line is None or line.length < 2:
             continue
@@ -686,7 +720,33 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
         # unaccounted for even in principle: the line and the width are what
         # tell that pass where the ends are, so that the end on the bank is
         # the one left open.
-        plan.water_rails.append((line.buffer(width / 2, cap_style=2), line, width, False))
+        deck = line.buffer(width / 2, cap_style=2)
+        plan.water_rails.append((deck, line, width, False, rails))
+        plan.piers.append(deck)
+
+
+def open_water_beside_piers(plan: Plan, landscape, water, water_colour, keep) -> None:
+    """Water again beside a pier, wherever the map knows the water is.
+
+    Land use or WorldCover painted out over the sea (Naples Pier stands in a
+    construction site) left grass beside the deck, and rail_water rails only
+    an edge with water beyond it. Real land at the bank end is outside the
+    water shape, so that end stays land and stays open. `keep` are the colours
+    left as they are: the deck itself and a breakwater beside it.
+    """
+    if water is None or water.is_empty:
+        return
+    px = landscape.load()
+    w, h = landscape.size
+    for deck in plan.piers:
+        beside = deck.buffer(PIER_WATER_REACH, join_style=2).difference(deck).intersection(water)
+        if beside.is_empty:
+            continue
+        x0, y0, x1, y1 = (int(math.floor(v)) for v in beside.bounds)
+        for x, y in _covered_tiles(beside, max(0, x0), max(0, y0), min(w, x1 + 1), min(h, y1 + 1)):
+            if px[x, y] not in keep:
+                px[x, y] = water_colour
+                plan.clear_veg.add((x, y))
 
 
 def plan_monuments(feats: list, proj, meters_per_tile: float, plan: Plan) -> None:
