@@ -46,6 +46,46 @@ class LivedInHouseStructuresTests(unittest.TestCase):
             placed.append(bool(out))
         self.assertTrue(any(placed))
 
+    def test_a_porch_keeps_a_tile_clear_of_a_carport(self):
+        # A carport over the top of the drive and a porch on the door beside
+        # it met post to post, and read in game as one built over the other.
+        top = [(14 + x, 23 + y) for y in range(5) for x in range(3)]
+        carports = []
+        yards._add_house_carport(top, 0, 1, random.Random(1), carports)
+        zone = yards.keep_clear_of(carports[0])
+        w = h = 60
+        built = 0
+        for seed in range(60):
+            out = []
+            yards._add_front_porch(20, 22, 0, 1, -1, 0, 10, 8, lambda x, y: True,
+                                   bytearray(w * h), bytearray(w * h), w, h, set(),
+                                   random.Random(seed), out, keep_off=zone)
+            for gx0, gy0, gw, gh, *_ in out:
+                built += 1
+                spans = {(x, y) for x in range(gx0, gx0 + gw + 1) for y in range(gy0, gy0 + gh + 1)}
+                self.assertFalse(spans & zone, "the porch touches the carport")
+        open_ground = [yards._add_front_porch(40, 10, 0, 1, -1, 0, 10, 8, lambda x, y: True,
+                                              bytearray(w * h), bytearray(w * h), w, h, set(),
+                                              random.Random(s), o, keep_off=zone) or o
+                       for s in range(60) for o in [[]]]
+        self.assertTrue(any(open_ground), "porches away from a carport are still built")
+
+    def test_a_carport_keeps_a_tile_clear_of_a_porch(self):
+        porches = []
+        yards._add_front_porch(20, 22, 0, 1, -1, 0, 10, 8, lambda x, y: True,
+                               bytearray(3600), bytearray(3600), 60, 60, set(),
+                               next(random.Random(s) for s in range(60)
+                                    if random.Random(s).random() < yards.FRONT_PORCH_SHARE),
+                               porches)
+        self.assertTrue(porches)
+        zone = yards.keep_clear_of(porches[0])
+        gx0, gy0, gw, gh = porches[0][:4]
+        top = [(gx0 + gw + 1 + x, gy0 + y) for y in range(5) for x in range(3)]
+        for seed in range(30):
+            out = []
+            yards._add_house_carport(top, 0, 1, random.Random(seed), out, keep_off=zone)
+            self.assertFalse(out, "a carport was built against the porch")
+
     def test_carport_and_porch_pass_validate_tbx(self):
         structures_out = []
         top = [(10 + x, 20 + y) for y in range(5) for x in range(3)]

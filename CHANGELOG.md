@@ -1,3 +1,10 @@
+## Unreleased
+
+- **A porch and a carport keep a tile apart.** A carport over the top of the
+  drive and a porch on the door beside it stood post to post, and in game read
+  as one built over the other. Whichever comes second is not built there; the
+  house keeps the other.
+
 ## 1.8.7.7
 
 - **knoxlots exports and compiles negative cells** (#282). Lots west or north
