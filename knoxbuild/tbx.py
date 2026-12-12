@@ -617,7 +617,7 @@ def render_tbx(plan: Plan | Building, name: str,
     )
     region = getattr(building.profile, "region", None)
     is_gb = region == "gb"
-    small_street_shop = region in ("gb", "jp") and building.width * building.height <= 160
+    small_street_shop = region in ("gb", "jp", "it") and building.width * building.height <= 160
     erika_front = bool(front_idx and storefronts and storeys[0].shop_front
                        and not small_street_shop
                        and not (style or {}).get("plain_front"))

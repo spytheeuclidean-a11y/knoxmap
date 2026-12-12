@@ -981,6 +981,9 @@ def _pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
     elif region == "jp":
         from . import regional
         styles = regional.jp_house_styles(levels=levels)
+    elif region == "it":
+        from . import regional
+        styles = regional.it_house_styles()
     elif region == "ru":
         from . import regional
         styles = regional.ru_house_styles(kind, levels)
@@ -2052,6 +2055,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
               if (special or "house") == "house":
                   profile = replace(profile, garage_share=regional.JP_GARAGE_SHARE,
                                     narrow_stairs=True)
+          elif region == "it":
+              profile = replace(profile, region="it")
           if region == "ru" and special == "apartment" and not hotel:
               profile = replace(profile, classic_fallback=sections_asked)
               if profile.apartment_balconies is None:
@@ -2819,6 +2824,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         print(f"  region style         : {region}"
               + (" (flat roofs, masonry blocks, taller housing)" if region == "cn"
                  else " (compact masonry/timber, narrow stairs, shop-houses)" if region == "jp"
+                 else " (render, brick and stone under clay roofs, shutters)" if region == "it"
                  else " (built the default way for now)"))
     print(f"  too small (<{min_size})     : {skipped['small']}")
     if split_large or skipped["large"]:
