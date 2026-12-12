@@ -948,9 +948,10 @@ def _pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
                   if _project_russia_ready() else None)
         if church:
             return church
-    # A Russian block is built from the ru pool, not the apartment's own walls.
+    # A Russian or Italian block is built from its region's pool, not the
+    # apartment's own walls.
     if (kind and (kind in C.SPECIAL_STYLES or kind in STATION_KINDS)
-            and not (region == "ru" and kind == "apartment")):
+            and not (region in ("ru", "it") and kind == "apartment")):
         all_variants = wall_variants(kind)
         if use_melos:
             pool = [v for v in all_variants if "melos_tiles_walls_" in v.get("name", "")]
@@ -984,6 +985,10 @@ def _pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
     elif region == "it":
         from . import regional
         styles = regional.it_house_styles()
+        if kind == "apartment":
+            # A palazzo: the Italian walls, roof and shutters over the
+            # apartment's own shop fronts, floors and storey windows.
+            styles = [{**C.SPECIAL_STYLES["apartment"], **s} for s in styles]
     elif region == "ru":
         from . import regional
         styles = regional.ru_house_styles(kind, levels)

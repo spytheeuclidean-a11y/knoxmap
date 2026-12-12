@@ -370,6 +370,13 @@ _IT_WINDOW_CUTS = {"walls_exterior_house_02_084": "walls_exterior_house_09_064"}
 _IT_CAPS = {"walls_exterior_house_02_084": (("walls_exterior_roofs_01_", 96),
                                             ("walls_exterior_roofs_30_05_", "walls_exterior_roofs_30_10_"))}
 
+# Melos Tiles' plaster_01 sheet holds eight colours of the same wall, a set of
+# sixteen tiles each (its .tiles file marks WallW/N/NW/SE, WindowW/N and
+# DoorWallW/N at 0-3, 8-11 of every set). The catalog maps only the cream one at
+# 0; Italy also takes the brown (16), the yellow ochre (32, twice as often) and
+# the red (112). Not the green, blue, purple or wine.
+IT_MELOS_PLASTER_SETS = (16, 32, 32, 112)
+
 _IT_STYLES: dict = {}
 
 
@@ -442,10 +449,16 @@ def it_house_styles() -> list[dict]:
                                  wall and _it_caps(wall, by_name["stucco"]["roof"]["caps"]))
                 pool.append({**style, "name": f"it_{name}_{i}"})
         if mods and "stucco" in by_name:
+            stucco, clay = by_name["stucco"], by_name["render"]["roof"]
             for item in (getattr(C, "MELOS_EXTERIOR_WALLS", {}) or {}).get("plaster", ()):
-                if "plaster" in item["name"]:
-                    pool.append(_italian(by_name["stucco"], item["name"], item["entry"],
-                                         by_name["render"]["roof"], 24))
+                if "plaster" not in item["name"]:
+                    continue
+                pool.append(_italian(stucco, item["name"], item["entry"], clay, 24))
+                if item["name"] == "melos_tiles_walls_plaster_01":
+                    for i, first in enumerate(IT_MELOS_PLASTER_SETS):
+                        name = f"{item['name']}_{first:03d}_{i}"
+                        wall = _wall_set(f"{item['name']}_{first:03d}")
+                        pool.append(_italian(stucco, name, wall, clay, 32 if i % 2 else 24))
         _IT_STYLES[mods] = pool
     return _IT_STYLES[mods]
 

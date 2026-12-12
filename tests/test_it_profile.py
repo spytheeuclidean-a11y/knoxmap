@@ -114,7 +114,12 @@ class ItalianStyles(unittest.TestCase):
         self.assertEqual(len(plain), len(regional.IT_BASES))
         extra = [s for s in modded if s not in plain]
         names = {s["name"] for s in extra}
-        self.assertEqual(names, {f"it_melos_tiles_walls_plaster_0{i}" for i in range(1, 6)})
+        colours = {f"it_melos_tiles_walls_plaster_01_{first:03d}_{i}"
+                   for i, first in enumerate(regional.IT_MELOS_PLASTER_SETS)}
+        self.assertEqual(names, {f"it_melos_tiles_walls_plaster_0{i}" for i in range(1, 6)} | colours)
+        ochre = next(s for s in extra if s["name"] == "it_melos_tiles_walls_plaster_01_032_1")
+        self.assertEqual(ochre["exterior"]["tiles"]["WestWindow"], "melos_tiles_walls_plaster_01_040")
+        self.assertEqual(ochre["exterior"]["tiles"]["NorthDoor"], "melos_tiles_walls_plaster_01_043")
         for s in extra:
             self.assertTrue(s["exterior"]["tiles"]["West"].startswith("melos_tiles_walls_plaster_"))
             self.assertEqual(s["roof"]["caps"]["tiles"]["CapGapE3"], s["exterior"]["tiles"]["West"])
@@ -193,6 +198,23 @@ class OtherRegionsUnchanged(unittest.TestCase):
         after = json.dumps([s for s in C.HOUSE_STYLES if s["name"] in ("stucco", "brick", "render")],
                            sort_keys=True)
         self.assertEqual(before, after)
+
+
+class ItalianBlocksAndInteriors(unittest.TestCase):
+    def test_blocks_of_flats_are_palazzi_from_the_it_pool(self):
+        pool_walls = {s["exterior"]["tiles"]["West"] for s in regional.it_house_styles()}
+        for x in range(6):
+            for y in range(6):
+                s = pick_style("apartment", x * 37, y * 41, random.Random(x + y), Settings(),
+                               density=0.6, region="it", levels=5)
+                self.assertTrue(s["name"].startswith("it_"), s["name"])
+                self.assertIn(s["exterior"]["tiles"]["West"], pool_walls)
+                # The apartment's own shop fronts and storey windows stay.
+                self.assertEqual(s["shop_front"], C.SPECIAL_STYLES["apartment"]["shop_front"])
+                self.assertEqual(s["windows_by_levels"],
+                                 C.SPECIAL_STYLES["apartment"]["windows_by_levels"])
+        shop = pick_style("shop", 3, 4, random.Random(1), Settings(), region="it")
+        self.assertFalse(shop["name"].startswith("it_"))
 
 
 class ItalianStoreysAndExteriors(unittest.TestCase):
