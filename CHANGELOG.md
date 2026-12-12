@@ -4,6 +4,8 @@
   drive and a porch on the door beside it stood post to post, and in game read
   as one built over the other. Whichever comes second is not built there; the
   house keeps the other.
+- **A wooden porch has a wooden balustrade**, not the bare wire strands of a
+  ranch fence, which drew as thin lines round it.
 
 ## 1.8.7.7
 
