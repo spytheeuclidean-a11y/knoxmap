@@ -328,7 +328,10 @@ def plan_bridges(buckets: dict, proj, meters_per_tile: float, way_width, plan: P
                     sin = abs(v1[0] * v2[1] - v1[1] * v2[0]) / (n1 * n2) if n1 and n2 else 1
                     half = (other[4] / 2 + 3) / max(sin, 0.35) + width / 2
                     zones.append((s - half, s + half))
-            if not zones:
+            # With flyovers off, a bridge over a river that also passes over a
+            # street is still a river bridge: deck, cut and rails, not a bare road.
+            if not zones or (not ENABLE_FLYOVERS and water is not None
+                             and run.buffer(width / 2).intersects(water)):
                 deck = _squared(run, width)
                 if deck is not None:
                     # Laid square to the tiles, as the game's own bridges are:
@@ -519,13 +522,15 @@ def rail_water(plan: Plan, landscape, water_colour) -> None:
     stand in a road taken back out."""
     px = landscape.load()
     w, h = landscape.size
-    for shape, line, width in plan.water_rails:
+    for shape, line, width, *capped in plan.water_rails:
         x0, y0, x1, y1 = (int(math.floor(v)) for v in shape.bounds)
         tiles = set(_covered_tiles(shape, max(0, x0), max(0, y0),
                                    min(w, x1 + 1), min(h, y1 + 1)))
         # Rails run along the sides of the deck, never across its ends: the ends
         # meet the bank. A tile within half the deck of either end is a cap.
-        cap = min(max(width / 2, 1.5), line.length * 0.25)
+        # A pier (capped False) has no cap: its bank end faces land and gets no
+        # rail anyway, and its far end stands in the water and needs one.
+        cap = min(max(width / 2, 1.5), line.length * 0.25) if (capped or [True])[0] else -1.0
         for x, y in tiles:
             s = line.project(Point(x + 0.5, y + 0.5))
             if s <= cap or s >= line.length - cap:
@@ -667,7 +672,8 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
 
     The same pass that rails a bridge over water does this one (rail_water):
     it puts a rail on every edge whose neighbour is water, so the landward end
-    where the pier meets the bank is left open by itself.
+    where the pier meets the bank is left open by itself, and the seaward end
+    is railed.
     """
     for feat in buckets.get("pier", []):
         line = _line_px(feat, proj)
@@ -680,7 +686,7 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
         # unaccounted for even in principle: the line and the width are what
         # tell that pass where the ends are, so that the end on the bank is
         # the one left open.
-        plan.water_rails.append((line.buffer(width / 2, cap_style=2), line, width))
+        plan.water_rails.append((line.buffer(width / 2, cap_style=2), line, width, False))
 
 
 def plan_monuments(feats: list, proj, meters_per_tile: float, plan: Plan) -> None:

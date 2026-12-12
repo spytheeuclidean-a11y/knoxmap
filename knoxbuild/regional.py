@@ -61,6 +61,9 @@ _BOXES = (
     ("kr", (124.5, 33.0, 130.6, 38.7)),
     ("cn", (73.5, 17.5, 135.5, 53.8)),
 )
+# The countries each box stands for: the CN box also covers Mongolia, southern
+# Siberia and the Himalaya, which a known country rules out.
+_BOX_COUNTRIES = {"jp": {"JP"}, "kr": {"KR"}, "cn": {"CN", "TW", "HK", "MO"}}
 
 # Countries built their own way that the names cannot tell apart from the
 # default (Latin script), by the ISO code Natural Earth gives the map's centre
@@ -190,8 +193,11 @@ def detect_region(geo: dict, bbox: dict | None = None,
         return _by_country(country, bbox)
     # Nothing named: fall back to where the rectangle sits.
     # A named country first: Russia's Altai sits inside the Chinese box.
+    boxed = _in_box(_BOXES, bbox)
+    if boxed and country and country.upper() not in _BOX_COUNTRIES[boxed]:
+        boxed = None
     detected = ((COUNTRY_REGIONS.get(country.upper()) if country else None)
-                or _in_box(_BOXES, bbox) or _by_country(country, bbox))
+                or boxed or _by_country(country, bbox))
     if detected is None and allow_cyrillic and not country:
         detected = _in_box((("ru", (27.0, 41.0, 180.0, 82.0)),), bbox)
     return detected

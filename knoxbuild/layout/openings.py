@@ -1048,9 +1048,20 @@ def _back_door(plan: Plan, street: str | None = None) -> None:
     ours had one, and the second one picked any far wall, so it could open
     onto the side of the house instead of the yard behind it.
     """
-    if not plan.doors:
+    def room_at(x, y):
+        return plan.grid[y][x] if 0 <= x < plan.width and 0 <= y < plan.height else 0
+
+    def outside(edge):
+        x, y, d = edge
+        a, b = (room_at(x - 1, y), room_at(x, y)) if d == "W" else (room_at(x, y - 1), room_at(x, y))
+        return (a == 0) != (b == 0)
+
+    # The front door: the last door in an outside wall. doors[-1] could be an
+    # interior one, and the distance below is meant from the way in.
+    fronts = [door for door in plan.doors if outside(door)]
+    if not fronts:
         return
-    fx, fy, _fd = plan.doors[-1]
+    fx, fy, _fd = fronts[-1]
     back = OPPOSITE_SIDE.get(street or "S", "N")
     for wanted in (back, None):
         for kind in ("kitchen", "dining", "hall", "livingroom", "laundry", "bedroom"):

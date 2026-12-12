@@ -81,6 +81,20 @@ class SquaredBridge(unittest.TestCase):
         self.assertTrue(any(y > h * 0.5 for _x, y, _z, _t in rails))
 
 
+class BridgeOverRoadAndRiver(unittest.TestCase):
+    def test_it_is_railed_over_the_water(self):
+        proj = _proj()
+        w, h = proj.width, proj.height
+        river = _river(proj, w * 0.46, w * 0.54)
+        bridge = OSMFeature(2, "way", {"highway": "residential", "bridge": "yes"},
+                            [proj.to_latlon(w * 0.30, h * 0.5), proj.to_latlon(w * 0.70, h * 0.5)])
+        # A street passes under the bridge on the bank, away from its ends.
+        street = OSMFeature(3, "way", {"highway": "residential"},
+                            [proj.to_latlon(w * 0.36, h * 0.3), proj.to_latlon(w * 0.36, h * 0.7)])
+        _land, made = _render([river, bridge, street])
+        self.assertTrue(any(w * 0.46 <= x <= w * 0.54 for x, _y, _z, _t in _rails(made)))
+
+
 class DiagonalBridge(unittest.TestCase):
     def setUp(self):
         self.proj = _proj()
@@ -148,7 +162,7 @@ class PierRails(unittest.TestCase):
         plan = self._plan()
         self.assertTrue(plan.water_rails)
         for entry in plan.water_rails:
-            shape, line, width = entry          # the unpacking that crashed
+            shape, line, width, *_ = entry      # the unpacking that crashed
             self.assertTrue(hasattr(shape, "bounds"))
             self.assertGreater(line.length, 0)
             self.assertGreater(width, 0)
@@ -159,17 +173,17 @@ class PierRails(unittest.TestCase):
         structures.rail_water(plan, img, C.WATER)   # used to raise TypeError
         self.assertTrue(plan.rows(), "a pier over water got no railing at all")
 
-    def test_the_landward_ends_are_left_open(self):
-        # The line and the width are what tell rail_water where the ends
-        # are; without them there is nothing to leave open.
+    def test_the_landward_end_is_open_and_the_seaward_end_railed(self):
+        # The bank is the top half: the pier runs from it out into the water.
         plan = self._plan()
         proj = _proj()
         img = Image.new("RGB", (proj.width, proj.height), C.WATER)
+        img.paste(C.MEDIUM_GRASS, (0, 0, proj.width, proj.height // 2))
         structures.rail_water(plan, img, C.WATER)
         ys = [y for _x, y, _z, _l, _t in plan.rows()]
         self.assertTrue(ys)
-        self.assertGreater(min(ys), proj.height * 0.3)
-        self.assertLess(max(ys), proj.height * 0.7)
+        self.assertGreaterEqual(min(ys), proj.height // 2)        # nothing on the bank
+        self.assertGreaterEqual(max(ys), int(proj.height * 0.7))  # the far end is railed
 
 
 if __name__ == "__main__":

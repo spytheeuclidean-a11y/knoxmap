@@ -393,6 +393,7 @@ pub fn render_lots(
 
     let mut by_z: BTreeMap<i32, Vec<(Vec<Square>, Vec<u32>)>> = BTreeMap::new();
     let mut top = 0i32;
+    let mut bottom = 0i32; // the deepest basement level, 0 when none
     let mut total_squares = 0usize;
     for res in per_thread {
         let map = res?;
@@ -400,9 +401,8 @@ pub fn render_lots(
             if pair.0.is_empty() {
                 continue;
             }
-            if z > top {
-                top = z;
-            }
+            top = top.max(z);
+            bottom = bottom.min(z);
             total_squares += pair.0.len();
             by_z.entry(z).or_default().push(pair);
         }
@@ -418,7 +418,8 @@ pub fn render_lots(
     let quarter = tw / 4;
     let level_px = ((LEVEL_PX * (tw as f64)) / 64.0).round() as i32;
     let width = (w + h) * half + tw;
-    let height = (w + h) * quarter + 2 * tw + (top + 1) * level_px;
+    // Basements draw below ground, `-z` levels further down: room for them too.
+    let height = (w + h) * quarter + 2 * tw + (top + 1 - bottom) * level_px;
     let lift = (top + 1) * level_px;
 
     let npx = (width as usize) * (height as usize);

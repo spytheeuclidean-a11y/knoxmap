@@ -563,6 +563,13 @@ def clear_stale(project: Path) -> None:
     if written and min(p.stat().st_mtime for p in written) < inputs:
         for p in written:
             p.unlink()
+    # A run stopped mid-cell leaves its .lotheader with no (or an empty)
+    # .lotpack, and the CLI skips any cell that has a header: drop the header
+    # so the cell is done again.
+    for head in (lots.glob("*.lotheader") if lots.is_dir() else []):
+        pack = lots / f"world_{head.stem}.lotpack"
+        if not pack.is_file() or pack.stat().st_size == 0:
+            head.unlink(missing_ok=True)
     converted = list(tmx.glob("*.tmx")) if tmx.is_dir() else []
     if converted and min(p.stat().st_mtime for p in converted) < terrain:
         for p in converted:

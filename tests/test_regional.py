@@ -69,6 +69,11 @@ class DetectRegion(unittest.TestCase):
                                         "north": 35.7, "east": 139.8}), "jp")
         self.assertEqual(detect_region(geo(["", "", ""]), LONDON), "gb")
 
+    def test_mongolia_is_not_read_as_china(self):
+        ulaanbaatar = {"south": 47.9, "west": 106.8, "north": 48.0, "east": 107.0}
+        self.assertIsNone(detect_region(geo(["", "", ""]), ulaanbaatar, "MN"))
+        self.assertEqual(detect_region(geo(["", "", ""]), BBOX, "CN"), "cn")
+
     def test_seoul_is_not_read_as_china(self):
         self.assertEqual(detect_region(geo(["", "", ""]),
                                        {"south": 37.4, "west": 126.9,

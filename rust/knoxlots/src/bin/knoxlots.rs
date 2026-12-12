@@ -177,7 +177,14 @@ fn export(lots: &str, src: &str, keep_zombie: bool) -> ExitCode {
     let mut field = (8, 8);
     for path in &entries {
         let name = name_of(path);
-        let Some((x, y)) = cell_of(&name, "", ".lotheader") else { continue };
+        let Some((x, y)) = cell_of(&name, "", ".lotheader") else {
+            if name.ends_with(".lotheader") {
+                // Cells are u32 here: a negative one cannot be exported, so say so.
+                failed += 1;
+                eprintln!("{name}: not a cell this tool can read (negative or malformed coordinates)");
+            }
+            continue;
+        };
         let result = (|| -> Result<(), String> {
             let h = Header::parse(&fs::read(path).map_err(|e| e.to_string())?)?;
             field = (h.field_a, h.field_b);
@@ -237,7 +244,14 @@ fn compile(src: &str, out: &str, threads: usize) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let cells: Vec<PathBuf> = entries.into_iter().filter(|p| cell_of(&name_of(p), "cell_", ".kcell").is_some()).collect();
+    let (cells, unreadable): (Vec<PathBuf>, Vec<PathBuf>) = entries
+        .into_iter()
+        .filter(|p| name_of(p).ends_with(".kcell"))
+        .partition(|p| cell_of(&name_of(p), "cell_", ".kcell").is_some());
+    if let Some(p) = unreadable.first() {
+        eprintln!("{}: not a cell_<x>_<y>.kcell this tool can read (negative or malformed)", name_of(p));
+        return ExitCode::from(2);
+    }
     if cells.is_empty() {
         eprintln!("{src}: no cell_<x>_<y>.kcell files");
         return ExitCode::from(2);

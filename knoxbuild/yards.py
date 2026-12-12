@@ -2036,8 +2036,8 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
             # middle, east column; north row, middle, south row.
             def veg_bed(u_start):
                 bd_ = min(4, depth - 3)
-                if bd_ < 3:
-                    return
+                if bd_ < 3 or u_start + 2 > width - 2:
+                    return              # three columns, inside the yard's side edges
                 cells = [at(u_start + i, depth - 1 - j) for i in range(3) for j in range(bd_)]
                 if not all(free(x, y) for x, y in cells):
                     return

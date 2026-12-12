@@ -410,13 +410,17 @@ def _write_worldmap(path: str, features: list[tuple[Polygon, str, str]],
                 for part in _parts(clipped):
                     if part.area < 1:
                         continue
-                    ring = list(part.exterior.coords)[:-1]
-                    pts = "\n".join(
-                        f'     <point x="{round(x - x0)}" y="{round(y - y0)}"/>'
-                        for x, y in ring)
+                    # The outline, then each hole: a lake's island, a park's pond.
+                    rings = [part.exterior] + [r for r in part.interiors
+                                               if Polygon(r).area >= 1]
+                    coords = "".join(
+                        '    <coordinates>\n' + "\n".join(
+                            f'     <point x="{round(x - x0)}" y="{round(y - y0)}"/>'
+                            for x, y in list(r.coords)[:-1]) + '\n    </coordinates>\n'
+                        for r in rings)
                     by_cell.setdefault((cx, cy), []).append(
                         '  <feature>\n   <geometry type="Polygon">\n'
-                        f'    <coordinates>\n{pts}\n    </coordinates>\n'
+                        f'{coords}'
                         '   </geometry>\n   <properties>\n'
                         f'    <property name="{key}" value={quoteattr(value)}/>\n'
                         '   </properties>\n  </feature>')

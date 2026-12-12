@@ -721,8 +721,14 @@ def _paint_plaza_planters(veg: Image.Image, landscape: Image.Image,
     veg_px = veg.load()
     young = C.TREE_SMALL if tree_rules_ready() else C.TREES
     planted = 0
-    for gy in range(PLAZA_PLANTER_CLEAR + 1, h - PLAZA_PLANTER_CLEAR - 2, PLAZA_PLANTER_STEP):
-        for gx in range(PLAZA_PLANTER_CLEAR + 1, w - PLAZA_PLANTER_CLEAR - 2, PLAZA_PLANTER_STEP):
+    # The grid and the seeds are in whole-map tiles, so every chunk of a
+    # chunked render puts its planters where the unchunked map does.
+    ox, oy = global_origin()
+    lo = PLAZA_PLANTER_CLEAR + 1      # the grid's phase, as it was before chunks
+    for gy in range(aligned_start(lo, oy - lo, PLAZA_PLANTER_STEP),
+                    h - PLAZA_PLANTER_CLEAR - 2, PLAZA_PLANTER_STEP):
+        for gx in range(aligned_start(lo, ox - lo, PLAZA_PLANTER_STEP),
+                        w - PLAZA_PLANTER_CLEAR - 2, PLAZA_PLANTER_STEP):
             # Ensure the 3x3 planter and its margin lie inside C.PAVING and clear of buildings.
             sub_plaza = plaza_mask[gy - PLAZA_PLANTER_CLEAR:gy + PLAZA_PLANTER_CLEAR + 3,
                                    gx - PLAZA_PLANTER_CLEAR:gx + PLAZA_PLANTER_CLEAR + 3]
@@ -735,7 +741,7 @@ def _paint_plaza_planters(veg: Image.Image, landscape: Image.Image,
             if not all(land_px[gx + dx, gy + dy] == C.PAVING
                        for dy in range(-1, 4) for dx in range(-1, 4)):
                 continue
-            rng = random.Random((gx * 73856093) ^ (gy * 19349663) ^ 0x51A2A)
+            rng = random.Random(((gx + ox) * 73856093) ^ ((gy + oy) * 19349663) ^ 0x51A2A)
             for dy in range(3):
                 for dx in range(3):
                     land_px[gx + dx, gy + dy] = C.MEDIUM_GRASS
