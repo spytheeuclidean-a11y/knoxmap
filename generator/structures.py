@@ -59,10 +59,12 @@ PAVING = "floors_exterior_tilesandstone_01_0"
 # fencing_01, black metal railing (knoxbuild/fences.py STYLES["black_metal"])
 RAIL_W, RAIL_N, RAIL_NW = "fencing_01_002", "fencing_01_001", "fencing_01_003"
 POST = "fencing_01_043"              # tall concrete post
-# A pier is wood unless OSM says its surface is something else: planks and the
-# wooden porch rail of knoxbuild/yards.py (DECK_FLOOR_WOOD, PORCH_RAIL_WOOD).
+# A pier is wood unless OSM says its surface is something else: planks (the
+# porch deck of knoxbuild/yards.py, DECK_FLOOR_WOOD) and a brown wooden
+# balustrade with uprights, as on Naples Pier.
 PIER_RAIL_METAL = {"W": RAIL_W, "N": RAIL_N, "NW": RAIL_NW}
-PIER_RAIL_WOOD = {"W": "fencing_01_020", "N": "fencing_01_021", "NW": "fencing_01_017"}
+PIER_RAIL_WOOD = {"W": "fixtures_railings_01_24", "N": "fixtures_railings_01_25",
+                  "NW": "fixtures_railings_01_26"}
 PIER_FLOOR_WOOD = "floors_interior_tilesandwood_01_042"
 # Tiles beside a pier made water again where the map knows it is water: wide
 # enough to clear a site mapped out over the sea round it (Naples, ~15 m).
@@ -704,32 +706,76 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
     where the pier meets the bank is left open by itself, and the seaward end
     is railed.
     """
-    huts = []
+    from shapely import affinity
+
+    from .rendering.sea import sea_polygons
+
+    known = [*sea_polygons(buckets.get("coastline", []), proj),
+             _water_shape(buckets, proj, meters_per_tile)]
+    known = [g for g in known if g is not None and not g.is_empty]
+    water = unary_union(known) if known else None
+
+    huts = []                            # (feature, footprint in tiles)
     for feat in buckets.get("building", []):
         if feat.kind == "way" and len(feat.geometry) >= 4:
             hut = make_valid(Polygon([proj.to_px(la, lo) for la, lo in feat.geometry]))
             if not hut.is_empty:
-                huts.append(hut)
+                huts.append((feat, hut))
 
-    def take_in_huts(deck):
-        near = [h for h in huts if h.intersects(deck.buffer(PIER_BUILDING_REACH))]
+    def on_pier(deck):
+        return [(f, h) for f, h in huts if h.intersects(deck.buffer(PIER_BUILDING_REACH))]
+
+    def turn(feat, shape, angle, origin):
+        """Turn a feature about `origin` and write it back, so it is painted
+        and built where the straightened pier now is."""
+        shape = affinity.rotate(shape, angle, origin=origin, use_radians=True)
+        coords = list(getattr(shape, "exterior", shape).coords)
+        feat.geometry = [proj.to_latlon(x, y) for x, y in coords]
+        return shape
+
+    def take_in_huts(deck, near):
+        # A tile of deck round each hut: a walk round it, and the door finds
+        # the deck on every side (knoxbuild/street_context.py).
         if not near:
             return deck
-        for hut in near:
+        for _f, hut in near:
             x0, y0, x1, y1 = (int(math.floor(v)) for v in hut.bounds)
             plan.pier_huts.update(_covered_tiles(hut, x0, y0, x1 + 1, y1 + 1))
         r = PIER_BUILDING_REACH
-        return unary_union([deck, *near]).buffer(r, join_style=2).buffer(-r, join_style=2)
+        grown = [h.buffer(1.5, join_style=2) for _f, h in near]
+        return unary_union([deck, *grown]).buffer(r, join_style=2).buffer(-r, join_style=2)
+
+    def dry(point):
+        return water is None or not water.contains(Point(point))
+
+    def square_turn(angle):
+        """The turn that lays a direction on the nearest axis."""
+        quarter = math.pi / 2
+        return round(angle / quarter) * quarter - angle
 
     for feat in buckets.get("pier", []):
         # Planks go down with the rails (rail_water), on the deck as painted.
         rails = PIER_RAIL_WOOD if feat.tags.get("surface", "wood") == "wood" else PIER_RAIL_METAL
         if len(feat.geometry) >= 4 and feat.geometry[0] == feat.geometry[-1]:
-            # An outline (Huntington Beach): the deck is the shape as drawn.
+            # An outline (Huntington Beach): the deck is the shape as drawn,
+            # turned square to the grid about the part of it on land.
             deck = make_valid(Polygon([proj.to_px(la, lo) for la, lo in feat.geometry]))
             if deck.is_empty or deck.area < 2:
                 continue
-            deck = take_in_huts(deck)
+            near = on_pier(deck)
+            box_ = deck.minimum_rotated_rectangle
+            ring = list(getattr(box_, "exterior", box_).coords)
+            if len(ring) >= 3:
+                edges = [(ring[i + 1][0] - ring[i][0], ring[i + 1][1] - ring[i][1])
+                         for i in range(len(ring) - 1)]
+                ex, ey = max(edges, key=lambda e: math.hypot(*e))
+                angle = square_turn(math.atan2(ey, ex))
+                land = deck.difference(water) if water is not None else deck
+                origin = (land if not land.is_empty else deck).centroid
+                if abs(angle) > 1e-6 and getattr(deck, "exterior", None) is not None:
+                    deck = turn(feat, deck, angle, origin)
+                    near = [(f, turn(f, h, angle, origin)) for f, h in near]
+            deck = take_in_huts(deck, near)
             # Uncapped, so the line is only measured along: its outline will do.
             plan.water_rails.append((deck, deck.boundary, 1.0, False, rails))
             plan.piers.append(deck)
@@ -738,15 +784,45 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
         if line is None or line.length < 2:
             continue
         width = max(1.0, way_width(feat, "pier") / meters_per_tile)
+        # One straight run square to the grid, from where it leaves the bank:
+        # at its real few degrees off square it stepped like a road.
+        near = on_pier(line.buffer(width / 2, cap_style=2))
+        start, end = line.coords[0], line.coords[-1]
+        if not dry(start) and dry(end):
+            start, end = end, start
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        angle = square_turn(math.atan2(dy, dx))
+        reach = math.hypot(dx, dy)
+        heading = math.atan2(dy, dx) + angle
+        end = (start[0] + reach * math.cos(heading), start[1] + reach * math.sin(heading))
+        line = LineString([start, end])
+        feat.geometry = [proj.to_latlon(*start), proj.to_latlon(*end)]
+        if abs(angle) > 1e-6:
+            near = [(f, turn(f, h, angle, start)) for f, h in near]
         # The shape, the line down it and how wide it is - the three things
         # rail_water reads. Appending the shape by itself crashed the whole
         # render on any map with a pier on it, and left the landward end
         # unaccounted for even in principle: the line and the width are what
         # tell that pass where the ends are, so that the end on the bank is
         # the one left open.
-        deck = take_in_huts(line.buffer(width / 2, cap_style=2))
+        deck = take_in_huts(line.buffer(width / 2, cap_style=2), near)
         plan.water_rails.append((deck, line, width, False, rails))
         plan.piers.append(deck)
+
+
+def pier_areas(plan: Plan, proj) -> list:
+    """The pier decks as areas (the _areas.geojson knoxbuild reads), so a hut
+    on one is not nudged off it as if off a pavement into the sea."""
+    out = []
+    for deck in plan.piers:
+        deck = deck.buffer(1, join_style=2)          # as painted (rail_water)
+        for part in getattr(deck, "geoms", None) or [deck]:
+            if getattr(part, "exterior", None) is None:
+                continue
+            ring = [[lon, lat] for lat, lon in (proj.to_latlon(x, y) for x, y in part.exterior.coords)]
+            out.append({"type": "Feature", "properties": {"category": "pier"},
+                        "geometry": {"type": "MultiPolygon", "coordinates": [[ring]]}})
+    return out
 
 
 def open_water_beside_piers(plan: Plan, landscape, water, water_colour, soft,

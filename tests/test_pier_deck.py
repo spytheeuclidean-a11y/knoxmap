@@ -133,6 +133,51 @@ class HutOnThePier(unittest.TestCase):
         self.assertTrue(inside <= set(_planks(tiles)), "the hut does not stand on the deck")
 
 
+class Straight(unittest.TestCase):
+    """A pier a few degrees off square is laid as one straight run on the
+    grid, from where it leaves the bank, instead of stepping like a road."""
+
+    def setUp(self):
+        self.proj = _proj()
+        w, h = self.proj.width, self.proj.height
+        self.bank = (w // 2, int(h * 0.3))
+        self.pier = OSMFeature(8, "way", {"man_made": "pier"},
+                               [self.proj.to_latlon(*self.bank),
+                                self.proj.to_latlon(w // 2 + 12, int(h * 0.8))])
+
+    def test_an_angled_pier_comes_out_straight(self):
+        planks = _planks(_render([_sea(self.proj), self.pier]))
+        out = [x for x, y in planks if y > self.proj.height // 2]
+        self.assertTrue(out)
+        self.assertLessEqual(max(out) - min(out), 5, "the deck steps sideways")
+        self.assertLessEqual(abs(min(out) - self.bank[0]), 3, "the deck left the bank")
+
+    def test_a_hut_on_it_moves_with_it_and_is_not_pushed_off(self):
+        w, h = self.proj.width, self.proj.height
+        hx, hy = w // 2 + 10, int(h * 0.72)      # on the pier as mapped
+        hut = OSMFeature(9, "way", {"building": "yes"},
+                         _ring(self.proj, [(hx - 3, hy), (hx + 3, hy), (hx + 3, hy + 6), (hx - 3, hy + 6)]))
+        with tempfile.TemporaryDirectory() as out:
+            renderer.render([_sea(self.proj), self.pier, hut], SOUTH, WEST, NORTH, EAST,
+                            meters_per_tile=1.0, output_dir=out, map_name="pd")
+            with open(os.path.join(out, "pd_structures.json"), encoding="utf-8") as f:
+                planks = set(_planks(json.load(f)["tiles"]))
+            with open(os.path.join(out, "pd_buildings.geojson"), encoding="utf-8") as f:
+                built = [g for g in json.load(f)["features"]]
+            from knoxbuild.areas import AreaIndex
+            from knoxbuild.street_context import _road_weight
+            weight = _road_weight(out, "pd", self.proj, None, AreaIndex.load(out, "pd", self.proj))
+        ring = built[0]["geometry"]["coordinates"][0]
+        if isinstance(ring[0][0], list):
+            ring = ring[0]
+        pts = [self.proj.to_px(lat, lon) for lon, lat in ring]
+        cx = sum(p[0] for p in pts) / len(pts)
+        cy = sum(p[1] for p in pts) / len(pts)
+        self.assertIn((int(cx), int(cy)), planks, "the hut was left behind in the water")
+        self.assertFalse(any(weight[y, x] for x, y in planks),
+                         "the deck counts as pavement, so the hut is nudged off it")
+
+
 class OnlyLandIsCleared(unittest.TestCase):
     def test_a_road_out_over_the_water_beside_a_pier_stays_road(self):
         # Water comes back beside a pier only where land use covered it: a

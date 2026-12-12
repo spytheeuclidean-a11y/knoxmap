@@ -1070,8 +1070,9 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
     cells_x, cells_y = proj.cell_grid()
     if _write_geojson:
         knoxfiles.write(buildings_path, _buildings_geojson(building_feats, indoor_feats))
-        knoxfiles.write(os.path.join(output_dir, f"{map_name}_areas.geojson"),
-                        _areas_geojson(buckets))
+        areas = _areas_geojson(buckets)
+        areas["features"] += structures.pier_areas(lifted, proj)
+        knoxfiles.write(os.path.join(output_dir, f"{map_name}_areas.geojson"), areas)
         knoxfiles.write(os.path.join(output_dir, f"{map_name}_fences.geojson"),
                         _lines_geojson(fence_feats, proj, clip))
         knoxfiles.write(os.path.join(output_dir, f"{map_name}_fence_openings.geojson"),
