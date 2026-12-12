@@ -1,7 +1,11 @@
-## Unreleased
+## 1.8.7.7
 
-- **Bug hunt, the rest of the Low list.** Most fixes come with a test that
-  fails without the fix.
+- **knoxlots exports and compiles negative cells** (#282). Lots west or north
+  of cell 0 (`-1_4.lotheader`) become cell sources and compile back the same.
+  Cell numbers in a `.kcell` are now signed; older files read unchanged.
+
+- **Bug hunt, the rest of the Low list** (#281). Most fixes come with a test
+  that fails without the fix.
   - **Generated maps change.** A pier's seaward end is railed. A river bridge
     that also passes over a street gets its deck and rails. Russian sheds stand
     8-14 m behind the house at any scale, not twice that at 2 m a tile.
@@ -17,12 +21,9 @@
     cell half-written by a stopped compile is done again. The knoxlots preview
     no longer cuts off basements, and a negative cell is reported instead of
     skipped.
-  - **knoxlots exports and compiles negative cells.** Lots west or north of
-    cell 0 (`-1_4.lotheader`) become cell sources and compile back the same.
-    Cell numbers in a `.kcell` are now signed; older files read unchanged.
 
-- **Bug hunt: about 80 fixes from a full audit of the code.** Most of them
-  come with a test that fails without the fix.
+- **Bug hunt: about 80 fixes from a full audit of the code** (#280). Most of
+  them come with a test that fails without the fix.
   - **Generated maps change.** Most houses now get the front porch meant for
     about half of them (the front walk used to block it every time). Seats
     beside a sofa follow it and one in front faces it. A short row of GB
@@ -48,6 +49,10 @@
     modules again. knoxroute no longer opens a console window. A corrupt lot
     pack is refused instead of using all the memory.
   - `max_basement_depth` now also caps large buildings and installations.
+
+- **Plaza planters stand on the plaza** (#279, by Paulo Olveira). The check
+  that a planter's squares are paving read the picture with x and y swapped,
+  so planters were placed by a mirrored test.
 
 ## 1.8.7.6.1
 
