@@ -1,8 +1,10 @@
 """Tests for the Italy (region="it") profile: detection, house styles, storeys and exteriors."""
+import json
 import random
 import re
 import unittest
 from dataclasses import replace
+from unittest import mock
 
 from knoxbuild import catalog as C, layout, regional, tbx, yards
 from knoxbuild.build import pick_style
@@ -30,7 +32,8 @@ INSIDE = {"Milan": (9.19, 45.46), "Turin": (7.68, 45.07), "Venice": (12.33, 45.4
 OUTSIDE = {"Lugano": (8.95, 46.00), "Nice": (7.27, 43.70), "Menton": (7.50, 43.78),
            "Monaco": (7.42, 43.73), "Ajaccio": (8.74, 41.92), "Bastia": (9.45, 42.70),
            "Ljubljana": (14.51, 46.05), "Koper": (13.73, 45.55), "Innsbruck": (11.39, 47.27),
-           "Split": (16.44, 43.51), "Valletta": (14.51, 35.90), "Zurich": (8.54, 47.37)}
+           "Split": (16.44, 43.51), "Valletta": (14.51, 35.90), "Zurich": (8.54, 47.37),
+           "Savudrija": (13.49, 45.49)}
 
 
 class DetectItaly(unittest.TestCase):
@@ -76,7 +79,8 @@ class ItalianStyles(unittest.TestCase):
         sheets = {re.sub(r"_\d+$", "", t)
                   for s in C.HOUSE_STYLES for part in ("exterior", "roof", "shutters")
                   for t in _tiles(s.get(part))}
-        sheets.add("walls_commercial_03")
+        # The cream render, and the orange brick's 30-degree gable caps.
+        sheets.update({"walls_commercial_03", "walls_exterior_roofs_30_10"})
         for s in regional.it_house_styles():
             for part in ("exterior", "roof", "shutters"):
                 for t in _tiles(s.get(part)):
@@ -88,7 +92,32 @@ class ItalianStyles(unittest.TestCase):
                                    ("walls_exterior_house_02_084", "walls_exterior_house_02", 84)):
             tiles = by_wall[base]["tiles"]
             self.assertEqual(tiles["NorthDoor"], f"{sheet}_{first + 11:03d}")
-            self.assertEqual(tiles["WestWindow7"], tiles["WestWindow"])
+            self.assertEqual(tiles["WestWindow19"], tiles["WestWindow"])
+
+    def test_orange_brick_has_its_own_window_cuts_and_gables(self):
+        cotto = [s for s in regional.it_house_styles() if s["name"].startswith("it_cotto")]
+        self.assertTrue(cotto)
+        for s in cotto:
+            tiles, caps = s["exterior"]["tiles"], s["roof"]["caps"]["tiles"]
+            # The brick's arched window (fixtures_windows_wood_018) is cut-out 10.
+            self.assertEqual(tiles["WestWindow10"], "walls_exterior_house_09_082")
+            self.assertEqual(tiles["NorthWindow16"], "walls_exterior_house_09_095")
+            self.assertEqual(tiles["WestWindow17"], tiles["WestWindow"])
+            self.assertEqual(caps["CapRiseE1"], "walls_exterior_roofs_01_192")
+            self.assertEqual(caps["CapSlope30RiseE1"], "walls_exterior_roofs_30_10_000")
+
+    def test_melos_plaster_joins_the_pool_only_with_the_mod(self):
+        with mock.patch("knoxbuild.layout._melos_ready", return_value=False):
+            plain = regional.it_house_styles()
+        with mock.patch("knoxbuild.layout._melos_ready", return_value=True):
+            modded = regional.it_house_styles()
+        self.assertEqual(len(plain), len(regional.IT_BASES))
+        extra = [s for s in modded if s not in plain]
+        names = {s["name"] for s in extra}
+        self.assertEqual(names, {f"it_melos_tiles_walls_plaster_0{i}" for i in range(1, 6)})
+        for s in extra:
+            self.assertTrue(s["exterior"]["tiles"]["West"].startswith("melos_tiles_walls_plaster_"))
+            self.assertEqual(s["roof"]["caps"]["tiles"]["CapGapE3"], s["exterior"]["tiles"]["West"])
 
     def test_gable_gap_pieces_match_the_new_wall(self):
         for s in regional.it_house_styles():
@@ -118,6 +147,52 @@ def _tiles(entry):
         if isinstance(value, dict):
             out += [t for t in (value.get("tiles") or {}).values() if isinstance(t, str)]
     return out + [t for t in (entry.get("tiles") or {}).values() if isinstance(t, str)]
+
+
+class OtherRegionsUnchanged(unittest.TestCase):
+    """The Italian profile must leave every other map exactly as it was."""
+
+    def test_other_detection_is_unchanged(self):
+        london, paris, dublin = box(-0.1, 51.5), box(2.35, 48.85), box(-6.26, 53.35)
+        self.assertEqual(regional.detect_region(geo(["Town Hall"] * 7), london), "gb")
+        self.assertEqual(regional.detect_region(geo(ITALIAN), box(12.5, 41.9), "GB"), "gb")
+        self.assertEqual(regional.detect_region(geo(ITALIAN), box(37.6, 55.75), "RU"), "ru")
+        self.assertIsNone(regional.detect_region(geo(ITALIAN), paris, "FR"))
+        self.assertIsNone(regional.detect_region(geo(ITALIAN), dublin))
+        self.assertIsNone(regional.detect_region(geo(ITALIAN), box(-84.5, 38.0)))
+
+    def test_other_regions_never_get_italian_styles(self):
+        gb_names = {s["name"] for s in regional.gb_house_styles()}
+        for region in (None, "gb", "ru", "cn", "jp"):
+            for x in range(8):
+                for y in range(8):
+                    name = pick_style(None, x * 37, y * 41, random.Random(x * 7 + y), Settings(),
+                                      density=0.4, region=region, levels=2)["name"]
+                    self.assertFalse(name.startswith("it_"), (region, name))
+                    if region == "gb":
+                        self.assertIn(name, gb_names)
+
+    def test_other_storey_pools_are_unchanged(self):
+        for region in (None, "gb", "ru"):
+            for kind in (None, "apartment"):
+                for area in (50.0, 200.0, 900.0, 3000.0):
+                    want = None
+                    for limit, pool in (regional._AREA_OVERRIDES.get(region, {}).get(kind)
+                                        or regional.AREA_LEVEL_TABLE[kind]):
+                        if limit is None or area <= limit:
+                            want = pool
+                            break
+                    self.assertEqual(regional.area_level_pool(kind, area, region), want)
+        self.assertNotIn("it", (None, "gb", "ru"))
+
+    def test_composing_the_pool_leaves_the_catalog_alone(self):
+        regional._IT_STYLES.clear()
+        before = json.dumps([s for s in C.HOUSE_STYLES if s["name"] in ("stucco", "brick", "render")],
+                            sort_keys=True)
+        regional.it_house_styles()
+        after = json.dumps([s for s in C.HOUSE_STYLES if s["name"] in ("stucco", "brick", "render")],
+                           sort_keys=True)
+        self.assertEqual(before, after)
 
 
 class ItalianStoreysAndExteriors(unittest.TestCase):
