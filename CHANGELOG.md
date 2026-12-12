@@ -1,5 +1,23 @@
 ## Unreleased
 
+- **Bug hunt, the rest of the Low list.** Most fixes come with a test that
+  fails without the fix.
+  - **Generated maps change.** A pier's seaward end is railed. A river bridge
+    that also passes over a street gets its deck and rails. Russian sheds stand
+    8-14 m behind the house at any scale, not twice that at 2 m a tile.
+    Crossings are painted on every street as wide as it is drawn. Plaza
+    planters come out the same in a chunked map. Roadblocks close the whole
+    road. Mall units are never wider than the widest shop front. Lakes keep
+    their islands on the in-game paper map. Mongolia and southern Siberia are
+    no longer built as China.
+  - **Layouts.** The back door keeps away from the front door. A merged room's
+    size is read right when rooms are thinned. A tower core fits a footprint
+    as narrow as the core. A salon mirror is not hung without its chair.
+  - **Tools.** A map across a degree line gets 3DEP heights on both sides. A
+    cell half-written by a stopped compile is done again. The knoxlots preview
+    no longer cuts off basements, and a negative cell is reported instead of
+    skipped.
+
 - **Bug hunt: about 80 fixes from a full audit of the code.** Most of them
   come with a test that fails without the fix.
   - **Generated maps change.** Most houses now get the front porch meant for
