@@ -294,8 +294,8 @@ fn row(job: Node, project: &Path, out: &Path) -> Result<(), String> {
         }
         cell.names = names;
         let data = KCell {
-            cell_x: cx.try_into().map_err(|_| "negative cell x")?,
-            cell_y: cy.try_into().map_err(|_| "negative cell y")?,
+            cell_x: cx,
+            cell_y: cy,
             min_z,
             rooms,
             buildings,
