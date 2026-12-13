@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **No dumpsters or bins in front of shop glass.** The yard dressing only\n  steered clear of windows, so a dumpster could stand against a glazed shop front.\n- Front porches are built like the vanilla map's: a plank floor, a lean-to roof in the house's own roof colour with a white fascia, and white posts. Some have a balustrade, some are unroofed decks. One-storey houses always get the deck. British, Japanese and Russian houses get their own kinds.
+
 - Front porch roofs now sit on full-height posts instead of floating above knee-high ones.
 - **A porch and a carport keep a tile apart.** A carport over the top of the
   drive and a porch on the door beside it stood post to post, and in game read
