@@ -49,7 +49,7 @@ from .rendering.furniture import (CRACK_SHARE, DRAIN_EVERY,
                                   HYDRANT_EVERY, LAMP_EVERY, LITTER_SHARE,
                                   ROAD_FURNITURE_INTERVALS, SPEED_BY_WIDTH,
                                   SPEED_SIGN_EVERY, _mod_tiles_ready,
-                                  _paint_street_furniture)  # noqa: F401
+                                  _paint_street_furniture, kerb_mailboxes)  # noqa: F401
 from .rendering.geometry import (_draw_line, _draw_roads, _draw_polygon, _feature_coords_px,
                                  _is_polygon, _paint_multipolygon,
                                  _pixel_width)  # noqa: F401
@@ -944,7 +944,8 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
     # where it has something to serve.
     _paint_street_furniture(vegetation, landscape, hierarchy_image, building_mask,
                             airstrip=_strips_mask(buckets, proj, None),
-                            hydrants=(country or "").upper() not in ("RU", "BY", "KZ"))
+                            hydrants=(country or "").upper() not in ("RU", "BY", "KZ"),
+                            mailboxes=kerb_mailboxes(country))
     t_details = time.perf_counter()
     if render_progress:
         render_progress(0.90, "Saving bitmaps")

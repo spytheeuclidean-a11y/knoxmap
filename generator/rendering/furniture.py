@@ -36,6 +36,15 @@ SPEED_SIGN_EVERY = 80
 SPEED_BY_WIDTH = ((12, 45), (8, 35), (0, 25))
 BIN_EVERY = 28
 MAILBOX_EVERY = 34
+# The kerbside mailbox is the American roadside kind. British, Japanese and
+# Italian streets have none: their post goes through the door or to a box on
+# the wall, and the yards there already get bins instead.
+NO_KERB_MAILBOX_REGIONS = ("gb", "jp", "it")
+
+
+def kerb_mailboxes(country: str | None) -> bool:
+    """Whether a map of this region gets roadside mailboxes along its kerbs."""
+    return (country or "").lower() not in NO_KERB_MAILBOX_REGIONS
 # Street furniture besides the essentials: a bench, the news kiosk, the blue
 # collection box. A bench is two squares long and needs both free.
 BENCH_EVERY = 110
@@ -137,7 +146,8 @@ def _long_runs(mask, min_len: int, axis: int):
 def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
                             road_hierarchy: Image.Image | None = None,
                             buildings: Image.Image | None = None,
-                            airstrip=None, hydrants: bool = True) -> dict:
+                            airstrip=None, hydrants: bool = True,
+                            mailboxes: bool = True) -> dict:
     """Lamps, hydrants and drains along the kerbs; grime, cracks and litter.
 
     A generated street was clean tarmac, kerb and pavement and nothing else;
@@ -152,6 +162,7 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
     runway has those - and nothing else.
 
     `hydrants` False leaves them out: Russian streets have almost none.
+    `mailboxes` False leaves out the roadside mailboxes (see kerb_mailboxes).
     """
     import numpy as np
 
@@ -364,7 +375,8 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
                     # gaps between them, as they do along a real street.
                     ("pole", UTILITY_POLE_EVERY.get(hierarchy, 55), pole, (bx, by), None),
                     ("drain", spacing.get("drain", DRAIN_EVERY), C.STORM_DRAIN, (gx, gy), None)):
-                if colour is None or every >= (1 << 29) or (what == "hydrant" and not hydrants):
+                if (colour is None or every >= (1 << 29) or (what == "hydrant" and not hydrants)
+                        or (what == "mailbox" and not mailboxes)):
                     continue
                 px, py = at
                 if what in ("hydrant", "bin", "mailbox", "kiosk", "postbox"):
