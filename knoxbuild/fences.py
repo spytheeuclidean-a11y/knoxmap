@@ -562,8 +562,9 @@ def build_fences(out_dir: str, map_name: str, proj, occupied, areas,
     # in, and a fence built from the line alone stood across it. Each opening
     # takes its tiles out of the fence; where the game has a gate for that
     # fence, one of those tiles becomes the gate rather than a hole.
-    from shapely.geometry import LineString
+    from shapely.geometry import LineString, Point
     from shapely.ops import unary_union
+    from shapely.prepared import prep
     from shapely.strtree import STRtree
 
     gate_points, path_lines, closed_gates, road_lines = _openings(out_dir, map_name, proj)
@@ -596,6 +597,11 @@ def build_fences(out_dir: str, map_name: str, proj, occupied, areas,
                 return True
         return False
 
+    # A pier passes over whatever is mapped under it, but is built flat here:
+    # a sea wall run on through one (Huntington Beach) closed it off.
+    decks = areas.pier_shapes() if areas else []
+    deck = prep(unary_union(decks)) if decks else None
+
     for run, (pts, style, real) in enumerate(todo):
         if len(pts) < 2:
             continue
@@ -614,6 +620,8 @@ def build_fences(out_dir: str, map_name: str, proj, occupied, areas,
             if not (0 <= x < map_w and 0 <= y < map_h):
                 continue
             if building_at(*at) or building_at(*other):
+                continue
+            if deck is not None and deck.intersects(Point((x1 + x2) / 2, (y1 + y2) / 2)):
                 continue
             if at not in closed_gates:
                 if at in clear or other in clear or at in openings:

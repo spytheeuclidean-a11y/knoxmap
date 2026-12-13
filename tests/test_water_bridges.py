@@ -158,6 +158,14 @@ class PierRails(unittest.TestCase):
         structures.plan_piers({"pier": [pier]}, proj, 1.0, _way_width_m, plan)
         return plan
 
+    @staticmethod
+    def _deck(img):
+        # The renderer paints the deck before railing it; rails go round it.
+        w, h = img.size
+        ImageDraw.Draw(img).line([(w * 0.5, h * 0.3), (w * 0.5, h * 0.7)],
+                                 fill=C.PALE_CONCRETE, width=3)
+        return img
+
     def test_a_pier_is_planned_as_shape_line_and_width(self):
         plan = self._plan()
         self.assertTrue(plan.water_rails)
@@ -169,7 +177,7 @@ class PierRails(unittest.TestCase):
 
     def test_railing_a_pier_does_not_throw(self):
         plan = self._plan()
-        img = Image.new("RGB", (_proj().width, _proj().height), C.WATER)
+        img = self._deck(Image.new("RGB", (_proj().width, _proj().height), C.WATER))
         structures.rail_water(plan, img, C.WATER)   # used to raise TypeError
         self.assertTrue(plan.rows(), "a pier over water got no railing at all")
 
@@ -179,8 +187,9 @@ class PierRails(unittest.TestCase):
         proj = _proj()
         img = Image.new("RGB", (proj.width, proj.height), C.WATER)
         img.paste(C.MEDIUM_GRASS, (0, 0, proj.width, proj.height // 2))
+        self._deck(img)
         structures.rail_water(plan, img, C.WATER)
-        ys = [y for _x, y, _z, _l, _t in plan.rows()]
+        ys = [y for _x, y, _z, layer, _t in plan.rows() if layer == "Furniture"]
         self.assertTrue(ys)
         self.assertGreaterEqual(min(ys), proj.height // 2)        # nothing on the bank
         self.assertGreaterEqual(max(ys), int(proj.height * 0.7))  # the far end is railed
