@@ -229,6 +229,20 @@ class RoadsideProps(unittest.TestCase):
                 self.assertEqual(bool(counts.get("mailbox", 0)), expected)
                 self.assertTrue(counts.get("bin", 0))
 
+    def test_render_passes_the_region_to_the_mailboxes(self):
+        import tempfile
+
+        from generator import osm
+        road = osm.OSMFeature(1, "way", {"highway": "residential"},
+                              [(0.0010, 0.0001), (0.0010, 0.0030)])
+        for country, expected in (("GB", False), ("JP", False), ("IT", False),
+                                  ("US", True), (None, True)):
+            with self.subTest(country=country), tempfile.TemporaryDirectory() as out, \
+                    mock.patch.object(renderer, "_paint_street_furniture") as paint:
+                renderer.render([road], 0.0, 0.0, 0.0030, 0.0040, 1.0, out, "m",
+                                country=country)
+                self.assertIs(paint.call_args.kwargs["mailboxes"], expected)
+
     def test_props_stand_beside_the_sidewalk_and_not_on_it(self):
         vegetation, ground = self.long_road()
         mask = self.buildings_near(ground.size, (10, 0, 60, 24))
