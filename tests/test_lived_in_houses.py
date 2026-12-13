@@ -46,6 +46,11 @@ class LivedInHouseStructuresTests(unittest.TestCase):
             placed.append(bool(out))
         self.assertTrue(any(placed))
 
+    def test_porch_posts_reach_the_roof(self):
+        # _035 and _075 are the one-storey posts; fencing_01_007 is knee high.
+        self.assertEqual({yards.PORCH_POST_WOOD, yards.PORCH_POST_WHITE},
+                         {"fixtures_railings_01_035", "fixtures_railings_01_075"})
+
     def test_a_porch_keeps_a_tile_clear_of_a_carport(self):
         # A carport over the top of the drive and a porch on the door beside
         # it met post to post, and read in game as one built over the other.

@@ -204,8 +204,9 @@ EXTERIOR_PROP_ORIENTATION: dict[str, tuple[str, str]] = {
     "industry_01_005": ("W", "E"),
 }
 CARPORT_POST = "fixtures_railings_01_035"
-PORCH_POST_WOOD = "fixtures_railings_01_033"
-PORCH_POST_WHITE = "fencing_01_007"
+# Full height, so the porch roof is held up; the short fence posts left it floating.
+PORCH_POST_WOOD = CARPORT_POST
+PORCH_POST_WHITE = "fixtures_railings_01_075"
 # A brown wooden balustrade with uprights. fencing_01_020/021 were the bare
 # wire strands of a ranch fence, which drew as thin lines round the porch.
 PORCH_RAIL_WOOD = {"W": "fixtures_railings_01_24", "N": "fixtures_railings_01_25",
