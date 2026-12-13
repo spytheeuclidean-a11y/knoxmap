@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **No fence or wall across a pier.** A sea wall mapped under a pier (Huntington
+  Beach) was built straight across the deck.
 - **Piers are built from their `man_made=pier` tag alone.** A pier tagged as a
   footway too, or drawn as an outline (Huntington Beach), is a pier and not a
   path. Land use mapped out over the sea round a pier (Naples, a construction
