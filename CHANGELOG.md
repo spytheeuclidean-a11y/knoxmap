@@ -1,3 +1,10 @@
+## Unreleased
+
+- **No US roadside mailboxes on British, Japanese or Italian streets.** The
+  kerbside furniture pass placed them on every region. Maps of `gb`, `jp` and
+  `it` now get none; their bins, postboxes, kiosks, hydrants and lamps stay.
+  US, Russian and region-less maps are unchanged.
+
 ## 1.8.7.7
 
 - **knoxlots exports and compiles negative cells** (#282). Lots west or north
