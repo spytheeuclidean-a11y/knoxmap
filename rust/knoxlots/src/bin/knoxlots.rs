@@ -397,6 +397,15 @@ fn main() -> ExitCode {
     let strs: Vec<&str> = args.iter().map(String::as_str).collect();
     match strs.as_slice() {
         ["source-worker-version"] => { println!("1"); ExitCode::SUCCESS }
+        ["check-lots-version"] => { println!("1"); ExitCode::SUCCESS }
+        ["check-lots", job] => match worker::validate::run_check_lots(job) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => { eprintln!("{e}"); ExitCode::FAILURE }
+        },
+        ["hash-files", list, out] => match worker::hash::run_hash_files(list, out) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => { eprintln!("{e}"); ExitCode::FAILURE }
+        },
         ["source-worker", job] => match worker::run(job) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => { eprintln!("{e}"); ExitCode::FAILURE }

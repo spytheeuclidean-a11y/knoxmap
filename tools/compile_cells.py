@@ -51,8 +51,40 @@ def lot_paths(folder):
             (p.name.startswith("chunkdata_") and p.name.endswith(".bin")))
 
 
-def lot_hashes(folder):
-    return {p.name: digest(p) for p in lot_paths(folder)}
+def _hash_files_native(exe: Path | None, paths: list[Path]) -> list[str | None] | None:
+    if not exe or len(paths) < 32:
+        return None
+    import subprocess
+    import tempfile
+    try:
+        with tempfile.TemporaryDirectory(prefix="knoxlots_hash_") as tmp:
+            list_path = Path(tmp) / "files.txt"
+            out_path = Path(tmp) / "hashes.txt"
+            list_path.write_text("\n".join(str(p) for p in paths) + "\n", encoding="utf-8")
+            proc = subprocess.run(
+                [str(exe), "hash-files", str(list_path), str(out_path)],
+                capture_output=True,
+                timeout=300,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if proc.returncode != 0:
+                return None
+            lines = out_path.read_text(encoding="utf-8").split("\n")
+            if lines and lines[-1] == "":
+                lines.pop()
+            if len(lines) != len(paths):
+                return None
+            return [line if line else None for line in lines]
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def lot_hashes(folder, exe: Path | None = None):
+    paths = list(lot_paths(folder))
+    native = _hash_files_native(exe, paths)
+    if native is not None:
+        return {p.name: h for p, h in zip(paths, native)}
+    return {p.name: digest(p) for p in paths}
 
 
 def cells_from_sources(src):
@@ -76,6 +108,7 @@ def moved_buildings(before, after):
 
 class CellCache:
     def __init__(self, project, exe, root, reuse, should_stop):
+        self.exe = exe
         self.native_exe = None
         self.project = project
         self.should_stop = should_stop
@@ -104,7 +137,7 @@ class CellCache:
                 prior = json.loads((project / CACHE).read_text(encoding="utf-8"))
                 if (prior["guard"] == self.guard and prior["inputs"].keys() == self.inputs.keys()
                         and lot_names(self.all_cells) == prior["outputs"].keys()
-                        and lot_hashes(project / "lots") == prior["outputs"]
+                        and lot_hashes(project / "lots", self.exe) == prior["outputs"]
                         and isinstance(prior["rooms"], dict)
                         and self._valid_footprints(prior["footprints"])):
                     moved = moved_buildings([tuple(lot) for lot in prior["lots"]], self.lots)
@@ -132,11 +165,20 @@ class CellCache:
                     for y, row in footprints.items()))
 
     def _building_hashes(self):
-        inputs = {}
+        names = []
+        seen = set()
         for t, *_ in self.lots:
-            if t not in inputs:
-                knoxstop.check(self.should_stop, "the compile")
-                inputs[t] = digest(self.project / "buildings" / (t + ".tbx"))
+            if t not in seen:
+                seen.add(t)
+                names.append(t)
+        paths = [self.project / "buildings" / (t + ".tbx") for t in names]
+        native = _hash_files_native(self.exe, paths)
+        if native is not None:
+            return dict(zip(names, native))
+        inputs = {}
+        for t, p in zip(names, paths):
+            knoxstop.check(self.should_stop, "the compile")
+            inputs[t] = digest(p)
         return inputs
 
     def verify_inputs(self):

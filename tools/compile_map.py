@@ -1122,7 +1122,7 @@ def compile_rust(project_dir: str, on_progress=None, should_stop=None, workers: 
             if total:
                 for f in out.iterdir():
                     os.replace(f, lots / f.name)
-            outputs = compile_cells.lot_hashes(lots)
+            outputs = compile_cells.lot_hashes(lots, exe)
             cache.save(src, outputs)
             cells = len(outputs) // 3
             if on_progress:

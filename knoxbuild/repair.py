@@ -59,6 +59,89 @@ def _check_batch(paths: list[str], knoxlots: bool) -> list[list[str]]:
     return [_check_building(Path(p), knoxlots) for p in paths]
 
 
+_DEFAULT_CHECK_BATCH = _check_batch
+NATIVE_CHECK_BATCH = 5000
+
+
+def _native_checker_exe() -> Path | None:
+    if os.environ.get("KNOXMAP_TBX_CHECKER") == "python":
+        return None
+    if _check_batch is not _DEFAULT_CHECK_BATCH:
+        return None
+    try:
+        from tools.compile_map import knoxlots_exe
+        exe = knoxlots_exe()
+    except Exception:  # noqa: BLE001
+        return None
+    if not exe:
+        return None
+    import subprocess
+    try:
+        probe = subprocess.run(
+            [str(exe), "check-lots-version"],
+            capture_output=True,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if probe.returncode == 0 and probe.stdout.strip() == b"1":
+        return exe
+    return None
+
+
+def _check_batch_native(exe: Path, paths: list[str], knoxlots: bool, should_stop=None) -> list[list[str]]:
+    import subprocess
+    import tempfile
+    import xml.etree.ElementTree as ET
+
+    tools = Path(__file__).resolve().parent.parent / "tools"
+    if str(tools) not in sys.path:
+        sys.path.insert(0, str(tools))
+    import validate_tbx
+
+    with tempfile.TemporaryDirectory(prefix="knoxlots_check_") as tmp:
+        job_path = Path(tmp) / "job.xml"
+        out_path = Path(tmp) / "out.txt"
+        root = ET.Element("check_lots", knoxlots="1" if knoxlots else "0", out=str(out_path))
+        for cat, enums in validate_tbx.CATEGORY_ENUMS.items():
+            el = ET.SubElement(root, "category", name=cat)
+            el.text = " ".join(sorted(enums))
+        for p in paths:
+            ET.SubElement(root, "file", path=p)
+        ET.ElementTree(root).write(job_path, encoding="utf-8", xml_declaration=True)
+
+        with tempfile.TemporaryFile() as err:
+            with subprocess.Popen(
+                [str(exe), "check-lots", str(job_path)],
+                stderr=err,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            ) as proc:
+                try:
+                    while True:
+                        try:
+                            code = proc.wait(timeout=0.2)
+                            break
+                        except subprocess.TimeoutExpired:
+                            knoxstop.check(should_stop, "the compile")
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait()
+            if code:
+                err.seek(0)
+                raise RuntimeError(
+                    f"knoxlots check-lots exited {code}: "
+                    + err.read().decode("utf-8", errors="replace").strip()
+                )
+        lines = out_path.read_text(encoding="utf-8").split("\n")
+        if lines and lines[-1] == "":
+            lines.pop()
+        if len(lines) != len(paths):
+            raise RuntimeError(f"knoxlots check-lots returned {len(lines)} results for {len(paths)} files")
+        return [[e for e in line.split("\t") if e] for line in lines]
+
+
 # Each building file is read and checked before every compile: about 12 ms a
 # file, so 54 minutes for a city of 270,000 on one core, with nothing on the
 # screen and no way to stop it. So they are checked across every core, a few
@@ -153,8 +236,15 @@ def check_lot_files(base: Path, refs: list[str], knoxlots: bool | None = None,
         if on_progress:
             on_progress(done, total)
 
+    native_exe = _native_checker_exe() if todo else None
     try:
-        if len(todo) < PARALLEL_CHECK_FROM or (os.cpu_count() or 1) < 2:
+        if native_exe is not None:
+            for s in range(0, len(todo), NATIVE_CHECK_BATCH):
+                knoxstop.check(should_stop, "the compile")
+                part = todo[s:s + NATIVE_CHECK_BATCH]
+                keep(part, _check_batch_native(
+                    native_exe, [str(base / r) for r, _ in part], knoxlots, should_stop))
+        elif len(todo) < PARALLEL_CHECK_FROM or (os.cpu_count() or 1) < 2:
             for s in range(0, len(todo), 50):
                 knoxstop.check(should_stop, "the compile")
                 part = todo[s:s + 50]
