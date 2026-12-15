@@ -83,6 +83,60 @@ class _SubProjector:
         return min(lats), min(lons), max(lats), max(lons)
 
 
+_BMP_BLOCK_PROC = None
+
+
+def _bmp_block_native(path: str, header_size: int, stride: int, bmp_height: int,
+                      bpp: int, x0: int, y0: int, arr: np.ndarray) -> bool:
+    global _BMP_BLOCK_PROC
+    import atexit
+    import subprocess
+    if os.environ.get("KNOXMAP_BMP_BLOCK") == "python":
+        return False
+    bh, bw = arr.shape[:2]
+    if bw * bh < 4096:
+        return False
+    from .roadgraph import rustsearch
+    binary = rustsearch.exe()
+    if binary is None:
+        return False
+    if _BMP_BLOCK_PROC is None or _BMP_BLOCK_PROC.poll() is not None:
+        try:
+            _BMP_BLOCK_PROC = subprocess.Popen(
+                [binary, "--bmp-block"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            atexit.register(lambda: _BMP_BLOCK_PROC.kill() if _BMP_BLOCK_PROC and _BMP_BLOCK_PROC.poll() is None else None)
+        except OSError:
+            _BMP_BLOCK_PROC = None
+            return False
+    path_bytes = os.path.abspath(path).encode("utf-8")
+    raw = np.ascontiguousarray(arr).tobytes()
+    hdr = b"KBB1" + struct.pack(
+        "<IQQIIIIII",
+        len(path_bytes), header_size, stride, bmp_height, bpp, x0, y0, bw, bh,
+    )
+    try:
+        _BMP_BLOCK_PROC.stdin.write(hdr)
+        _BMP_BLOCK_PROC.stdin.write(path_bytes)
+        _BMP_BLOCK_PROC.stdin.write(raw)
+        _BMP_BLOCK_PROC.stdin.flush()
+        reply = _BMP_BLOCK_PROC.stdout.read(5)
+        if len(reply) != 5 or reply[:4] != b"KBB1" or reply[4] != 1:
+            raise RuntimeError("bmp-block worker error")
+        return True
+    except (OSError, RuntimeError):
+        try:
+            _BMP_BLOCK_PROC.kill()
+        except OSError:
+            pass
+        _BMP_BLOCK_PROC = None
+        return False
+
+
 class _BmpWriter:
     """Streaming bottom-up uncompressed BMP writer (24-bit RGB or 8-bit grayscale)."""
 
@@ -127,6 +181,10 @@ class _BmpWriter:
     def write_block(self, x0: int, y0: int, arr: np.ndarray) -> None:
         bh, bw = arr.shape[:2]
         if bh <= 0 or bw <= 0:
+            return
+        self._f.flush()
+        if _bmp_block_native(self.path, self.header_size, self.stride, self.height,
+                             self.bpp, x0, y0, arr):
             return
         raw = np.ascontiguousarray(arr[:, :, ::-1]) if self.bpp == 3 else np.ascontiguousarray(arr)
         row_bytes = bw * self.bpp
