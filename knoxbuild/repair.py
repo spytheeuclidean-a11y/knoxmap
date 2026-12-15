@@ -267,6 +267,85 @@ def check_lot_files(base: Path, refs: list[str], knoxlots: bool | None = None,
     return out
 
 
+def _native_repair_exe() -> Path | None:
+    if os.environ.get("KNOXMAP_PZW_REPAIR") == "python":
+        return None
+    try:
+        from tools.compile_map import knoxlots_exe
+        exe = knoxlots_exe()
+    except Exception:  # noqa: BLE001
+        return None
+    if not exe:
+        return None
+    import subprocess
+    try:
+        probe = subprocess.run(
+            [str(exe), "repair-pzw-version"],
+            capture_output=True,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if probe.returncode == 0 and probe.stdout.strip() == b"1":
+        return exe
+    return None
+
+
+def _repair_project_native(exe: Path, path: Path, check_buildings: bool,
+                           knoxlots: bool | None, should_stop, on_progress) -> dict:
+    import subprocess
+    import tempfile
+    import xml.etree.ElementTree as ET
+
+    base = path.parent
+    with tempfile.TemporaryDirectory(prefix="knoxlots_repair_") as tmp:
+        checked: dict[str, list[str]] = {}
+        if check_buildings:
+            refs_path = Path(tmp) / "refs.txt"
+            proc = subprocess.run(
+                [str(exe), "pzw-refs", str(path), str(refs_path)],
+                capture_output=True,
+                timeout=300,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if proc.returncode != 0:
+                raise RuntimeError(
+                    "knoxlots pzw-refs failed: "
+                    + proc.stderr.decode("utf-8", errors="replace").strip()
+                )
+            lines = refs_path.read_text(encoding="utf-8").split("\n")
+            if lines and lines[-1] == "":
+                lines.pop()
+            checked = check_lot_files(base, lines, knoxlots, should_stop, on_progress)
+
+        job_path = Path(tmp) / "job.xml"
+        out_path = Path(tmp) / "report.txt"
+        root = ET.Element("repair_pzw", pzw=str(path), out=str(out_path))
+        for ref, errs in checked.items():
+            el = ET.SubElement(root, "checked", ref=ref)
+            for err in errs:
+                ET.SubElement(el, "err").text = err
+        ET.ElementTree(root).write(job_path, encoding="utf-8", xml_declaration=True)
+
+        proc = subprocess.run(
+            [str(exe), "repair-pzw", str(job_path)],
+            capture_output=True,
+            timeout=300,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(
+                "knoxlots repair-pzw failed: "
+                + proc.stderr.decode("utf-8", errors="replace").strip()
+            )
+        report_lines = out_path.read_text(encoding="utf-8").splitlines()
+        changed = report_lines[0].split("=", 1)[1] == "1"
+        moved = int(report_lines[1].split("=", 1)[1])
+        dropped = [tuple(line.split("\t", 1)) for line in report_lines[2:] if "\t" in line]
+        return {"moved": moved, "dropped": dropped, "changed": changed}
+
+
 def repair_project(pzw: str | os.PathLike, check_buildings: bool = True,
                    knoxlots: bool | None = None, should_stop=None,
                    on_progress=None) -> dict:
@@ -276,6 +355,10 @@ def repair_project(pzw: str | os.PathLike, check_buildings: bool = True,
     `should_stop` and `on_progress(done, total)` are for checking the building
     files, which is most of the time on a big map (check_lot_files)."""
     path = Path(pzw)
+    native_exe = _native_repair_exe()
+    if native_exe is not None:
+        return _repair_project_native(
+            native_exe, path, check_buildings, knoxlots, should_stop, on_progress)
     with open(path, encoding="utf-8", errors="replace", newline="") as f:
         text = f.read()
     newline = "\r\n" if "\r\n" in text else "\n"

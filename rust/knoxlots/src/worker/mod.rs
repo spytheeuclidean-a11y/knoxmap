@@ -4,6 +4,7 @@
 //! exit allows the coordinator to checkpoint the row.
 mod building;
 pub mod hash;
+pub mod repair;
 mod roof;
 mod rooms;
 mod terrain;

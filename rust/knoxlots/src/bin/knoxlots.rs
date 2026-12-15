@@ -398,11 +398,20 @@ fn main() -> ExitCode {
     match strs.as_slice() {
         ["source-worker-version"] => { println!("1"); ExitCode::SUCCESS }
         ["check-lots-version"] => { println!("1"); ExitCode::SUCCESS }
+        ["repair-pzw-version"] => { println!("1"); ExitCode::SUCCESS }
         ["check-lots", job] => match worker::validate::run_check_lots(job) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => { eprintln!("{e}"); ExitCode::FAILURE }
         },
         ["hash-files", list, out] => match worker::hash::run_hash_files(list, out) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => { eprintln!("{e}"); ExitCode::FAILURE }
+        },
+        ["pzw-refs", pzw, out] => match worker::repair::run_pzw_refs(pzw, out) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => { eprintln!("{e}"); ExitCode::FAILURE }
+        },
+        ["repair-pzw", job] => match worker::repair::run_repair_pzw(job) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => { eprintln!("{e}"); ExitCode::FAILURE }
         },

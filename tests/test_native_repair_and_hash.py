@@ -95,6 +95,53 @@ class NativeRepairAndHashTests(unittest.TestCase):
         expected = [compile_cells.digest(p) for p in paths]
         self.assertEqual(native, expected)
 
+    def test_repair_pzw_matches_python_byte_for_byte(self):
+        (self.base / "buildings" / "ok.tbx").write_text(VALID_TBX, encoding="utf-8")
+        (self.base / "buildings" / "bad.tbx").write_text(
+            VALID_TBX.replace('width="4"', 'width="0"'), encoding="utf-8"
+        )
+        pzw_text = "\r\n".join([
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<world version="1.0" width="2" height="2">',
+            ' <cell x="9" y="0" map="">',
+            '  <lot x="5" y="5" level="0" width="3" height="3" map="buildings/ok.tbx"/>',
+            ' </cell>',
+            ' <cell x="0" y="0" map="">',
+            '  <lot x="310" y="20" level="0" width="3" height="3" map="buildings/ok.tbx"/>',
+            '  <lot x="20" y="20" level="0" width="3" height="3" map="buildings/missing.tbx"/>',
+            '  <lot x="30" y="20" level="0" width="3" height="3" map="buildings/bad.tbx"/>',
+            '  <object name="" group="TownZone" type="TownZone" x="10" y="950" level="0" width="5" height="5"/>',
+            '  <object name="" group="TownZone" type="TownZone" x="10" y="10" level="0" width="0" height="5"/>',
+            ' </cell>',
+            '</world>',
+            '',
+        ])
+        py_pzw = self.base / "py.pzw"
+        rs_pzw = self.base / "rs.pzw"
+        py_pzw.write_bytes(pzw_text.encode("utf-8"))
+        rs_pzw.write_bytes(pzw_text.encode("utf-8"))
+
+        old_env = os.environ.get("KNOXMAP_PZW_REPAIR")
+        try:
+            os.environ["KNOXMAP_PZW_REPAIR"] = "python"
+            py_rep = repair.repair_project(py_pzw, knoxlots=True)
+            os.environ.pop("KNOXMAP_PZW_REPAIR", None)
+            rs_rep = repair.repair_project(rs_pzw, knoxlots=True)
+        finally:
+            if old_env is not None:
+                os.environ["KNOXMAP_PZW_REPAIR"] = old_env
+
+        self.assertEqual(rs_rep["changed"], py_rep["changed"])
+        self.assertEqual(rs_rep["moved"], py_rep["moved"])
+        self.assertEqual(len(rs_rep["dropped"]), len(py_rep["dropped"]))
+        self.assertEqual(rs_pzw.read_bytes(), py_pzw.read_bytes())
+        self.assertEqual(
+            (self.base / "rs.pzw.bak").read_bytes(),
+            (self.base / "py.pzw.bak").read_bytes(),
+        )
+        # Re-running on repaired project is a no-op
+        self.assertFalse(repair.repair_project(rs_pzw, knoxlots=True)["changed"])
+
 
 if __name__ == "__main__":
     unittest.main()
