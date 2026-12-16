@@ -38,3 +38,40 @@ class RuRegion(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KzTables(unittest.TestCase):
+    """Kazakhstan is region "ru" with its own storey tables (table_key "kz")."""
+
+    def test_table_key(self):
+        from knoxbuild.regional import table_key
+        self.assertEqual(table_key("ru", "KZ"), "kz")
+        self.assertEqual(table_key("ru", "kz"), "kz")
+        self.assertEqual(table_key("ru", "RU"), "ru")
+        self.assertEqual(table_key("ru", None), "ru")
+        self.assertIsNone(table_key(None, "KZ"))
+        self.assertEqual(table_key("gb", "GB"), "gb")
+
+    def test_region_stays_ru(self):
+        self.assertEqual(detect_region(EMPTY, None, "KZ"), "ru")
+        self.assertEqual(profile("kz").code, "kz")
+
+    def test_long_slabs_are_not_nine_storey(self):
+        from knoxbuild.regional import area_level_pool
+        kz = area_level_pool("apartment", 1300, "kz")
+        ru = area_level_pool("apartment", 1300, "ru")
+        self.assertLess(sum(x >= 9 for x in kz) / len(kz), .2)
+        self.assertGreaterEqual(sum(x >= 9 for x in ru) / len(ru), .5)
+
+    def test_small_footprint_flats_are_taller_than_russia(self):
+        from knoxbuild.regional import area_level_pool
+        mean = lambda p: sum(p) / len(p)
+        self.assertGreater(mean(area_level_pool("apartment", 300, "kz")),
+                           mean(area_level_pool("apartment", 300, "ru")))
+
+    def test_houses_are_mostly_one_or_two_storeys(self):
+        from knoxbuild.regional import area_level_pool
+        for m2 in (60, 200, 600):
+            with self.subTest(m2=m2):
+                self.assertLessEqual(max(area_level_pool(None, m2, "kz")), 3)
+        self.assertEqual(max(area_level_pool(None, 60, "kz")), 2)
