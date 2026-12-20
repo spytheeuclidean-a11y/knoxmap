@@ -14,9 +14,11 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::io::{self, BufWriter, Read, Write};
 
+mod bmp_block;
 mod box_any;
 mod clear_road_veg;
 mod footprints;
+mod line_fields;
 mod paint_kerbs;
 mod rails;
 mod smooth_roads;
@@ -603,6 +605,14 @@ fn main() {
     }
     if std::env::args().nth(1).as_deref() == Some("--footprints") {
         footprints::run();
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("--line-fields") {
+        line_fields::run();
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("--bmp-block") {
+        bmp_block::run();
         return;
     }
     let mut r = Reader { inner: io::stdin() };

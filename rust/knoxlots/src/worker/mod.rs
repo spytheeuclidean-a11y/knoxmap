@@ -3,9 +3,12 @@
 //! order, while terrain is read one strip at a time. Only a successful worker
 //! exit allows the coordinator to checkpoint the row.
 mod building;
+pub mod hash;
+pub mod repair;
 mod roof;
 mod rooms;
 mod terrain;
+pub mod validate;
 
 use self::building::{Building, Stack};
 use knoxlots::{
