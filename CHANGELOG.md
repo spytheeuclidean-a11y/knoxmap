@@ -1,5 +1,12 @@
 ## Unreleased
 
+- Front porch roofs now sit on full-height posts instead of floating above knee-high ones.
+- **A porch and a carport keep a tile apart.** A carport over the top of the
+  drive and a porch on the door beside it stood post to post, and in game read
+  as one built over the other. Whichever comes second is not built there; the
+  house keeps the other.
+- **A wooden porch has a wooden balustrade**, not the bare wire strands of a
+  ranch fence, which drew as thin lines round it.
 - **No fence or wall across a pier.** A sea wall mapped under a pier (Huntington
   Beach) was built straight across the deck.
 - **Piers are built from their `man_made=pier` tag alone.** A pier tagged as a
