@@ -4,6 +4,21 @@
   kerbside furniture pass placed them on every region. Maps of `gb`, `jp` and
   `it` now get none; their bins, postboxes, kiosks, hydrants and lamps stay.
   US, Russian and region-less maps are unchanged.
+- **Italian regional profile (`it`).** A map whose country on record is Italy,
+  San Marino or the Vatican, or with no country recorded whose box lies in
+  Italy, is built the Italian way. The fallback boxes are cut so that Ticino,
+  Nice, Corsica, Slovenia, Austria and Malta stay default. Houses come from a
+  pool of the game's own tiles: cream render (`walls_commercial_03`), orange
+  brick, tan stone and brick, all under red or brown clay roofs, with louvred
+  or dark shutters; the orange brick has arched windows in arched holes. Blocks
+  of flats are palazzi from the same pool, keeping their shop fronts and
+  storey windows. With Melos Tiles installed its plaster walls join the pool,
+  with yellow ochre, terracotta and red plaster from its colour sets, and the
+  map mod lists Melos as a requirement. A small untagged house is two storeys
+  more often than a bungalow, and blocks run four to six. Houses have a bin,
+  not a US mailbox, at the path, and a small shop keeps the game's own front.
+  Shops and civic buildings keep the default styles for now. Default, British,
+  Russian, Chinese and Japanese maps are unchanged.
 - Front porch roofs now sit on full-height posts instead of floating above knee-high ones.
 - **A porch and a carport keep a tile apart.** A carport over the top of the
   drive and a porch on the door beside it stood post to post, and in game read
