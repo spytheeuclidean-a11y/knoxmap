@@ -1,5 +1,9 @@
 ## Unreleased
 
+- **No US roadside mailboxes on British, Japanese or Italian streets.** The
+  kerbside furniture pass placed them on every region. Maps of `gb`, `jp` and
+  `it` now get none; their bins, postboxes, kiosks, hydrants and lamps stay.
+  US, Russian and region-less maps are unchanged.
 - **Italian regional profile (`it`).** A map whose country on record is Italy,
   San Marino or the Vatican, or with no country recorded whose box lies in
   Italy, is built the Italian way. The fallback boxes are cut so that Ticino,
