@@ -104,10 +104,14 @@ def forced() -> bool:
 
 def available() -> bool:
     try:
-        import osmium  # noqa: F401
-    except ImportError:
+        import osmium
+        import osmium.geom
+        import osmium.io
+        return (hasattr(osmium, "io") and hasattr(osmium.io, "File")
+                and hasattr(osmium, "geom") and hasattr(osmium.geom, "WKBFactory")
+                and hasattr(osmium, "SimpleHandler"))
+    except (ImportError, AttributeError, OSError):
         return False
-    return True
 
 
 # ---- the Overpass filters, read back ---------------------------------------------
@@ -339,7 +343,18 @@ def _line_bounds(hex_wkb: str) -> tuple[float, float, float, float]:
 def _read(path: str, filters: list[Filter], bbox, say, should_stop) -> list[dict]:
     """The elements of one extract that the filters want and that touch the box,
     as Overpass's `out geom` writes them."""
-    import osmium
+    try:
+        import osmium
+        import osmium.geom
+        import osmium.io
+        if not (hasattr(osmium, "io") and hasattr(osmium.io, "File")
+                and hasattr(osmium, "geom") and hasattr(osmium.geom, "WKBFactory")
+                and hasattr(osmium, "SimpleHandler")):
+            raise AttributeError("module 'osmium' is incomplete (missing io/geom/SimpleHandler)")
+    except (ImportError, AttributeError, OSError) as exc:
+        raise ExtractUnavailable(
+            f"pyosmium is missing or broken ({exc}); run Setup again, "
+            "or pip install --force-reinstall osmium") from None
 
     south, west, north, east = bbox
     big = os.path.getsize(path) > BIG_EXTRACT_BYTES

@@ -33,6 +33,7 @@ SAMPLE_LIMIT = 3_000_000
 def _header(path: str) -> dict:
     """Bounds and timestamp from the file header, without reading the bodies."""
     import osmium
+    import osmium.io
 
     reader = osmium.io.Reader(path)
     try:
@@ -129,10 +130,14 @@ def check(path: str, bbox: tuple[float, float, float, float] | None = None,
                         "finished, or a shortcut with nothing behind it.")
         return result
     try:
-        import osmium  # noqa: F401
-    except ImportError:
-        problems.append("pyosmium is not installed, so no extract can be read "
-                        "(run Setup again, or pip install osmium).")
+        import osmium
+        import osmium.io
+        if not (hasattr(osmium, "io") and hasattr(osmium.io, "Reader")
+                and hasattr(osmium, "SimpleHandler")):
+            raise AttributeError("module 'osmium' is incomplete (missing io.Reader/SimpleHandler)")
+    except (ImportError, AttributeError, OSError) as exc:
+        problems.append(f"pyosmium is not installed or is broken ({exc}), so no extract can "
+                        "be read (run Setup again, or pip install --force-reinstall osmium).")
         return result
 
     try:

@@ -788,7 +788,23 @@ def _why(proc) -> str:
     lines = (proc.stderr or proc.stdout or "").strip().splitlines()
     said = [ln for ln in lines
             if re.search(r"CRITICAL|ERROR|FATAL|Could not|failed", ln)]
-    return " | ".join((said or lines)[-3:])
+    if said or lines:
+        return " | ".join((said or lines)[-3:])
+    return knoxlog.explain_exit(proc.returncode)
+
+
+_LOADER_EXIT_MESSAGES = {
+    -1073741511: ("PZWorldEd_cli could not start because a DLL entry point was not found "
+                  "(0xC0000139). This usually means PZWorldEd_cli.exe does not match the "
+                  "DLLs in PZ Mapping Tools/bin. Run Setup again to reinstall matching tools."),
+    3221225785: ("PZWorldEd_cli could not start because a DLL entry point was not found "
+                 "(0xC0000139). This usually means PZWorldEd_cli.exe does not match the "
+                 "DLLs in PZ Mapping Tools/bin. Run Setup again to reinstall matching tools."),
+    -1073741515: ("PZWorldEd_cli could not start because a required DLL is missing "
+                  "(0xC0000135). Run Setup again to repair PZ Mapping Tools."),
+    3221225781: ("PZWorldEd_cli could not start because a required DLL is missing "
+                 "(0xC0000135). Run Setup again to repair PZ Mapping Tools."),
+}
 
 
 # Each WorldEd process peaks around a gigabyte on a 4x4 batch (see COMPILE_BATCH
@@ -1311,6 +1327,9 @@ def compile_map(project_dir: str, batch: int = 4, exe: str | None = None,
                         project.name, run, i, total, eased, throttle.start)
                 # Not this batch's fault, and every other batch would go the
                 # same way: stop now and say what to do about it.
+                loader_msg = _LOADER_EXIT_MESSAGES.get(proc.returncode)
+                if loader_msg:
+                    raise RuntimeError(f"Compile cannot run on this system: {loader_msg}")
                 trouble = knoxpaths.qt_trouble((proc.stderr or "") + (proc.stdout or ""))
                 if trouble:
                     raise RuntimeError(f"Compile cannot run on this system: {trouble}.")
