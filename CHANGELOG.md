@@ -1,5 +1,6 @@
 ## Unreleased
 
+- **No dumpsters or bins in front of shop glass.** The yard dressing only\n  steered clear of windows, so a dumpster could stand against a glazed shop front.\n- Front porches are built like the vanilla map's: a plank floor, a lean-to roof in the house's own roof colour with a white fascia, and white posts. Some have a balustrade, some are unroofed decks. One-storey houses always get the deck. British, Japanese and Russian houses get their own kinds.
 - **No US roadside mailboxes on British, Japanese or Italian streets.** The
   kerbside furniture pass placed them on every region. Maps of `gb`, `jp` and
   `it` now get none; their bins, postboxes, kiosks, hydrants and lamps stay.

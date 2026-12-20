@@ -46,10 +46,52 @@ class LivedInHouseStructuresTests(unittest.TestCase):
             placed.append(bool(out))
         self.assertTrue(any(placed))
 
-    def test_porch_posts_reach_the_roof(self):
-        # _035 and _075 are the one-storey posts; fencing_01_007 is knee high.
-        self.assertEqual({yards.PORCH_POST_WOOD, yards.PORCH_POST_WHITE},
-                         {"fixtures_railings_01_035", "fixtures_railings_01_075"})
+    def test_porches_vary_by_region(self):
+        # A house with no country gets the American porch in all three kinds;
+        # a British one only ever a narrow canopy; and no roof runs past the
+        # end of the wall it leans on.
+        w = h = 40
+        house = bytearray(w * h)
+        for y in range(2, 10):
+            for x in range(16, 26):
+                house[y * w + x] = 1
+
+        def built(region):
+            found = []
+            for seed in range(120):
+                out = []
+                yards._add_front_porch(19, 10, 0, 1, -1, 0, 10, 8, lambda x, y: True,
+                                       bytearray(w * h), bytearray(w * h), w, h, set(),
+                                       random.Random(seed), out, region=region,
+                                       occupied_at=house)
+                found.extend(out)
+            return found
+
+        for region in (None, "ru", "it"):
+            for gx0, gy0, gw, gh, *_ in built(region):
+                self.assertTrue(gx0 >= 16 and gx0 + gw <= 26, (region, gx0, gw))
+                self.assertEqual((gy0, gh), (10, 2))
+        kinds = set()
+        for *_, tiles, _type, _depth in built(None):
+            names = {t[4] for t in tiles}
+            kinds.add((any(t[3] == "Roof" for t in tiles),
+                       bool(names & set(yards.PORCH_RAIL_WHITE.values())
+                            or names & set(yards.PORCH_RAIL_WOOD.values()))))
+        self.assertEqual(kinds, {(True, False), (True, True), (False, True)})
+        for _x, _y, gw, gh, tiles, *_ in built(None):
+            squares = [t[:4] for t in tiles]
+            self.assertEqual(len(squares), len(set(squares)), "one tile hides another")
+        for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            for seed in range(30):
+                out = []
+                yards._add_front_porch(20, 20, dx, dy, -dy, dx, 10, 8, lambda x, y: True,
+                                       bytearray(w * h), bytearray(w * h), w, h, set(),
+                                       random.Random(seed), out)
+                for *_, tiles, _type, _depth in out:
+                    self.assertEqual(len(tiles), len({t[:4] for t in tiles}), (dx, dy, seed))
+        for _x, _y, gw, gh, tiles, *_ in built("gb"):
+            self.assertEqual((gw, gh), (3, 1))
+            self.assertFalse([t for t in tiles if t[3] == "WallOverlay"])
 
     def test_a_porch_keeps_a_tile_clear_of_a_carport(self):
         # A carport over the top of the drive and a porch on the door beside
@@ -91,6 +133,27 @@ class LivedInHouseStructuresTests(unittest.TestCase):
             yards._add_house_carport(top, 0, 1, random.Random(seed), out, keep_off=zone)
             self.assertFalse(out, "a carport was built against the porch")
 
+    def test_a_one_storey_house_gets_an_unroofed_deck(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tbx = Path(tmp) / "house.tbx"
+            tbx.write_text("<building><floor><rooms>1,1</rooms></floor>"
+                           "<floor><rooms>0,0</rooms></floor></building>")
+            out = []
+            for seed in range(40):
+                yards._add_front_porch(20, 20, 0, 1, -1, 0, 10, 8, lambda x, y: True,
+                                       bytearray(3600), bytearray(3600), 60, 60, set(),
+                                       random.Random(seed), out, tbx_path=str(tbx))
+        self.assertTrue(out)
+        layers = {(t[2], t[3]) for s in out for t in s[4]}
+        self.assertFalse({l for l in layers if l[0] == 1 or l[1] == "WallFurniture"})
+
+    def test_shop_glass_counts_as_windows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tbx = Path(tmp) / "shop.tbx"
+            tbx.write_text('<building><floor>\n<object type="wall" length="2" x="2" y="0" dir="N"/>\n'
+                           "<rooms>\n1,1,\n1,1\n</rooms></floor></building>")
+            self.assertEqual(yards._outside_windows(str(tbx)), {(2, 0), (2, 1)})
+
     def test_carport_and_porch_pass_validate_tbx(self):
         structures_out = []
         top = [(10 + x, 20 + y) for y in range(5) for x in range(3)]
@@ -117,8 +180,8 @@ class LivedInHouseStructuresTests(unittest.TestCase):
                 import xml.etree.ElementTree as ET
                 root = ET.parse(tbx_path).getroot()
                 floors = root.findall("floor")
-                self.assertEqual(len(floors), 2)
                 if idx == 0:
+                    self.assertEqual(len(floors), 2)
                     # Carport uses a FlatTop roof on floor z=0 (rendered at z=1)
                     # supported by full-height pillars (never short fence posts).
                     objs = floors[0].findall("object")
@@ -129,10 +192,9 @@ class LivedInHouseStructuresTests(unittest.TestCase):
                     user_tiles = [t.attrib["tile"] for t in root.findall("./user_tiles/tile")]
                     self.assertEqual(user_tiles, ["fixtures_railings_01_035"])
                 else:
-                    # Pitched roofs (Peak30Quad) must live on floor z=1 so knoxlots
-                    # draws them above the z=0 posts rather than on the ground.
-                    self.assertFalse(floors[0].findall("object"))
-                    self.assertTrue(floors[1].findall("object"))
+                    # A porch roof is painted on the storey above, so it
+                    # leaves the house wall standing.
+                    self.assertFalse(root.findall(".//object"))
 
     def test_back_deck_places_floor_and_railings(self):
         lights = []
