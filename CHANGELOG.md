@@ -1,6 +1,30 @@
-## Unreleased
+## 1.8.7.8
 
-- **No dumpsters or bins in front of shop glass.** The yard dressing only\n  steered clear of windows, so a dumpster could stand against a glazed shop front.\n- Front porches are built like the vanilla map's: a plank floor, a lean-to roof in the house's own roof colour with a white fascia, and white posts. Some have a balustrade, some are unroofed decks. One-storey houses always get the deck. British, Japanese and Russian houses get their own kinds.
+- **Italian exterior polish** (#296, #297). Italian maps drop American front
+  porches, wall AC units, tall grey concrete front slabs, and oversized
+  `rooftop_furniture_024/025` chimney blocks. Walls favour pale weathered stone
+  and cream plaster; yards are tighter with low iron railings and clipped
+  hedges; drives and garage tracks use beige gravel; patios use stone paving;
+  two-way roads paint white centre lines; and shop/restaurant/apartment alleys
+  gain doorway planters and café bistro sets.
+- **Porches, decks, and carports keep adjacent house walls and doors** (#295).
+  In `knoxlots`, laying a roomless `Floor` tile beside an existing building no
+  longer clears the neighbouring wall, door, frame, window, trim, or grime.
+- **Setup picks the Windows PZ Mapping Tools archive** (#294) instead of blindly
+  downloading the first `.zip` (which picked macOS on `43.00B261205`).
+- **Clearer errors for broken `osmium` installs and WorldEd `0xC0000139`**
+  (#293). `extract.available()` and `pbfcheck.check()` verify `osmium.io` and
+  fall back cleanly or report reinstall guidance; `compile_map` explains
+  `0xC0000139`/`0xC0000135` loader exits and fails fast instead of retrying.
+- **Parallel Rust TBX validator and SHA-256 file hasher** (#289) in `knoxlots`,
+  with the five new Rust source files recorded in `.knoxmap_files.json`.
+- **Kazakhstan storey tables** (#291) layered on top of the `ru` profile.
+- **No dumpsters or bins in front of shop glass** (#288). The yard dressing
+  only steered clear of windows, so a dumpster could stand against a glazed shop
+  front. Front porches are built like the vanilla map's: a plank floor, a
+  lean-to roof in the house's own roof colour with a white fascia, and white
+  posts. Some have a balustrade, some are unroofed decks. One-storey houses
+  always get the deck. British, Japanese and Russian houses get their own kinds.
 - **No US roadside mailboxes on British, Japanese or Italian streets.** The
   kerbside furniture pass placed them on every region. Maps of `gb`, `jp` and
   `it` now get none; their bins, postboxes, kiosks, hydrants and lamps stay.
