@@ -1058,14 +1058,14 @@ def compile_rust(project_dir: str, on_progress=None, should_stop=None, workers: 
             from tools import native_source
             from knoxbuild.bitmaps import _bmp_header
 
-            def _plain_24bit_pair(paths) -> bool:
+            def _plain_bmp_pair(paths) -> bool:
                 dims = None
                 for image in paths:
                     head = _bmp_header(str(image))
-                    if not head or len(head) < 5 or head[3] != 24:
+                    if not head or len(head) < 5 or head[3] not in (8, 24, 32):
                         return False
-                    w, h, _bu, _bpp, offset = head
-                    stride = (3 * w + 3) & ~3
+                    w, h, _bu, bpp, offset = head
+                    stride = ((bpp // 8) * w + 3) & ~3
                     try:
                         if os.path.getsize(image) < offset + stride * h:
                             return False
@@ -1081,7 +1081,7 @@ def compile_rust(project_dir: str, on_progress=None, should_stop=None, workers: 
             # their existing Python/Pillow source reader.
             images = tuple(project / f"{project.name}{suffix}.bmp" for suffix in ("", "_veg"))
             native = (os.environ.get("KNOXMAP_SOURCE_WORKER") != "python"
-                      and _plain_24bit_pair(images)
+                      and _plain_bmp_pair(images)
                       and native_source.supported(exe))
             cache.native_exe = exe if native else None
             make_map_source(str(project), str(src), seams=True, workers=workers, should_stop=should_stop,
@@ -1122,7 +1122,7 @@ def compile_rust(project_dir: str, on_progress=None, should_stop=None, workers: 
             if total:
                 for f in out.iterdir():
                     os.replace(f, lots / f.name)
-            outputs = compile_cells.lot_hashes(lots)
+            outputs = compile_cells.lot_hashes(lots, exe)
             cache.save(src, outputs)
             cells = len(outputs) // 3
             if on_progress:

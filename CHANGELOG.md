@@ -1,3 +1,49 @@
+## Unreleased
+
+- **No dumpsters or bins in front of shop glass.** The yard dressing only\n  steered clear of windows, so a dumpster could stand against a glazed shop front.\n- Front porches are built like the vanilla map's: a plank floor, a lean-to roof in the house's own roof colour with a white fascia, and white posts. Some have a balustrade, some are unroofed decks. One-storey houses always get the deck. British, Japanese and Russian houses get their own kinds.
+- **No US roadside mailboxes on British, Japanese or Italian streets.** The
+  kerbside furniture pass placed them on every region. Maps of `gb`, `jp` and
+  `it` now get none; their bins, postboxes, kiosks, hydrants and lamps stay.
+  US, Russian and region-less maps are unchanged.
+- **Italian regional profile (`it`).** A map whose country on record is Italy,
+  San Marino or the Vatican, or with no country recorded whose box lies in
+  Italy, is built the Italian way. The fallback boxes are cut so that Ticino,
+  Nice, Corsica, Slovenia, Austria and Malta stay default. Houses come from a
+  pool of the game's own tiles: cream render (`walls_commercial_03`), orange
+  brick, tan stone and brick, all under red or brown clay roofs, with louvred
+  or dark shutters; the orange brick has arched windows in arched holes. Blocks
+  of flats are palazzi from the same pool, keeping their shop fronts and
+  storey windows. With Melos Tiles installed its plaster walls join the pool,
+  with yellow ochre, terracotta and red plaster from its colour sets, and the
+  map mod lists Melos as a requirement. A small untagged house is two storeys
+  more often than a bungalow, and blocks run four to six. Houses have a bin,
+  not a US mailbox, at the path, and a small shop keeps the game's own front.
+  Shops and civic buildings keep the default styles for now. Default, British,
+  Russian, Chinese and Japanese maps are unchanged.
+- Front porch roofs now sit on full-height posts instead of floating above knee-high ones.
+- **A porch and a carport keep a tile apart.** A carport over the top of the
+  drive and a porch on the door beside it stood post to post, and in game read
+  as one built over the other. Whichever comes second is not built there; the
+  house keeps the other.
+- **A wooden porch has a wooden balustrade**, not the bare wire strands of a
+  ranch fence, which drew as thin lines round it.
+- **No fence or wall across a pier.** A sea wall mapped under a pier (Huntington
+  Beach) was built straight across the deck.
+- **Piers are built from their `man_made=pier` tag alone.** A pier tagged as a
+  footway too, or drawn as an outline (Huntington Beach), is a pier and not a
+  path. Land use mapped out over the sea round a pier (Naples, a construction
+  site) no longer leaves a lawn beside it: land use within 20 tiles that lies
+  in the water comes back as water, while roads, bridges and breakwaters stay.
+  A pier is laid as one straight run square to the grid from where it leaves
+  the bank, instead of stepping like a road. A building standing on the pier
+  (Naples' huts) turns with it and becomes part of the deck, with a walk round
+  it; Build no longer nudges it off the deck as if off a pavement, so its door
+  opens onto the deck. The deck is railed along both sides and across the
+  seaward end, and left open at the bank. A pier is wood, with plank floor
+  and a brown wooden balustrade, unless its `surface` says otherwise; a
+  concrete one keeps the black metal rail.
+  **Maps with piers change.**
+
 ## 1.8.7.7
 
 - **knoxlots exports and compiles negative cells** (#282). Lots west or north

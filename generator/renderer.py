@@ -49,7 +49,7 @@ from .rendering.furniture import (CRACK_SHARE, DRAIN_EVERY,
                                   HYDRANT_EVERY, LAMP_EVERY, LITTER_SHARE,
                                   ROAD_FURNITURE_INTERVALS, SPEED_BY_WIDTH,
                                   SPEED_SIGN_EVERY, _mod_tiles_ready,
-                                  _paint_street_furniture)  # noqa: F401
+                                  _paint_street_furniture, kerb_mailboxes)  # noqa: F401
 from .rendering.geometry import (_draw_line, _draw_roads, _draw_polygon, _feature_coords_px,
                                  _is_polygon, _paint_multipolygon,
                                  _pixel_width)  # noqa: F401
@@ -663,7 +663,8 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
 
     # The sea first, under everything: a pier or a beach mapped over it
     # paints on top.
-    for sea in sea_polygons(buckets.get("coastline", []), proj):
+    seas = sea_polygons(buckets.get("coastline", []), proj)
+    for sea in seas:
         for part in getattr(sea, "geoms", None) or [sea]:
             if hasattr(part, "exterior"):
                 l_draw.polygon(list(part.exterior.coords), fill=C.WATER)
@@ -944,10 +945,23 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
     # where it has something to serve.
     _paint_street_furniture(vegetation, landscape, hierarchy_image, building_mask,
                             airstrip=_strips_mask(buckets, proj, None),
-                            hydrants=(country or "").upper() not in ("RU", "BY", "KZ"))
+                            hydrants=(country or "").upper() not in ("RU", "BY", "KZ"),
+                            mailboxes=kerb_mailboxes(country))
     t_details = time.perf_counter()
     if render_progress:
         render_progress(0.90, "Saving bitmaps")
+    if lifted.piers:
+        from shapely.ops import unary_union as _union
+        known = [*seas, structures._water_shape(buckets, proj, meters_per_tile)]
+        known = [g for g in known if g is not None and not g.is_empty]
+        from .rendering.landcover import WORLDCOVER_PAINT
+        # Land use and land cover only: never a road, a bridge deck, paving or a pier.
+        uses = LANDSCAPE_ORDER[:LANDSCAPE_ORDER.index("railway")]
+        soft = ({LANDSCAPE_FILL[c] for c in uses if c in LANDSCAPE_FILL}
+                | set(WORLDCOVER_PAINT.values()) | {C.DARK_GRASS})
+        soft -= {C.WATER, C.CLAY, C.PAVING, C.PALE_CONCRETE, C.GRAVEL_DIRT}
+        structures.open_water_beside_piers(lifted, landscape, _union(known) if known else None,
+                                           C.WATER, soft, LANDSCAPE_FILL["pier"])
     # Nothing grows through a deck or a ramp, and no lamp stands on one.
     veg_px = vegetation.load()
     for x, y in lifted.clear_veg:
@@ -1057,8 +1071,9 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
     cells_x, cells_y = proj.cell_grid()
     if _write_geojson:
         knoxfiles.write(buildings_path, _buildings_geojson(building_feats, indoor_feats))
-        knoxfiles.write(os.path.join(output_dir, f"{map_name}_areas.geojson"),
-                        _areas_geojson(buckets))
+        areas = _areas_geojson(buckets)
+        areas["features"] += structures.pier_areas(lifted, proj)
+        knoxfiles.write(os.path.join(output_dir, f"{map_name}_areas.geojson"), areas)
         knoxfiles.write(os.path.join(output_dir, f"{map_name}_fences.geojson"),
                         _lines_geojson(fence_feats, proj, clip))
         knoxfiles.write(os.path.join(output_dir, f"{map_name}_fence_openings.geojson"),

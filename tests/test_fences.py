@@ -12,6 +12,7 @@ from shapely.geometry import box
 from generator import pz_colors
 from generator.osm import OSMFeature
 from generator.rendering.outputs import _lines_geojson, _openings_geojson
+from knoxbuild.areas import AreaIndex
 from knoxbuild.fences import (STYLES, TALLER, _grid_path, build_fences,
                               height_m, mapped_fence_lines, style_for)
 from knoxbuild.footprint import Footprint
@@ -124,7 +125,8 @@ class WaysThroughAFence(unittest.TestCase):
     runs a footpath through it. Built from the line alone the fence walls off
     the way in."""
 
-    def fence(self, openings, tags=None, extra_lines=(), road_hierarchy=None, russia=None):
+    def fence(self, openings, tags=None, extra_lines=(), road_hierarchy=None, russia=None,
+              areas=None):
         directory = self.enterContext(TemporaryDirectory())
         bdir = os.path.join(directory, "buildings")
         os.mkdir(bdir)
@@ -146,7 +148,7 @@ class WaysThroughAFence(unittest.TestCase):
                 os.path.join(directory, "map.bmp"))
         placements, _count = build_fences(
             directory, "map", projection, np.zeros((16, 16), dtype=bool),
-            None, bdir, road_hierarchy=road_hierarchy, russia=russia)
+            areas, bdir, road_hierarchy=road_hierarchy, russia=russia)
         out = {}
         for placement in placements:
             root = ElementTree.parse(os.path.join(directory, placement.tbx_path))
@@ -190,6 +192,13 @@ class WaysThroughAFence(unittest.TestCase):
             tags={"barrier": "wall"})          # concrete: the game has no gate
         self.assertNotIn((7, 6), built)
         self.assertIn((4, 6), built)
+
+    def test_a_wall_does_not_run_across_a_pier(self):
+        deck = AreaIndex([(box(7, 2, 10, 11), {"category": "pier"})])
+        built = self.fence([], tags={"barrier": "wall"}, areas=deck)
+        self.assertNotIn((8, 6), built)
+        self.assertIn((4, 6), built)
+        self.assertIn((12, 6), built)
 
     def test_nothing_changes_where_no_openings_were_mapped(self):
         built = self.fence([])

@@ -210,6 +210,39 @@ class RoadsideProps(unittest.TestCase):
             self.assertEqual(bool(counts.get("hydrant", 0)), hydrants)
             self.assertTrue(counts.get("bin", 0) or counts.get("mailbox", 0))
 
+    def test_no_kerb_mailboxes_in_gb_jp_it(self):
+        # The roadside mailbox is American; GB, JP and IT streets get none,
+        # but keep their bins. US, RU and region-less maps keep them.
+        for country in ("GB", "gb", "jp", "IT", "US", "RU", None):
+            with self.subTest(country=country):
+                expected = country is None or country.lower() not in ("gb", "jp", "it")
+                self.assertEqual(furniture.kerb_mailboxes(country), expected)
+                vegetation, ground = self.long_road()
+                mask = self.buildings_near(ground.size, (10, 0, 60, 24))
+                with mock.patch.object(furniture, "_mod_tiles_ready", return_value=False):
+                    counts = renderer._paint_street_furniture(
+                        vegetation, ground, None, mask,
+                        mailboxes=furniture.kerb_mailboxes(country))
+                found = sum(vegetation.getpixel((x, y)) == C.MAILBOX
+                            for x in range(ground.width) for y in range(ground.height))
+                self.assertEqual(bool(found), expected)
+                self.assertEqual(bool(counts.get("mailbox", 0)), expected)
+                self.assertTrue(counts.get("bin", 0))
+
+    def test_render_passes_the_region_to_the_mailboxes(self):
+        import tempfile
+
+        from generator import osm
+        road = osm.OSMFeature(1, "way", {"highway": "residential"},
+                              [(0.0010, 0.0001), (0.0010, 0.0030)])
+        for country, expected in (("GB", False), ("JP", False), ("IT", False),
+                                  ("US", True), (None, True)):
+            with self.subTest(country=country), tempfile.TemporaryDirectory() as out, \
+                    mock.patch.object(renderer, "_paint_street_furniture") as paint:
+                renderer.render([road], 0.0, 0.0, 0.0030, 0.0040, 1.0, out, "m",
+                                country=country)
+                self.assertIs(paint.call_args.kwargs["mailboxes"], expected)
+
     def test_props_stand_beside_the_sidewalk_and_not_on_it(self):
         vegetation, ground = self.long_road()
         mask = self.buildings_near(ground.size, (10, 0, 60, 24))
