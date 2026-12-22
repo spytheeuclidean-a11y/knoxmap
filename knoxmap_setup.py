@@ -87,6 +87,29 @@ def step(n: int, title: str) -> None:
     say(f"[{n}/5] {title}")
 
 
+_OTHER_OS_MARKERS = ("macos", "darwin", "osx", "linux", "-mac", "_mac")
+
+
+def _pick_tools_asset(assets: list[dict]) -> dict | None:
+    """Choose the Windows archive from a PZ Mapping Tools release's assets.
+
+    Upstream publishes macOS and Linux zips alongside the Windows build, and
+    the macOS archive can sort first in the GitHub API response.
+    """
+    candidates = []
+    for asset in assets:
+        name = (asset.get("name") or "").lower()
+        if (name.endswith(".zip") and asset.get("browser_download_url")
+                and not any(marker in name for marker in _OTHER_OS_MARKERS)):
+            candidates.append(asset)
+    win = [a for a in candidates if "win" in (a.get("name") or "").lower()]
+    if len(win) == 1:
+        return win[0]
+    if len(candidates) == 1:
+        return candidates[0]
+    return None
+
+
 def latest_tools() -> tuple[str, str, str]:
     """(url, release name, GitHub's "sha256:..." digest or "") of the newest
     map tools, or the pinned ones.
@@ -102,11 +125,11 @@ def latest_tools() -> tuple[str, str, str]:
                          headers={"User-Agent": USER_AGENT}, timeout=30)
         r.raise_for_status()
         release = r.json()
-        for asset in release.get("assets", []):
-            name = asset.get("name") or ""
-            if name.lower().endswith(".zip") and asset.get("browser_download_url"):
-                return (asset["browser_download_url"], release.get("tag_name") or name,
-                        (asset.get("digest") or "").lower())
+        asset = _pick_tools_asset(release.get("assets", []))
+        if asset:
+            return (asset["browser_download_url"],
+                    release.get("tag_name") or asset.get("name") or "",
+                    (asset.get("digest") or "").lower())
     except Exception:                                   # noqa: BLE001
         pass
     return TOOLS_URL, TOOLS_RELEASE, ""
