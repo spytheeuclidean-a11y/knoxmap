@@ -77,14 +77,15 @@ JP_YARD_DEPTH = 6
 JP_YARD_FENCE_STYLES = ("short_wooden", "tall_wooden", "short_chainlink")
 JP_YARD_FENCE_WEIGHTS = (45, 40, 15)
 JP_FENCED_SHARE = 0.90
-# An Italian town garden sits behind a low masonry wall, iron railing or hedge,
-# tighter against the street than a suburban American lawn.
+# An Italian town garden sits behind a low iron railing, hedge or short fence,
+# tighter against the street than a suburban American lawn (avoiding tall grey
+# concrete slabs that look industrial in residential streets).
 IT_YARD_DEPTH = 6
-IT_YARD_FENCE_STYLES = ("tall_concrete", "black_metal", "tall_metal")
-IT_YARD_FENCE_WEIGHTS = (55, 30, 15)
+IT_YARD_FENCE_STYLES = ("black_metal", "tall_metal", "short_wooden")
+IT_YARD_FENCE_WEIGHTS = (50, 25, 25)
 IT_FENCED_SHARE = 0.85
-IT_FRONT_STYLES = ("black_metal", "tall_concrete", "hedge")
-IT_FRONT_WEIGHTS = (40, 35, 25)
+IT_FRONT_STYLES = ("black_metal", "hedge")
+IT_FRONT_WEIGHTS = (55, 45)
 IT_FRONT_OPEN = 0.20
 # ...and its front garden has a low boundary at the pavement: railings on a
 # low wall (the game has the railing, not the wall) or a short fence, with
