@@ -540,6 +540,78 @@ def _place_orderly_seating(can_fn, clear_neighbors_fn, veg: np.ndarray,
     return False
 
 
+IT_PLANTS = (
+    "vegetation_indoor_01_009",
+    "vegetation_indoor_01_010",
+    "vegetation_indoor_01_011",
+    "vegetation_indoor_01_012",
+)
+_IT_ALLEY_KINDS = frozenset({
+    "shop", "restaurant", "retail", "office", "offices",
+    "apartment", "civic", "library", "hotel", "mall",
+})
+
+
+def _dress_italian_alleys(rows: list[dict], door_lists: dict, ground,
+                          occupied_at: bytearray, paved_at: bytearray,
+                          w: int, h: int, lights: list,
+                          fronts: set | None = None) -> int:
+    """Place café bistro tables and varied potted plants along paved Italian
+    courtyards and alley walls, leaving doors, roads and walls clear."""
+    taken = set(fronts or ())
+    placed = 0
+    for row in rows:
+        if row.get("kind") not in _IT_ALLEY_KINDS:
+            continue
+        bx0, by0 = int(row["x"]), int(row["y"])
+        bw, bh = int(row["w"]), int(row["h"])
+        rng = random.Random((bx0 * 73856093) ^ (by0 * 19349663) ^ 0x17A11E)
+        doors = {(bx0 + ox, by0 + oy) for ox, oy, _dx, _dy in (door_lists.get(row["file"]) or ())}
+
+        def ok(x: int, y: int) -> bool:
+            if not (0 <= x < w and 0 <= y < h):
+                return False
+            idx = y * w + x
+            if occupied_at[idx] or (x, y) in taken or (x, y) in doors:
+                return False
+            if any(abs(x - dx_) <= 1 and abs(y - dy_) <= 1 for dx_, dy_ in doors):
+                return False
+            return bool(paved_at[idx] or tuple(ground[y, x]) in LAWNLESS)
+
+        # Café bistro sets (table + 2 facing chairs) in clear paved aprons
+        # along the south or east facade, where the camera sees them best.
+        bistro_candidates = (
+            [(bx0 + x, by0 + bh + 1, 1, 0) for x in range(1, max(1, bw - 2), 4)]
+            + [(bx0 + bw + 1, by0 + y, 0, 1) for y in range(1, max(1, bh - 2), 4)]
+        )
+        rng.shuffle(bistro_candidates)
+        bistros = 0
+        for tx, ty, ax, ay in bistro_candidates:
+            if bistros >= 2:
+                break
+            c1 = (tx - ax, ty - ay)
+            c2 = (tx + ax, ty + ay)
+            if ok(tx, ty) and ok(*c1) and ok(*c2):
+                lights.append((tx, ty, 0, "Furniture", DECK_TABLE))
+                lights.append((c1[0], c1[1], 0, "Furniture", DECK_CHAIRS[3 if ax else 0]))
+                lights.append((c2[0], c2[1], 0, "Furniture", DECK_CHAIRS[1 if ax else 2]))
+                taken.update({(tx, ty), c1, c2})
+                bistros += 1
+                placed += 3
+
+        # Varied potted plants hugging the south and east alley walls.
+        wall_spots = (
+            [(bx0 + x, by0 + bh) for x in range(0, bw, 3)]
+            + [(bx0 + bw, by0 + y) for y in range(0, bh, 3)]
+        )
+        for px_, py_ in wall_spots:
+            if rng.random() < 0.55 and ok(px_, py_):
+                lights.append((px_, py_, 0, "Furniture", rng.choice(IT_PLANTS)))
+                taken.add((px_, py_))
+                placed += 1
+    return placed
+
+
 def _dress_non_home_surroundings(
     rows: list[dict],
     door_lists: dict,
@@ -2453,6 +2525,13 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
     # after all doorway walks and industrial tarmac yards are placed.
     for bx0, by0, bw, bh in apron_boxes:
         _pave_building_apron(bx0, by0, bw, bh, occ, w, h, free, paint)
+
+    if region == "it" and lights is not None:
+        it_props = _dress_italian_alleys(
+            rows, door_lists, ground, occupied_at, paved_at, w, h, lights, fronts,
+        )
+        if it_props:
+            print(f"italian alley props  : {it_props}")
 
     if veg is not None:
         _dress_non_home_surroundings(
