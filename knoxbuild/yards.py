@@ -593,8 +593,8 @@ def _dress_italian_alleys(rows: list[dict], door_lists: dict, ground,
             c2 = (tx + ax, ty + ay)
             if ok(tx, ty) and ok(*c1) and ok(*c2):
                 lights.append((tx, ty, 0, "Furniture", DECK_TABLE))
-                lights.append((c1[0], c1[1], 0, "Furniture", DECK_CHAIRS[3 if ax else 0]))
-                lights.append((c2[0], c2[1], 0, "Furniture", DECK_CHAIRS[1 if ax else 2]))
+                lights.append((c1[0], c1[1], 0, "Furniture", DECK_CHAIRS[1 if ax else 2]))
+                lights.append((c2[0], c2[1], 0, "Furniture", DECK_CHAIRS[3 if ax else 0]))
                 taken.update({(tx, ty), c1, c2})
                 bistros += 1
                 placed += 3
