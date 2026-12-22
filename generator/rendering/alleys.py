@@ -313,7 +313,8 @@ def _beside_street(points, streets, Point) -> bool:
     line = LineString(points)
     keep = line.length - TURN_ARRIVE_M
     for i in range(int(max(0.0, keep)) + 1):
-        if streets.distance(line.interpolate(min(i, keep))) < TURN_BESIDE_M:
+        # never below 0: a negative distance is measured back from the far end
+        if streets.distance(line.interpolate(max(0.0, min(i, keep)))) < TURN_BESIDE_M:
             return True
     return False
 

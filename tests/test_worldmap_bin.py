@@ -74,5 +74,20 @@ class CellBudget(unittest.TestCase):
         self.assertEqual(len(simplified.coords), 2)
 
 
+
+class Holes(unittest.TestCase):
+    def test_a_lake_keeps_its_island_on_the_paper_map(self):
+        import os
+        import tempfile
+        from shapely.geometry import Polygon
+        from knoxbuild import worldmap
+        lake = Polygon([(10, 10), (200, 10), (200, 200), (10, 200)],
+                       [[(50, 50), (100, 50), (100, 100), (50, 100)]])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "worldmap.xml")
+            worldmap._write_worldmap(path, [(lake, "water", "river")], 300, 300)
+            self.assertEqual([len(rings) for rings, _props in W._features(path)], [2])
+
+
 if __name__ == "__main__":
     unittest.main()

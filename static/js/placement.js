@@ -304,14 +304,15 @@ async function loadPlacement(mapName, layout) {
   try {
     layout ??= await (await fetch(`/api/placement/${encodeURIComponent(mapName)}`)).json();
   } catch {
-    return;                     // the step simply shows nothing about place
+    layout = null;              // the step simply shows nothing about place
   }
   if (request !== placementRequest || currentMap !== mapName) return;
-  placeWorld = layout;
-  if (placeWorld.error) { placeWorld = null; return; }
+  // Forget the last map's layout and corner even on failure: Apply must never post them for this map.
   placePicked = null;
   placeRoad = [];
   placeDrawingRoad = false;
+  placeWorld = layout && !layout.error ? layout : null;
+  if (!placeWorld) return;
   placeLinkState();
   placeFetchPictures();
   // The map as it came out, drawn in its place in the world.
@@ -465,9 +466,11 @@ function sayIfInstallable() {
 
 async function putMapAt(body) {
   if (!currentMap) { placeNote('Open or generate a map first.', true); return; }
+  const target = currentMap;
   try {
-    const res = await fetch(`/api/placement/${encodeURIComponent(currentMap)}`, body);
+    const res = await fetch(`/api/placement/${encodeURIComponent(target)}`, body);
     const out = await res.json();
+    if (currentMap !== target) return;      // the answer is for a map no longer open
     if (!res.ok) throw apiError(out, res);
     placeWorld = out;
     placePicked = null;
@@ -486,6 +489,7 @@ async function putMapAt(body) {
       fx.toast('ok', 'Map placed', `It will be built at cell ${out.map.x},${out.map.y}.`);
     }
   } catch (err) {
+    if (currentMap !== target) return;
     placeFields();      // a refused change leaves the checkbox as it really is
     placeNote(err.message, true);
   }

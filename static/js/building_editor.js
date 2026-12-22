@@ -35,7 +35,10 @@ async function bdLoad(kind) {
   const key = kind || '';
   if (!bdMetaFor[key]) {
     const res = await fetch(`/api/builder?kind=${encodeURIComponent(key)}`);
-    bdMetaFor[key] = await res.json();
+    const data = await res.json();
+    // An error is not kept: it would stand in for the palette all session.
+    if (!res.ok) throw bdApiError(data, res);
+    bdMetaFor[key] = data;
   }
   bdMeta = bdMetaFor[key];
   return bdMeta;
@@ -237,18 +240,21 @@ const BD_CURSOR = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize',
 
 function bdResized(r, edge, dx, dy) {
   let { x, y, w, h } = r;
+  const W = bdDesign.width, H = bdDesign.height;
   if (!edge) {
-    x += dx;
-    y += dy;
+    // A move keeps the room's size: it stops at the wall, where clamping x
+    // to W - 1 and then trimming w shrank it a tile a press.
+    w = Math.min(w, W);
+    h = Math.min(h, H);
+    return { x: Math.min(Math.max(x + dx, 0), W - w),
+             y: Math.min(Math.max(y + dy, 0), H - h), w, h };
   }
-  if (edge.includes('w')) { const by = Math.min(dx, w - 1); x += by; w -= by; }
-  if (edge.includes('e')) { w = Math.max(1, w + dx); }
-  if (edge.includes('n')) { const by = Math.min(dy, h - 1); y += by; h -= by; }
-  if (edge.includes('s')) { h = Math.max(1, h + dy); }
-  x = Math.min(Math.max(x, 0), bdDesign.width - 1);
-  y = Math.min(Math.max(y, 0), bdDesign.height - 1);
-  return { x, y, w: Math.min(w, bdDesign.width - x),
-           h: Math.min(h, bdDesign.height - y) };
+  // A resize moves only the edge held, and never past the plan's border.
+  if (edge.includes('w')) { const nx = Math.max(0, x + Math.min(dx, w - 1)); w += x - nx; x = nx; }
+  if (edge.includes('e')) { w = Math.min(Math.max(1, w + dx), W - x); }
+  if (edge.includes('n')) { const ny = Math.max(0, y + Math.min(dy, h - 1)); h += y - ny; y = ny; }
+  if (edge.includes('s')) { h = Math.min(Math.max(1, h + dy), H - y); }
+  return { x, y, w, h };
 }
 
 // The room goes back on top of the pile: a room dragged over its neighbour
@@ -519,7 +525,9 @@ function bdRedo() {
 }
 
 function bdDraw(x0, y0, x1, y1) {
-  if (!bdDesign) return;
+  // While a preview is out, bdRefresh drops the new design - and bdRemember
+  // would already have pushed an undo step that changes nothing.
+  if (!bdDesign || bdBusy) return;
   bdRemember();
   const next = JSON.parse(JSON.stringify(bdDesign));
   next.rooms.push({ level: bdLevel, x: Math.min(x0, x1), y: Math.min(y0, y1),
@@ -533,7 +541,12 @@ function builderOpen() {
 }
 
 async function bdStart() {
-  await bdLoad('');
+  try {
+    await bdLoad('');
+  } catch (err) {
+    bdNote(err.message);
+    return;
+  }
   if (!bdDesign) {
     bdDesign = { name: '', kind: '', style: '', width: 20, height: 16,
                  storeys: 1, rooms: [] };
@@ -732,6 +745,12 @@ document.addEventListener('keydown', ev => {
 for (const id of ['bdWidth', 'bdHeight', 'bdStoreys']) {
   document.getElementById(id).addEventListener('change', () => {
     if (!bdDesign) return;
+    if (bdBusy) {               // put the boxes back: the change was not made
+      document.getElementById('bdWidth').value = bdDesign.width;
+      document.getElementById('bdHeight').value = bdDesign.height;
+      document.getElementById('bdStoreys').value = bdDesign.storeys;
+      return;
+    }
     bdRemember();
     const next = JSON.parse(JSON.stringify(bdDesign));
     next.width = parseInt(document.getElementById('bdWidth').value, 10) || next.width;
@@ -750,7 +769,12 @@ document.getElementById('bdKind').addEventListener('change', async ev => {
   bdDesign.kind = ev.target.value;
   // The rooms offered and the walls available both depend on what is being
   // built, so both are asked for again.
-  await bdLoad(bdDesign.kind);
+  try {
+    await bdLoad(bdDesign.kind);
+  } catch (err) {
+    bdNote(err.message);
+    return;
+  }
   if (bdRoom && !(bdMeta.rooms || []).some(r => r.id === bdRoom)) bdRoom = '';
   drawBdRooms();
   bdRefresh(bdDesign);
@@ -787,7 +811,7 @@ document.getElementById('bdRedo').addEventListener('click', bdRedo);
 document.getElementById('bdCopyUp').addEventListener('click', bdCopyFloorUp);
 
 document.getElementById('bdClear').addEventListener('click', () => {
-  if (!bdDesign) return;
+  if (!bdDesign || bdBusy) return;
   bdRemember();
   bdRefresh({ ...bdDesign, rooms: bdDesign.rooms.filter(r => r.level !== bdLevel) });
   bdNote('This floor cleared.');

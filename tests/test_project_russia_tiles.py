@@ -1,4 +1,4 @@
-"""Tests for finding the Project Russia Tiles mod (workshop 3832384016)."""
+"""Tests for finding the Project Russia Tiles mod (workshop 3850712463)."""
 import shutil
 import tempfile
 import unittest
@@ -18,7 +18,7 @@ _MOD = Path("steamapps/workshop/content/108600") / knoxpaths.PROJECT_RUSSIA_WORK
 
 class ProjectRussiaPathTests(unittest.TestCase):
     def test_ids(self):
-        self.assertEqual(knoxpaths.PROJECT_RUSSIA_WORKSHOP_ID, "3832384016")
+        self.assertEqual(knoxpaths.PROJECT_RUSSIA_WORKSHOP_ID, "3850712463")
         self.assertEqual(knoxpaths.PROJECT_RUSSIA_MOD_ID, "projectrussia_tiles_b42")
 
     def test_media_found(self):

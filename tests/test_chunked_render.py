@@ -260,5 +260,17 @@ class ChunkedRenderTests(unittest.TestCase):
         np.testing.assert_allclose(slon, plon)
 
 
+class ResumeSignature(unittest.TestCase):
+    def test_inputs_that_change_the_picture_change_the_sig(self):
+        square = {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}
+        self.assertNotEqual(chunked._sig_value(square), chunked._sig_value(None))
+        self.assertNotEqual(chunked._sig_value({"zone": "cold"}),
+                            chunked._sig_value({"zone": "hot"}))
+        self.assertEqual(chunked._sig_value(np.arange(4)), chunked._sig_value(np.arange(4)))
+
+    def test_an_object_without_a_repr_does_not_change_every_run(self):
+        self.assertEqual(chunked._sig_value(object()), chunked._sig_value(object()))
+
+
 if __name__ == "__main__":
     unittest.main()

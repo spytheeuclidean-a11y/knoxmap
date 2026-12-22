@@ -812,7 +812,7 @@ MELOS_SIGNS = _MELOS.get("MELOS_SIGNS", {"N": [], "W": []})
 MELOS_EXTERIOR_WALLS = _MELOS.get("MELOS_EXTERIOR_WALLS", {})
 MELOS_INTERIOR_WALLS = _MELOS.get("MELOS_INTERIOR_WALLS", [])
 
-# Tables from Project Russia Tiles (workshop 3832384016), used only when that mod is
+# Tables from Project Russia Tiles (workshop 3850712463), used only when that mod is
 # installed; see knoxpaths.project_russia_ready. PROJECT_RUSSIA_SHEETS is every sheet the
 # tables draw on, which is how a compiled lot is recognised as having used the mod.
 # RUS_ROOFS entries hold "slopes" and "tops" only: caps and the rest come from the style.

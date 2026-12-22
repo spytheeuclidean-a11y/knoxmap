@@ -122,7 +122,7 @@ def _fetch_natural_earth(knoxdata, settings, bbox, map_name) -> None:
                     map_name, type(exc).__name__, exc)
 
 
-def _generate(data):
+def _generate(data, fresh: bool = True):
     # A map drawn on the editor's own sheet brings its own size and its own
     # corner of the world; the box and the features both come out of it, so
     # there is nothing to draw on the world map and nothing to download.
@@ -219,7 +219,7 @@ def _generate(data):
     # holds nothing but the settings, and every failed attempt left one behind.
     made_here = not map_dir.exists()
     map_dir.mkdir(parents=True, exist_ok=True)
-    busy = _hold(map_dir, "generated")
+    busy = _hold(map_dir, "generated", fresh=fresh)
     if busy is not None:
         return busy
 
@@ -255,7 +255,17 @@ def _generate(data):
             drawn.get("features") if isinstance(drawn, dict) else False)
     except OSError as exc:
         return failed(f"Could not save this map's drawing: {exc}.", 500, exc)
-    drawn_only = bool(data.get("drawnOnly"))
+    # Update/Upgrade regenerate without the page's form, so a request that
+    # does not say keeps what the map was made as, as Build does.
+    if "drawnOnly" in data:
+        drawn_only = bool(data.get("drawnOnly"))
+    else:
+        try:
+            before = knoxfiles.read(str(map_dir / f"{map_dir.name}_info.json"),
+                                    "what the map is", default={}) or {}
+        except knoxfiles.Damaged:
+            before = {}
+        drawn_only = bool(before.get("drawn_only"))
 
     # What to download. A map turned to its street grid (see
     # renderer.dominant_road_angle) reaches past the drawn box at its corners,
@@ -686,7 +696,8 @@ def api_buildings():
         refreshed = make_response(_generate({
             **applied["bbox"], "mapName": map_dir.name,
             "metersPerTile": applied["meters_per_tile"], "shape": applied.get("shape"),
-            "settings": settings.to_dict(), "sketch": drawn, "drawnOnly": drawn_only}))
+            "settings": settings.to_dict(), "sketch": drawn, "drawnOnly": drawn_only},
+            fresh=False))
         if refreshed.status_code >= 400:
             return refreshed
         terrain = refreshed.get_json()
@@ -739,8 +750,15 @@ def api_buildings():
 
         say("Starting", 0.0)
         with redirect_stdout(out):
-            build_buildings(str(map_dir), settings=settings,
-                            should_stop=_stopper(map_dir.name), progress=say)
+            rc = build_buildings(str(map_dir), settings=settings,
+                                 should_stop=_stopper(map_dir.name), progress=say)
+        if rc:
+            # build() says why on stderr and returns non-zero; stamping "build"
+            # here would tell Update the buildings are done when there are none.
+            log.info("buildings %s returned %s; output:\n%s", map_dir.name, rc,
+                     out.getvalue()[-4000:])
+            return failed("Building generation did not finish. Generate the map "
+                          "again, then build its buildings.", 500)
         _set_progress(map_dir.name, stage="buildings-done", note="", fraction=1.0)
     except knoxstop.Stopped:
         return _stopped(map_dir.name, "buildings")

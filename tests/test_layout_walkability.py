@@ -224,6 +224,24 @@ class FurnishedRoomWalkability(unittest.TestCase):
         self.assertEqual(len(plan.rooms), 1)
         self.assertTrue(all(v == 1 for row in plan.grid for v in row))
 
+    def test_a_split_core_keeps_its_flags_in_both_pieces(self):
+        from knoxbuild.layout.dwellings import _mend_fragments
+
+        # A 4x4 corridor cut in two by a 4x4 flat room between them.
+        grid = [[1 if x < 4 or x >= 8 else 2 for x in range(12)] for _ in range(4)]
+        plan = layout.Plan(
+            12, 4,
+            rooms=[layout.Room(0, 0, 11, 3, kind="hall", is_core=True, fixed=True,
+                               access_role="corridor"),
+                   layout.Room(4, 0, 7, 3, kind="livingroom", unit=1)],
+            grid=grid,
+        )
+        _mend_fragments(plan)
+        cores = [r for r in plan.rooms if r.kind == "hall"]
+        self.assertEqual(len(cores), 2)
+        for r in cores:
+            self.assertEqual((r.is_core, r.fixed, r.access_role), (True, True, "corridor"))
+
 
 class NothingIsWalledOffByTheLift(unittest.TestCase):
     """A lift shaft is sealed, so what it stands across is a wall.

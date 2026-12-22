@@ -241,6 +241,15 @@ class ClearingSize(unittest.TestCase):
         self.assertGreater(self.bare(40)[0], self.bare(20)[0])
 
 
+class FringeThinning(unittest.TestCase):
+    def test_each_tree_is_one_grade_thinner_not_cleared(self):
+        from generator.rendering.homesteads import _thin_one_grade
+        win = np.array([[C.TREES, C.TREES_DARK_GRASS, C.SPARSE_TREES]], dtype=np.uint8)
+        _thin_one_grade(win, np.ones((1, 3), dtype=bool))
+        self.assertEqual([tuple(p) for p in win[0]],
+                         [C.TREES_DARK_GRASS, C.SPARSE_TREES, C.VEG_NOTHING])
+
+
 if __name__ == "__main__":
     unittest.main()
 

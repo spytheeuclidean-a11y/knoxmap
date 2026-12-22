@@ -785,7 +785,12 @@ def thin_plan(plan: Plan, limit: int) -> int:
             for x in range(plan.width):
                 if row[x] == gone:
                     row[x] = keep
-        plan.rooms[gone - 1].kind = None
+        # The room that stays now spans both: its bounds are what the next
+        # pick reads its size from.
+        rk, rg = plan.rooms[keep - 1], plan.rooms[gone - 1]
+        rk.x0, rk.y0 = min(rk.x0, rg.x0), min(rk.y0, rg.y0)
+        rk.x1, rk.y1 = max(rk.x1, rg.x1), max(rk.y1, rg.y1)
+        rg.kind = None
         _renumber(plan)
         merged += 1
     return merged
@@ -944,8 +949,15 @@ def _mend_fragments(plan: Plan) -> set[int]:
         pieces.sort(key=len, reverse=True)
         base = plan.rooms[idx - 1]
         for piece in pieces[1:]:
-            plan.rooms.append(replace(base) if base.surveyed else
-                              Room(0, 0, 0, 0, kind=base.kind, unit=base.unit))
+            if base.surveyed:
+                plan.rooms.append(replace(base))
+            elif _too_small(piece, plan.drawn):
+                # A sliver: a plain room, so the pass below folds it away.
+                plan.rooms.append(Room(0, 0, 0, 0, kind=base.kind, unit=base.unit))
+            else:
+                # A real piece stays what the room was: core, fixed, balcony.
+                plan.rooms.append(replace(base, x0=0, y0=0, x1=0, y1=0,
+                                          apartment_entry=False))
             new = len(plan.rooms)
             for x, y in piece:
                 plan.grid[y][x] = new

@@ -170,6 +170,14 @@
         <summary>Your maps <span class="count" id="mapsCount"></span></summary>
         <p class="hint">Maps already in this folder. Open one to build, compile or install
           it again without drawing it afresh.</p>
+        <div class="map-toolbar">
+          <input type="search" id="mapFind" placeholder="Filter maps…" aria-label="Filter maps">
+          <div class="map-filters" id="mapFilters" role="group" aria-label="Filter maps by status">
+            <button type="button" class="on" data-map-filter="all">All</button>
+            <button type="button" data-map-filter="needs">Needs update</button>
+            <button type="button" data-map-filter="installed">Installed</button>
+          </div>
+        </div>
         <ul class="map-list" id="mapList"></ul>
       </details>
     </section>

@@ -83,6 +83,60 @@ class _SubProjector:
         return min(lats), min(lons), max(lats), max(lons)
 
 
+_BMP_BLOCK_PROC = None
+
+
+def _bmp_block_native(path: str, header_size: int, stride: int, bmp_height: int,
+                      bpp: int, x0: int, y0: int, arr: np.ndarray) -> bool:
+    global _BMP_BLOCK_PROC
+    import atexit
+    import subprocess
+    if os.environ.get("KNOXMAP_BMP_BLOCK") == "python":
+        return False
+    bh, bw = arr.shape[:2]
+    if bw * bh < 4096:
+        return False
+    from .roadgraph import rustsearch
+    binary = rustsearch.exe()
+    if binary is None:
+        return False
+    if _BMP_BLOCK_PROC is None or _BMP_BLOCK_PROC.poll() is not None:
+        try:
+            _BMP_BLOCK_PROC = subprocess.Popen(
+                [binary, "--bmp-block"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            atexit.register(lambda: _BMP_BLOCK_PROC.kill() if _BMP_BLOCK_PROC and _BMP_BLOCK_PROC.poll() is None else None)
+        except OSError:
+            _BMP_BLOCK_PROC = None
+            return False
+    path_bytes = os.path.abspath(path).encode("utf-8")
+    raw = np.ascontiguousarray(arr).tobytes()
+    hdr = b"KBB1" + struct.pack(
+        "<IQQIIIIII",
+        len(path_bytes), header_size, stride, bmp_height, bpp, x0, y0, bw, bh,
+    )
+    try:
+        _BMP_BLOCK_PROC.stdin.write(hdr)
+        _BMP_BLOCK_PROC.stdin.write(path_bytes)
+        _BMP_BLOCK_PROC.stdin.write(raw)
+        _BMP_BLOCK_PROC.stdin.flush()
+        reply = _BMP_BLOCK_PROC.stdout.read(5)
+        if len(reply) != 5 or reply[:4] != b"KBB1" or reply[4] != 1:
+            raise RuntimeError("bmp-block worker error")
+        return True
+    except (OSError, RuntimeError):
+        try:
+            _BMP_BLOCK_PROC.kill()
+        except OSError:
+            pass
+        _BMP_BLOCK_PROC = None
+        return False
+
+
 class _BmpWriter:
     """Streaming bottom-up uncompressed BMP writer (24-bit RGB or 8-bit grayscale)."""
 
@@ -128,6 +182,10 @@ class _BmpWriter:
         bh, bw = arr.shape[:2]
         if bh <= 0 or bw <= 0:
             return
+        self._f.flush()
+        if _bmp_block_native(self.path, self.header_size, self.stride, self.height,
+                             self.bpp, x0, y0, arr):
+            return
         raw = np.ascontiguousarray(arr[:, :, ::-1]) if self.bpp == 3 else np.ascontiguousarray(arr)
         row_bytes = bw * self.bpp
         for dy in range(bh):
@@ -147,6 +205,24 @@ class _BmpWriter:
 
     def __exit__(self, *exc) -> None:
         self.close()
+
+
+def _sig_value(value) -> str | None:
+    """A short, run-to-run stable stand-in for a render input in the resume sig."""
+    import hashlib
+
+    if value is None:
+        return None
+    if hasattr(value, "tobytes"):
+        raw = value.tobytes()
+    elif callable(value):
+        raw = type(value).__name__.encode()
+    else:
+        text = repr(value)
+        if " at 0x" in text:              # a default repr: its address changes every run
+            text = type(value).__name__
+        raw = text.encode()
+    return hashlib.sha1(raw).hexdigest()[:16]
 
 
 def _link_or_copy(src: str, dst: str) -> None:
@@ -238,7 +314,8 @@ def render_chunked(
     sheds_infilled = 0
     if not terrain_only:
         from .rendering.buildings import _houses_from_addresses
-        from .rendering.infill import _back_sheds, _drop_on_roads, _infill_frontage, _report_lines
+        from .rendering.infill import (GAP_FILL_IDS, _back_sheds, _drop_on_roads,
+                                       _infill_frontage, _report_lines)
 
         buckets_g, b_feats_g, *_ = R._collect_global_features(
             feats, full_proj, clip, include_proposed_roads
@@ -251,7 +328,8 @@ def render_chunked(
             keep = {id(f) for f in b_feats_g}
             buckets_g["building"] = [f for f in buckets_g.get("building", []) if id(f) in keep]
             feats[:] = [f for f in feats if f.osm_id is None or not isinstance(f.osm_id, int)
-                        or not (-2 * 10**9 < f.osm_id < 0) or id(f) in keep]
+                        or not (GAP_FILL_IDS[0] < f.osm_id < GAP_FILL_IDS[1])
+                        or id(f) in keep]
         addressed = _houses_from_addresses(feats, b_feats_g, full_proj)
         if addressed:
             houses_from_addresses = len(addressed)
@@ -330,6 +408,17 @@ def render_chunked(
         "spawn_density": int(spawn_density),
         "tree_density": float(tree_density),
         "forest_density": float(forest_density),
+        # Everything else that changes the picture: a resumed render keeps the
+        # chunks already done, so a sig that misses a setting stitches chunks
+        # made under the old one in beside new ones.
+        "forest_stand_m": float(forest_stand_m), "forest_edge_m": float(forest_edge_m),
+        "forest_params": _sig_value(forest_params), "shape": _sig_value(shape),
+        "straight_roads": int(straight_roads or 0),
+        "include_proposed_roads": int(include_proposed_roads or 0),
+        "landcover": landcover_for is not None, "climate": _sig_value(climate),
+        "country": country or "", "winter_look": str(winter_look),
+        "elevation": _sig_value(elevation), "features": _sig_value(
+            sorted(f.osm_id for f in features if isinstance(f.osm_id, int))),
     }
     done_chunks: set[tuple[int, int]] = set()
     can_resume = False

@@ -200,7 +200,10 @@ def split_row(fp: "Footprint", unit_tiles: int,
     """
     along_x = fp.width >= fp.height
     length = fp.width if along_x else fp.height
-    units = max(1, min(int(round(length / max(1, unit_tiles))), length // max(1, min_unit)))
+    # No narrower than a room either: split_at drops a slice under
+    # MIN_ROOM_SIDE, which left a hole in the terrace where it was.
+    units = max(1, min(int(round(length / max(1, unit_tiles))), length // max(1, min_unit),
+                       length // MIN_ROOM_SIDE))
     if units < 2:
         return [fp]
     edges = [round(length * k / units) for k in range(units + 1)]

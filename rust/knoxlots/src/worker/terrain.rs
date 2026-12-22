@@ -31,20 +31,43 @@ impl Strip {
         let mut hdr = [0; 54];
         file.read_exact(&mut hdr).map_err(|e| e.to_string())?;
         let word = |i: usize| u32::from_le_bytes(hdr[i..i + 4].try_into().unwrap());
+        let dib_size = word(14);
         let w = word(18) as i32;
         let signed = word(22) as i32;
+        let bpp = u16::from_le_bytes([hdr[28], hdr[29]]);
+        let compression = word(30);
         if &hdr[..2] != b"BM"
-            || word(14) < 40
+            || dib_size < 40
             || w != width
             || signed.unsigned_abs() != height as u32
-            || hdr[28..30] != [24, 0]
-            || word(30) != 0
+            || !matches!(bpp, 8 | 24 | 32)
+            || compression != 0
         {
-            return Err("source worker expects a plain 24-bit project bitmap".into());
+            return Err("source worker expects an uncompressed 8-, 24-, or 32-bit project bitmap".into());
         }
         let offset = word(10) as u64;
+        let palette = if bpp == 8 {
+            let pal_start = 14 + dib_size as u64;
+            let max_entries = offset.saturating_sub(pal_start) / 4;
+            let count = match word(46) {
+                0 => max_entries.min(256) as usize,
+                n => (n as usize).min(max_entries as usize).min(256),
+            };
+            let mut pal = vec![0u32; 256];
+            let mut raw = vec![0u8; count * 4];
+            file.seek(SeekFrom::Start(pal_start))
+                .map_err(|e| e.to_string())?;
+            file.read_exact(&mut raw).map_err(|e| e.to_string())?;
+            for (i, c) in raw.chunks_exact(4).enumerate() {
+                pal[i] = u32::from_be_bytes([0, c[2], c[1], c[0]]);
+            }
+            Some(pal)
+        } else {
+            None
+        };
         let w = w as usize;
-        let stride = (3 * w + 3) & !3;
+        let bytes_pp = (bpp / 8) as usize;
+        let stride = (bytes_pp * w + 3) & !3;
         let top = y.clamp(0, height);
         let end = (y + WIN as i32).clamp(0, height);
         let mut data = vec![0; w * (end - top) as usize];
@@ -55,8 +78,25 @@ impl Strip {
         for r in top..end {
             file.read_exact(&mut row).map_err(|e| e.to_string())?;
             let n = if signed > 0 { end - 1 - r } else { r - top } as usize;
-            for (v, p) in data[n * w..(n + 1) * w].iter_mut().zip(row.chunks_exact(3)) {
-                *v = u32::from_be_bytes([0, p[2], p[1], p[0]]);
+            let dst = &mut data[n * w..(n + 1) * w];
+            match bpp {
+                24 => {
+                    for (v, p) in dst.iter_mut().zip(row.chunks_exact(3)) {
+                        *v = u32::from_be_bytes([0, p[2], p[1], p[0]]);
+                    }
+                }
+                32 => {
+                    for (v, p) in dst.iter_mut().zip(row.chunks_exact(4)) {
+                        *v = u32::from_be_bytes([0, p[2], p[1], p[0]]);
+                    }
+                }
+                8 => {
+                    let pal = palette.as_ref().unwrap();
+                    for (v, &idx) in dst.iter_mut().zip(row[..w].iter()) {
+                        *v = pal[idx as usize];
+                    }
+                }
+                _ => unreachable!(),
             }
         }
         Ok(Self { w, top, data })
@@ -376,5 +416,69 @@ impl Terrain {
             .filter(|(_, v)| !v.is_empty())
             .map(|(i, v)| (self.layers[i] == "0_Furniture", v))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Strip;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn write_bmp(bpp: u16, pixels: &[u8], palette: &[u8]) -> std::path::PathBuf {
+        let mut out = vec![0u8; 54];
+        let offset = 54 + palette.len() as u32;
+        let file_size = offset + pixels.len() as u32;
+        out[0..2].copy_from_slice(b"BM");
+        out[2..6].copy_from_slice(&file_size.to_le_bytes());
+        out[10..14].copy_from_slice(&offset.to_le_bytes());
+        out[14..18].copy_from_slice(&40u32.to_le_bytes());
+        out[18..22].copy_from_slice(&2i32.to_le_bytes());
+        out[22..26].copy_from_slice(&2i32.to_le_bytes());
+        out[26..28].copy_from_slice(&1u16.to_le_bytes());
+        out[28..30].copy_from_slice(&bpp.to_le_bytes());
+        out.extend_from_slice(palette);
+        out.extend_from_slice(pixels);
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("knoxlots_bmp_{bpp}_{nonce}.bmp"));
+        fs::write(&path, out).unwrap();
+        path
+    }
+
+    #[test]
+    fn strip_reads_8_24_and_32_bit_bmps() {
+        // 2x2 bottom-up: top row = (0,0) red, (1,0) green; bottom row = (0,1) blue, (1,1) white
+        let p24 = write_bmp(
+            24,
+            &[
+                255, 0, 0, 255, 255, 255, 0, 0, // bottom row (y=1): blue, white + 2 pad
+                0, 0, 255, 0, 255, 0, 0, 0,     // top row (y=0): red, green + 2 pad
+            ],
+            &[],
+        );
+        let p32 = write_bmp(
+            32,
+            &[
+                255, 0, 0, 128, 255, 255, 255, 0, // y=1
+                0, 0, 255, 255, 0, 255, 0, 42,    // y=0
+            ],
+            &[],
+        );
+        let pal = [
+            0, 0, 255, 0,   // 0: red
+            0, 255, 0, 0,   // 1: green
+            255, 0, 0, 0,   // 2: blue
+            255, 255, 255, 0, // 3: white
+        ];
+        let p8 = write_bmp(8, &[2, 3, 0, 0, 0, 1, 0, 0], &pal);
+
+        for p in [&p24, &p32, &p8] {
+            let s = Strip::read(p, 0, 2, 2).unwrap();
+            assert_eq!(s.at(0, 0), Some(0x00FF0000));
+            assert_eq!(s.at(1, 0), Some(0x0000FF00));
+            assert_eq!(s.at(0, 1), Some(0x000000FF));
+            assert_eq!(s.at(1, 1), Some(0x00FFFFFF));
+            let _ = fs::remove_file(p);
+        }
     }
 }

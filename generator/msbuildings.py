@@ -42,9 +42,13 @@ def cache_path(output_dir: str, map_name: str) -> str:
 
 def save_cache(path: str, bbox, rows: list[dict]) -> None:
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with gzip.open(path, "wt", encoding="utf-8") as fh:
+    # Written beside it and moved in whole: a save cut short (killed, disk
+    # full) left a truncated file that every later run failed to read.
+    part = path + ".part"
+    with gzip.open(part, "wt", encoding="utf-8") as fh:
         json.dump({"source": "microsoft", "bbox": list(bbox),
                    "buildings": rows}, fh)
+    os.replace(part, path)
 
 
 def load_cache(path: str, bbox) -> list[dict] | None:
@@ -53,7 +57,7 @@ def load_cache(path: str, bbox) -> list[dict] | None:
     try:
         with gzip.open(path, "rt", encoding="utf-8") as fh:
             payload = json.load(fh)
-    except (OSError, ValueError):
+    except (OSError, ValueError, EOFError):     # EOFError: a gzip cut short
         return None
     kept = payload.get("bbox")
     if not (isinstance(kept, list) and len(kept) == 4

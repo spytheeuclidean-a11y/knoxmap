@@ -125,7 +125,9 @@ def sheet_joins(out_dir: str, map_name: str, side: str,
     found = edges(out_dir, map_name)
     meets = FACING[side]
     points = []
-    for road in found["roads"][meets]:
+    # The roads leaving this map on the side the sheet is on; `meets` is the
+    # sheet's own edge they arrive at.
+    for road in found["roads"][side]:
         at = road["at"]
         if meets in ("N", "S"):
             # Along the top or bottom: the distance is across, measured from

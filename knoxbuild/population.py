@@ -161,12 +161,31 @@ def build_spawn_map(buildings: list[tuple[int, int, np.ndarray, int, str]],
     residents_total = 0.0
     daytime_total = 0.0
 
+    # How many zombies each person becomes, the most one chunk may hold, and
+    # the floor area a person takes - per chunk, because a zone may say
+    # something different about its own part of the map. Outside every zone
+    # these are the map's own numbers repeated, so a map with no zones gets
+    # exactly what it always did.
+    per_resident = settings.zombies_per_resident
+    cap = settings.spawn_density
+    m2_grid = None
+    if zoning is not None and len(zoning) and gw and gh:
+        dials = zoning.chunk_values(("zombies_per_resident", "spawn_density",
+                                     "m2_per_person"), gw, gh, CHUNK)
+        per_resident = dials["zombies_per_resident"]
+        cap = dials["spawn_density"]
+        m2_grid = dials["m2_per_person"]
+
     for x0, y0, mask, levels, kind in buildings:
         tiles = int(mask.sum())
         if not tiles:
             continue
-        res, day = occupants(kind, tiles, levels, metres_per_tile,
-                             settings.m2_per_person)
+        m2_here = settings.m2_per_person
+        if m2_grid is not None:
+            mh, mw = mask.shape
+            m2_here = float(m2_grid[min(gh - 1, max(0, (y0 + mh // 2) // CHUNK)),
+                                    min(gw - 1, max(0, (x0 + mw // 2) // CHUNK))])
+        res, day = occupants(kind, tiles, levels, metres_per_tile, m2_here)
         residents_total += res
         daytime_total += day
         per_tile = (res + day) / tiles
@@ -188,17 +207,6 @@ def build_spawn_map(buildings: list[tuple[int, int, np.ndarray, int, str]],
         # No zombies standing in rivers and lakes.
         density[water > 0.5] = 0.0
 
-    # How many zombies each person becomes, and the most one chunk may hold -
-    # both per chunk, because a zone may say something different about its own
-    # part of the map. Outside every zone these are the map's own numbers
-    # repeated, so a map with no zones gets exactly what it always did.
-    per_resident = settings.zombies_per_resident
-    cap = settings.spawn_density
-    if zoning is not None and len(zoning):
-        dials = zoning.chunk_values(("zombies_per_resident", "spawn_density"),
-                                    gw, gh, CHUNK)
-        per_resident = dials["zombies_per_resident"]
-        cap = dials["spawn_density"]
     value = density * VALUE_PER_PERSON * per_resident
     # Round at random in proportion to the fraction, so a quiet street worth
     # 0.3 of a zombie still gets one now and then instead of never.

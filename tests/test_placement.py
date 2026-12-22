@@ -547,6 +547,28 @@ class ThePictureOfAMap(unittest.TestCase):
         maps = [{"name": "Muldraugh, KY", "picture": True}]
         self.assertEqual(P._with_pictures(maps, None)[0]["picture"], False)
 
+    def test_concurrent_picture_for_does_not_collide_on_temp_file(self):
+        import concurrent.futures
+
+        self.pyramid(levels=(2,))
+        cache = os.path.join(self.dir, "cache")
+        with mock.patch.object(P, "_map_folders", return_value=[(self.dir, "game", "Muldraugh, KY")]):
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                results = list(pool.map(lambda _: P.picture_for("Muldraugh, KY", cache), range(6)))
+        self.assertTrue(all(r and os.path.isfile(r["file"]) for r in results))
+        leftover = [f for f in os.listdir(os.path.join(cache, "world")) if f.endswith(".part")]
+        self.assertEqual(leftover, [])
+
+class ClippingALinkRoad(unittest.TestCase):
+    def test_a_road_crossing_the_sheet_with_both_ends_off_it_is_kept(self):
+        from knoxbuild.placement import _clip_to_box
+        self.assertEqual(_clip_to_box([(-10, 50), (110, 50)], 100, 100),
+                         [[(0.0, 50.0), (100.0, 50.0)]])
+        runs = _clip_to_box([(10, 10), (150, 10), (150, 50), (10, 50)], 100, 100)
+        self.assertEqual(runs, [[(10.0, 10.0), (100.0, 10.0)],
+                                [(100.0, 50.0), (10.0, 50.0)]])
+
+
 
 if __name__ == "__main__":
     unittest.main()

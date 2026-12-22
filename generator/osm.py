@@ -1356,6 +1356,11 @@ def classify(tags: dict, area: bool = False) -> str | None:
             or tags.get("parking") == "underground"):
         return None
 
+    # A pier is a pier whatever else it is tagged: Huntington Beach Pier is a
+    # highway=footway too, and was drawn as a footpath with no railing.
+    if tags.get("man_made") == "pier":
+        return "pier"
+
     amenity = tags.get("amenity")
     landuse = tags.get("landuse")
     leisure = tags.get("leisure")
@@ -1372,7 +1377,7 @@ def classify(tags: dict, area: bool = False) -> str | None:
     # the mapper remembered it, and the shape says so either way. The same for
     # the colonnade round a square, which is a footway that comes back to
     # where it started.
-    if tags.get("place") == "square" or "area:highway" in tags or (
+    if tags.get("place") == "square" or tags.get("area:highway") in {"pedestrian", "footway"} or (
             tags.get("highway") == "pedestrian"
             and (area or tags.get("area") == "yes")) or (
             area and tags.get("highway") == "footway"
@@ -1440,8 +1445,6 @@ def classify(tags: dict, area: bool = False) -> str | None:
     # railing along its top, which is a jetty.
     if tags.get("man_made") in {"breakwater", "groyne"}:
         return "breakwater"
-    if tags.get("man_made") == "pier":
-        return "pier"
     if tags.get("railway") in {"rail", "light_rail", "narrow_gauge", "disused", "preserved"}:
         return "railway"
     if tags.get("natural") == "water" or tags.get("waterway") in {

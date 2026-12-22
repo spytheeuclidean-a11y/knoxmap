@@ -59,6 +59,53 @@ const fx = (() => {
     box.appendChild(el);
   }
 
+  function confirm(title, msg, { okLabel = 'Continue', cancelLabel = 'Cancel', danger = false } = {}) {
+    if (!document.body || typeof document.createElement !== 'function') {
+      return Promise.resolve(typeof window !== 'undefined' && typeof window.confirm === 'function'
+        ? window.confirm(msg || title) : true);
+    }
+    return new Promise(resolve => {
+      const wrap = document.createElement('div');
+      wrap.className = 'ws-dialog';
+      const card = document.createElement('div');
+      card.className = 'ws-card';
+      card.setAttribute('role', 'dialog');
+      card.setAttribute('aria-modal', 'true');
+      const h = document.createElement('h3');
+      h.textContent = title || 'Confirm';
+      const body = document.createElement('p');
+      body.className = 'hint';
+      body.style.margin = '0';
+      body.style.whiteSpace = 'pre-line';
+      body.textContent = msg || '';
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:4px';
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'btn btn-small';
+      cancel.textContent = cancelLabel;
+      const ok = document.createElement('button');
+      ok.type = 'button';
+      ok.className = danger ? 'btn btn-small btn-danger' : 'btn btn-small btn-primary';
+      ok.textContent = okLabel;
+      row.append(cancel, ok);
+      card.append(h, body, row);
+      wrap.append(card);
+      document.body.append(wrap);
+      const done = ans => {
+        document.removeEventListener('keydown', onKey);
+        wrap.remove();
+        resolve(ans);
+      };
+      const onKey = e => { if (e.key === 'Escape') done(false); };
+      document.addEventListener('keydown', onKey);
+      wrap.addEventListener('click', e => { if (e.target === wrap) done(false); });
+      cancel.addEventListener('click', () => done(false));
+      ok.addEventListener('click', () => done(true));
+      ok.focus();
+    });
+  }
+
   async function saveReport() {
     try {
       const res = await fetch('/api/report-save', { method: 'POST' });
@@ -92,6 +139,7 @@ const fx = (() => {
 
   // ---- terrain progress ---------------------------------------------------
   let clockTimer = null;
+  let hideTimer = null;
   let started = 0;
 
   function formatLeft(seconds) {
@@ -108,6 +156,7 @@ const fx = (() => {
   const overlay = {
     show() {
       const el = $('#gen-overlay');
+      clearTimeout(hideTimer);  // a pending hide from the last run must not close this one
       el.hidden = false;
       $('.gen-kicker', el).textContent = 'Generating terrain';
       $('#gen-stage').textContent = 'Contacting OpenStreetMap…';
@@ -171,7 +220,8 @@ const fx = (() => {
       this.hide(2500);
     },
     hide(delay = 0) {
-      setTimeout(() => {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
         $('#gen-overlay').hidden = true;
         clearInterval(clockTimer);
       }, delay);
@@ -307,7 +357,11 @@ const fx = (() => {
     const box = $('#updateNote');
     if (!box) return;
     let st;
-    try { st = await (await fetch('/api/update')).json(); } catch (_) { return; }
+    try { st = await (await fetch('/api/update')).json(); } catch (_) {
+      // One failed ask (a busy server, a restart) must not end the watching.
+      setTimeout(() => watchUpdates(round + 1), round < 20 ? 30 * 1000 : 10 * 60 * 1000);
+      return;
+    }
     versionDot(st.state === 'ready' ? 'ready'
                : (st.latest && st.latest !== st.current ? 'new' : ''), st.latest);
     if (st.state === 'ready') {
@@ -398,9 +452,10 @@ const fx = (() => {
   async function chooseVersion(item, button, current) {
     const older = versionBefore(versionParts(item.version), versionParts(current));
     if (older && versionBefore(versionParts(item.version), VERSION_MENU_SINCE)) {
-      const ok = window.confirm(
-        i18n.t('KnoxMap {version} has no version menu. To return, download the latest KnoxMap from GitHub, or set "auto_update" to true in knoxmap_config.json.', { version: item.version })
-        + '\n\n' + i18n.t('Go back to {version}?', { version: item.version }));
+      const ok = await confirm(
+        i18n.t('Go back to {version}?', { version: item.version }),
+        i18n.t('KnoxMap {version} has no version menu. To return, download the latest KnoxMap from GitHub, or set "auto_update" to true in knoxmap_config.json.', { version: item.version }),
+        { okLabel: i18n.t('Go back to {version}', { version: item.version }) });
       if (!ok) return;
     }
     for (const b of document.querySelectorAll('#versionList button')) b.disabled = true;
@@ -515,7 +570,7 @@ const fx = (() => {
     menu.querySelector('.version-menu-close').addEventListener('click', close);
     document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
     document.addEventListener('click', e => {
-      if (!menu.hidden && !menu.contains(e.target) && e.target !== badge) close();
+      if (!menu.hidden && !menu.contains(e.target) && !badge.contains(e.target)) close();
     });
   }
 
@@ -528,6 +583,6 @@ const fx = (() => {
   });
   window.addEventListener('load', mapExtras);
 
-  return { step, resetFrom, toast, problem, saveReport, countUp, tile, overlay, noted, card, progress,
+  return { step, resetFrom, toast, problem, confirm, saveReport, countUp, tile, overlay, noted, card, progress,
            confetti() {}, wireSettings, paintRange };
 })();

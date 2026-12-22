@@ -43,6 +43,11 @@ class Place(unittest.TestCase):
         self.assertEqual(counts["bus_stops"], 1)
         self.assertIn("RUS_Road_Stop_01", tiles_of(d))
 
+    def test_the_bus_stop_sign_is_for_a_road_along_x(self):
+        d, _counts = self.run_one([("node", {"highway": "bus_stop"}, [(20.0, 26.0)])], True)
+        self.assertIn("RUS_Road_Stop_01_020", tiles_of(d))       # BUS_SIGN["x"]
+        self.assertNotIn("RUS_Road_Stop_01_021", tiles_of(d))
+
     def test_bus_stop_without_the_mod_is_a_vanilla_bench(self):
         d, counts = self.run_one([("node", {"highway": "bus_stop"}, [(20.0, 26.0)])], False)
         self.assertEqual(counts["bus_stops"], 1)

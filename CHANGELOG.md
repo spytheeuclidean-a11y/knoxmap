@@ -1,3 +1,163 @@
+## 1.8.7.8
+
+- **Italian exterior polish** (#296, #297). Italian maps drop American front
+  porches, wall AC units, tall grey concrete front slabs, and oversized
+  `rooftop_furniture_024/025` chimney blocks. Walls favour pale weathered stone
+  and cream plaster; yards are tighter with low iron railings and clipped
+  hedges; drives and garage tracks use beige gravel; patios use stone paving;
+  two-way roads paint white centre lines; and shop/restaurant/apartment alleys
+  gain doorway planters and café bistro sets.
+- **Porches, decks, and carports keep adjacent house walls and doors** (#295).
+  In `knoxlots`, laying a roomless `Floor` tile beside an existing building no
+  longer clears the neighbouring wall, door, frame, window, trim, or grime.
+- **Setup picks the Windows PZ Mapping Tools archive** (#294) instead of blindly
+  downloading the first `.zip` (which picked macOS on `43.00B261205`).
+- **Clearer errors for broken `osmium` installs and WorldEd `0xC0000139`**
+  (#293). `extract.available()` and `pbfcheck.check()` verify `osmium.io` and
+  fall back cleanly or report reinstall guidance; `compile_map` explains
+  `0xC0000139`/`0xC0000135` loader exits and fails fast instead of retrying.
+- **Parallel Rust TBX validator and SHA-256 file hasher** (#289) in `knoxlots`,
+  with the five new Rust source files recorded in `.knoxmap_files.json`.
+- **Kazakhstan storey tables** (#291) layered on top of the `ru` profile.
+- **No dumpsters or bins in front of shop glass** (#288). The yard dressing
+  only steered clear of windows, so a dumpster could stand against a glazed shop
+  front. Front porches are built like the vanilla map's: a plank floor, a
+  lean-to roof in the house's own roof colour with a white fascia, and white
+  posts. Some have a balustrade, some are unroofed decks. One-storey houses
+  always get the deck. British, Japanese and Russian houses get their own kinds.
+- **No US roadside mailboxes on British, Japanese or Italian streets.** The
+  kerbside furniture pass placed them on every region. Maps of `gb`, `jp` and
+  `it` now get none; their bins, postboxes, kiosks, hydrants and lamps stay.
+  US, Russian and region-less maps are unchanged.
+- **Italian regional profile (`it`).** A map whose country on record is Italy,
+  San Marino or the Vatican, or with no country recorded whose box lies in
+  Italy, is built the Italian way. The fallback boxes are cut so that Ticino,
+  Nice, Corsica, Slovenia, Austria and Malta stay default. Houses come from a
+  pool of the game's own tiles: cream render (`walls_commercial_03`), orange
+  brick, tan stone and brick, all under red or brown clay roofs, with louvred
+  or dark shutters; the orange brick has arched windows in arched holes. Blocks
+  of flats are palazzi from the same pool, keeping their shop fronts and
+  storey windows. With Melos Tiles installed its plaster walls join the pool,
+  with yellow ochre, terracotta and red plaster from its colour sets, and the
+  map mod lists Melos as a requirement. A small untagged house is two storeys
+  more often than a bungalow, and blocks run four to six. Houses have a bin,
+  not a US mailbox, at the path, and a small shop keeps the game's own front.
+  Shops and civic buildings keep the default styles for now. Default, British,
+  Russian, Chinese and Japanese maps are unchanged.
+- Front porch roofs now sit on full-height posts instead of floating above knee-high ones.
+- **A porch and a carport keep a tile apart.** A carport over the top of the
+  drive and a porch on the door beside it stood post to post, and in game read
+  as one built over the other. Whichever comes second is not built there; the
+  house keeps the other.
+- **A wooden porch has a wooden balustrade**, not the bare wire strands of a
+  ranch fence, which drew as thin lines round it.
+- **No fence or wall across a pier.** A sea wall mapped under a pier (Huntington
+  Beach) was built straight across the deck.
+- **Piers are built from their `man_made=pier` tag alone.** A pier tagged as a
+  footway too, or drawn as an outline (Huntington Beach), is a pier and not a
+  path. Land use mapped out over the sea round a pier (Naples, a construction
+  site) no longer leaves a lawn beside it: land use within 20 tiles that lies
+  in the water comes back as water, while roads, bridges and breakwaters stay.
+  A pier is laid as one straight run square to the grid from where it leaves
+  the bank, instead of stepping like a road. A building standing on the pier
+  (Naples' huts) turns with it and becomes part of the deck, with a walk round
+  it; Build no longer nudges it off the deck as if off a pavement, so its door
+  opens onto the deck. The deck is railed along both sides and across the
+  seaward end, and left open at the bank. A pier is wood, with plank floor
+  and a brown wooden balustrade, unless its `surface` says otherwise; a
+  concrete one keeps the black metal rail.
+  **Maps with piers change.**
+
+## 1.8.7.7
+
+- **knoxlots exports and compiles negative cells** (#282). Lots west or north
+  of cell 0 (`-1_4.lotheader`) become cell sources and compile back the same.
+  Cell numbers in a `.kcell` are now signed; older files read unchanged.
+
+- **Bug hunt, the rest of the Low list** (#281). Most fixes come with a test
+  that fails without the fix.
+  - **Generated maps change.** A pier's seaward end is railed. A river bridge
+    that also passes over a street gets its deck and rails. Russian sheds stand
+    8-14 m behind the house at any scale, not twice that at 2 m a tile.
+    Crossings are painted on every street as wide as it is drawn. Plaza
+    planters come out the same in a chunked map. Roadblocks close the whole
+    road. Mall units are never wider than the widest shop front. Lakes keep
+    their islands on the in-game paper map. Mongolia and southern Siberia are
+    no longer built as China.
+  - **Layouts.** The back door keeps away from the front door. A merged room's
+    size is read right when rooms are thinned. A tower core fits a footprint
+    as narrow as the core. A salon mirror is not hung without its chair.
+  - **Tools.** A map across a degree line gets 3DEP heights on both sides. A
+    cell half-written by a stopped compile is done again. The knoxlots preview
+    no longer cuts off basements, and a negative cell is reported instead of
+    skipped.
+
+- **Bug hunt: about 80 fixes from a full audit of the code** (#280). Most of
+  them come with a test that fails without the fix.
+  - **Generated maps change.** Most houses now get the front porch meant for
+    about half of them (the front walk used to block it every time). Seats
+    beside a sofa follow it and one in front faces it. A short row of GB
+    lock-up garages is cut into wider units instead of leaving a gap. Rock
+    fields and tundra scrub stay on bare dirt. A tree rule keeps its size mix.
+  - **Maps and sheets.** A sheet now reads its roads from the correct edge of
+    the map. A chunked build shares `max_buildings` across its parts and
+    copies drawn zones to every part. Drawn shapes are no longer dropped as
+    if they were footprints. Update/Upgrade keeps a drawn-only map drawn-only.
+  - **Files that were overwritten or left broken.** An unreadable map state or
+    config is no longer written over. A failed zones load can no longer let
+    Save wipe the saved zones. Caches, the paper map and the worldmap `.bin`
+    are written whole. The server `.ini` keeps its own line endings. A rebuild
+    without a gun cache removes the old one. An updater rollback no longer
+    deletes a file it could not back up.
+  - **The window.** Fixes for answers that arrived after a map switch
+    (placement, pictures), a Stop that carried over to the next job, Ctrl+W
+    on Home, Ctrl+Z undoing in two editors at once, Auto mode reporting a
+    Stop as a failure, and Upgrade running beside another job.
+  - **Tools and setup.** `compile_map` exits 2 when batches failed. Texture
+    packs with 48-57 tiles in an atlas are read correctly. The map tools zip
+    is checked against GitHub's fingerprint. `setup.sh` reports missing
+    modules again. knoxroute no longer opens a console window. A corrupt lot
+    pack is refused instead of using all the memory.
+  - `max_basement_depth` now also caps large buildings and installations.
+
+- **Plaza planters stand on the plaza** (#279, by Paulo Olveira). The check
+  that a planter's squares are paving read the picture with x and y swapped,
+  so planters were placed by a mirrored test.
+
+## 1.8.7.6.1
+
+- **A map with a pier on it no longer fails to generate**
+  (`generator/structures.py`). `rail_water` reads its work as
+  `(shape, line, width)`, and both bridges append that, but `plan_piers`
+  appended the shape on its own - so the render threw `cannot unpack
+  non-iterable Polygon object` and took the whole map down with it. Any map
+  with a `man_made=pier` anywhere in it was affected, whatever its size.
+  The line and the width are also what tell that pass where the ends are,
+  so the pier keeps its railing along the sides and the landward end where
+  it meets the bank stays open, which is what the function always said it
+  did.
+
+## 1.8.7.6
+
+- **UK & Japan regional profiles, large-store aisles, and seating orientation** (#272).
+  - Polished British (`gb`) residential interiors, high-street shops, exteriors,
+    and roof chimneys, added Japan (`jp`) regional profile rules, and improved
+    large-store aisle density (`knoxbuild/interiors.py`).
+  - Separated pedestrian streets from plazas, added plaza planters, and cleared
+    trees from dirt paths.
+- **Map Update / Upgrade pipeline** (#273).
+  - Repaired the map Update / Upgrade workflow for older KnoxMap maps and added
+    status filters and recovery prompts in the UI.
+- **Water bridges & eaves** (#274).
+  - Kept rivers beside water bridges and chamfered eaves cleanly on one line.
+- **Project Russia Tiles (`3850712463`) & picture cache lock** (#277).
+  - Switched `PROJECT_RUSSIA_WORKSHOP_ID` to `3850712463` (the clean Build 42
+    Workshop reupload with `common/` and `42/` layout) and fixed the concurrent
+    world picture cache `WinError 32` race in `knoxbuild/placement.py`.
+- **Roadmap page & fast test runner** (#275, #276).
+  - Added the interactive roadmap page (`docs/roadmap/`) and `--fast` mode in
+    the parallel test runner.
+
 ## 1.8.7.5
 
 - **Russian regional profile & Project Russia Tiles hotfix** (#271).

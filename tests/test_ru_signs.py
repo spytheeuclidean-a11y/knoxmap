@@ -70,6 +70,16 @@ class Signs(unittest.TestCase):
         self.assertEqual(n["shop_signs"], 1)       # the east face
         self.assertIn("D_signs_104", text(d))
 
+    def test_an_east_face_word_reads_from_larger_y(self):
+        d, occ = make_map()
+        g = ru_signs._Grid(np.array(Image.open(os.path.join(d, "m.bmp"))), occ)
+        put = {}
+        g.put = lambda x, y, name, layer=None: put.__setitem__(name, (x, y))
+        self.assertTrue(ru_signs._fascia(g, occ, "apteka", 21, 12))
+        first, second = put["D_signs_104"], put["D_signs_105"]
+        self.assertEqual(first[0], second[0])
+        self.assertEqual(first[1], second[1] + 1)     # the left sprite sits at the larger y
+
     def test_plates_and_boards(self):
         d, occ = make_map()
         _, n = ru_signs.place_ru_signs(d, "m", os.path.join(d, "buildings"), occ, [], True)

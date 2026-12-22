@@ -161,6 +161,13 @@ def _de_dogleg(path: list[tuple[int, int]]) -> list[tuple[int, int]]:
             while last + 1 < len(out) and \
                     (out[last + 1][0] - out[last][0], out[last + 1][1] - out[last][1]) == ahead:
                 last += 1
+            if last + 1 < len(out):
+                # The leg after the run must stay octilinear once its start moves.
+                lx = out[last + 1][0] - (out[last][0] + dx)
+                ly = out[last + 1][1] - (out[last][1] + dy)
+                if lx and ly and abs(lx) != abs(ly):
+                    i += 1
+                    continue
             for j in range(i, last + 1):
                 out[j] = (out[j][0] + dx, out[j][1] + dy)
             del out[i]

@@ -17,6 +17,7 @@ from __future__ import annotations
 import os
 import random
 import re
+import xml.etree.ElementTree as ET
 import shutil
 from collections import deque
 
@@ -71,6 +72,21 @@ FENCED_SHARE = 0.85
 GB_YARD_FENCE_STYLES = ("tall_wooden", "short_wooden")
 GB_YARD_FENCE_WEIGHTS = (75, 25)
 GB_FENCED_SHARE = 0.95
+# A Japanese urban house sits in a tight walled/fenced plot with compact rear yards.
+JP_YARD_DEPTH = 6
+JP_YARD_FENCE_STYLES = ("short_wooden", "tall_wooden", "short_chainlink")
+JP_YARD_FENCE_WEIGHTS = (45, 40, 15)
+JP_FENCED_SHARE = 0.90
+# An Italian town garden sits behind a low iron railing, hedge or short fence,
+# tighter against the street than a suburban American lawn (avoiding tall grey
+# concrete slabs that look industrial in residential streets).
+IT_YARD_DEPTH = 6
+IT_YARD_FENCE_STYLES = ("black_metal", "tall_metal", "short_wooden")
+IT_YARD_FENCE_WEIGHTS = (50, 25, 25)
+IT_FENCED_SHARE = 0.85
+IT_FRONT_STYLES = ("black_metal", "hedge")
+IT_FRONT_WEIGHTS = (55, 45)
+IT_FRONT_OPEN = 0.20
 # ...and its front garden has a low boundary at the pavement: railings on a
 # low wall (the game has the railing, not the wall) or a short fence, with
 # the path and the drive left open. Some are open-plan, and many are a privet
@@ -139,6 +155,12 @@ def yard_plan(bx0: int, by0: int, region: str | None = None) -> tuple[str, bool,
     elif region == "gb":
         style = rng.choices(GB_YARD_FENCE_STYLES, weights=GB_YARD_FENCE_WEIGHTS)[0]
         fenced = rng.random() < GB_FENCED_SHARE
+    elif region == "jp":
+        style = rng.choices(JP_YARD_FENCE_STYLES, weights=JP_YARD_FENCE_WEIGHTS)[0]
+        fenced = rng.random() < JP_FENCED_SHARE
+    elif region == "it":
+        style = rng.choices(IT_YARD_FENCE_STYLES, weights=IT_YARD_FENCE_WEIGHTS)[0]
+        fenced = rng.random() < IT_FENCED_SHARE
     else:
         style = rng.choices(YARD_FENCE_STYLES, weights=YARD_FENCE_WEIGHTS)[0]
         fenced = rng.random() < FENCED_SHARE
@@ -196,12 +218,49 @@ EXTERIOR_PROP_ORIENTATION: dict[str, tuple[str, str]] = {
     "industry_01_005": ("W", "E"),
 }
 CARPORT_POST = "fixtures_railings_01_035"
-PORCH_POST_WOOD = "fixtures_railings_01_033"
-PORCH_POST_WHITE = "fencing_01_007"
-PORCH_RAIL_WOOD = {"W": "fencing_01_020", "N": "fencing_01_021", "NW": "fencing_01_017"}
-PORCH_RAIL_WHITE = {"W": "fencing_01_004", "N": "fencing_01_005", "NW": "fencing_01_006"}
+# Porches, tile for tile as the vanilla map builds them: a plank floor, a
+# 30-degree lean-to off the house wall on posts at the floor's edge, and a
+# balustrade with the door's square left open.
+PORCH_PLANK = "industry_railroad_05_046"
+# The white post by the corner of the floor square it stands on. Vanilla posts
+# are white whatever the rail, and only white comes in all three corners used.
+PORCH_POST = {"NW": "walls_detailing_02_000", "SW": "walls_detailing_02_001",
+              "NE": "walls_detailing_02_002", "SE": "walls_detailing_02_003"}
+PORCH_RAIL_WOOD = {"W": "fixtures_railings_01_024", "N": "fixtures_railings_01_025",
+                   "NW": "fixtures_railings_01_026"}
+PORCH_RAIL_WHITE = {"W": "fixtures_railings_01_064", "N": "fixtures_railings_01_065",
+                    "NW": "fixtures_railings_01_066"}
+# The upright a white balustrade stands between its lengths.
+PORCH_RAIL_CAP = "fixtures_railings_01_067"
+PORCH_TABLE = "furniture_tables_low_01_020"
+# The white fascia round a porch roof, as vanilla lays it: a level beam one
+# storey down round the front and both ends, drawn over the posts so they stand
+# behind it, and the small piece at its corner. The sloping ends are left bare.
+PORCH_EAVE = {"N": "roofs_accents_01_045", "W": "roofs_accents_01_021"}
+PORCH_EAVE_CORNER = "roofs_accents_01_047"
 DECK_FLOOR_WOOD = "floors_interior_tilesandwood_01_042"
 PORCH_FLOOR_STONE = "floors_exterior_tilesandstone_01_000"
+# What a front porch is, by region (knoxbuild/regional.py). A region with no
+# entry, and a map with no country, gets the American one. `kinds` weighs:
+# "open" (roof on posts), "railed" (roof and balustrade), "deck" (balustrade
+# and a table, no roof).
+PORCH_REGIONS = {
+    None: {"share": FRONT_PORCH_SHARE, "widest": 7, "depth": 2, "floor": PORCH_PLANK,
+           "kinds": {"open": 3, "railed": 5, "deck": 2}, "white": 0.6},
+    # A British or Japanese house has a canopy over its door, not a veranda.
+    "gb": {"share": 0.25, "widest": 3, "depth": 1, "floor": PORCH_FLOOR_STONE,
+           "kinds": {"open": 1}, "white": 1.0},
+    "jp": {"share": 0.40, "widest": 3, "depth": 1, "floor": PORCH_FLOOR_STONE,
+           "kinds": {"open": 1}, "white": 0.3},
+    "cn": {"share": 0.20, "widest": 3, "depth": 1, "floor": PORCH_FLOOR_STONE,
+           "kinds": {"open": 1}, "white": 0.5},
+    # A Russian house's porch is timber, and brown.
+    "ru": {"share": 0.45, "widest": 5, "depth": 2, "floor": PORCH_PLANK,
+           "kinds": {"open": 4, "railed": 6}, "white": 0.15},
+    # Italy: doors open straight onto stone/brick pavements — no American porch.
+    "it": {"share": 0.0, "widest": 3, "depth": 1, "floor": PORCH_FLOOR_STONE,
+           "kinds": {"open": 1}, "white": 1.0},
+}
 DECK_GRILL = "appliances_cooking_01_035"
 DECK_TABLE = "furniture_tables_high_01_014"
 DECK_CHAIRS = ("furniture_seating_outdoor_01_019", "furniture_seating_outdoor_01_018",
@@ -214,7 +273,8 @@ _OUTSIDE_WINDOWS_CACHE: dict[tuple[str, int], set[tuple[int, int]]] = {}
 
 
 def _outside_windows(tbx_path: str) -> set[tuple[int, int]]:
-    """(outside x, y) for every ground-floor exterior window in ``tbx_path``."""
+    """(outside x, y) for every ground-floor exterior window or stretch of
+    shop glass in ``tbx_path``."""
     try:
         key = (tbx_path, os.stat(tbx_path).st_mtime_ns)
     except OSError:
@@ -238,8 +298,15 @@ def _outside_windows(tbx_path: str) -> set[tuple[int, int]]:
         return 0 <= x < w and 0 <= y < h and grid[y][x] != 0
 
     found: set[tuple[int, int]] = set()
-    for m in re.finditer(r'type="window"[^>]*? x="(\d+)" y="(\d+)" dir="([NW])"', floor):
-        x, y, d = int(m.group(1)), int(m.group(2)), m.group(3)
+    edges = [(int(x), int(y), d) for x, y, d in
+             re.findall(r'type="window"[^>]*? x="(\d+)" y="(\d+)" dir="([NW])"', floor)]
+    # Shop glass is a wall object, not windows: dir N runs down a west edge,
+    # dir W along a north edge (knoxbuild/tbx.py).
+    for n, x, y, d in re.findall(
+            r'type="wall" length="(\d+)"[^>]*? x="(\d+)" y="(\d+)" dir="([NW])"', floor):
+        edges += [(int(x), int(y) + i, "W") if d == "N" else (int(x) + i, int(y), "N")
+                  for i in range(int(n))]
+    for x, y, d in edges:
         a, b = ((x, y - 1), (x, y)) if d == "N" else ((x - 1, y), (x, y))
         if inside(*a) != inside(*b):
             out = a if inside(*b) else b
@@ -471,6 +538,78 @@ def _place_orderly_seating(can_fn, clear_neighbors_fn, veg: np.ndarray,
         veg[ty + 2, tx + 1] = C.TABLE_X1
         return True
     return False
+
+
+IT_PLANTS = (
+    "vegetation_indoor_01_009",
+    "vegetation_indoor_01_010",
+    "vegetation_indoor_01_011",
+    "vegetation_indoor_01_012",
+)
+_IT_ALLEY_KINDS = frozenset({
+    "shop", "restaurant", "retail", "office", "offices",
+    "apartment", "civic", "library", "hotel", "mall",
+})
+
+
+def _dress_italian_alleys(rows: list[dict], door_lists: dict, ground,
+                          occupied_at: bytearray, paved_at: bytearray,
+                          w: int, h: int, lights: list,
+                          fronts: set | None = None) -> int:
+    """Place café bistro tables and varied potted plants along paved Italian
+    courtyards and alley walls, leaving doors, roads and walls clear."""
+    taken = set(fronts or ())
+    placed = 0
+    for row in rows:
+        if row.get("kind") not in _IT_ALLEY_KINDS:
+            continue
+        bx0, by0 = int(row["tile_x"]), int(row["tile_y"])
+        bw, bh = int(row["width"]), int(row["height"])
+        rng = random.Random((bx0 * 73856093) ^ (by0 * 19349663) ^ 0x17A11E)
+        doors = {(bx0 + ox, by0 + oy) for ox, oy, _dx, _dy in (door_lists.get(row["file"]) or ())}
+
+        def ok(x: int, y: int) -> bool:
+            if not (0 <= x < w and 0 <= y < h):
+                return False
+            idx = y * w + x
+            if occupied_at[idx] or (x, y) in taken or (x, y) in doors:
+                return False
+            if any(abs(x - dx_) <= 1 and abs(y - dy_) <= 1 for dx_, dy_ in doors):
+                return False
+            return bool(paved_at[idx] or tuple(ground[y, x]) in LAWNLESS)
+
+        # Café bistro sets (table + 2 facing chairs) in clear paved aprons
+        # along the south or east facade, where the camera sees them best.
+        bistro_candidates = (
+            [(bx0 + x, by0 + bh + 1, 1, 0) for x in range(1, max(1, bw - 2), 4)]
+            + [(bx0 + bw + 1, by0 + y, 0, 1) for y in range(1, max(1, bh - 2), 4)]
+        )
+        rng.shuffle(bistro_candidates)
+        bistros = 0
+        for tx, ty, ax, ay in bistro_candidates:
+            if bistros >= 2:
+                break
+            c1 = (tx - ax, ty - ay)
+            c2 = (tx + ax, ty + ay)
+            if ok(tx, ty) and ok(*c1) and ok(*c2):
+                lights.append((tx, ty, 0, "Furniture", DECK_TABLE))
+                lights.append((c1[0], c1[1], 0, "Furniture", DECK_CHAIRS[1 if ax else 2]))
+                lights.append((c2[0], c2[1], 0, "Furniture", DECK_CHAIRS[3 if ax else 0]))
+                taken.update({(tx, ty), c1, c2})
+                bistros += 1
+                placed += 3
+
+        # Varied potted plants hugging the south and east alley walls.
+        wall_spots = (
+            [(bx0 + x, by0 + bh) for x in range(0, bw, 3)]
+            + [(bx0 + bw, by0 + y) for y in range(0, bh, 3)]
+        )
+        for px_, py_ in wall_spots:
+            if rng.random() < 0.55 and ok(px_, py_):
+                lights.append((px_, py_, 0, "Furniture", rng.choice(IT_PLANTS)))
+                taken.add((px_, py_))
+                placed += 1
+    return placed
 
 
 def _dress_non_home_surroundings(
@@ -1055,10 +1194,25 @@ def _clear_trees_near_walls(veg: np.ndarray, occ: np.ndarray) -> int:
     return cleared
 
 
+def keep_clear_of(structure) -> set:
+    """The tiles a structure stands on, its posts included (they stand on the
+    far grid line, one past its last tile), and a tile round them: no other
+    carport or porch comes this close."""
+    gx0, gy0, gw, gh = structure[:4]
+    return {(x, y) for x in range(gx0 - 1, gx0 + gw + 2) for y in range(gy0 - 1, gy0 + gh + 2)}
+
+
+def _spans(gx0: int, gy0: int, gw: int, gh: int):
+    """A structure's tiles and the post line past its far edges."""
+    return ((x, y) for x in range(gx0, gx0 + gw + 1) for y in range(gy0, gy0 + gh + 1))
+
+
 def _add_house_carport(top: list[tuple[int, int]], dx: int, dy: int,
-                       frng: random.Random, structures: list) -> tuple[int, int, int, int] | None:
+                       frng: random.Random, structures: list,
+                       keep_off: set | frozenset = frozenset()) -> tuple[int, int, int, int] | None:
     """Place a 3x4 or 4x3 open-sided roofed carport over the house-end of a
-    driveway when the house has no garage."""
+    driveway when the house has no garage. Not within `keep_off` (the ground
+    round a porch): the two met post to post and read as one over the other."""
     if not top or frng.random() >= CARPORT_SHARE:
         return None
     xs = [p[0] for p in top]
@@ -1073,6 +1227,8 @@ def _add_house_carport(top: list[tuple[int, int]], dx: int, dy: int,
         cy0 = y0
         cx0 = x0 if dx > 0 else max(x0, x1 - cw + 1)
     if (x1 - x0 + 1) < cw or (y1 - y0 + 1) < ch:
+        return None
+    if any(t in keep_off for t in _spans(cx0, cy0, cw, ch)):
         return None
     # Place posts on the outer grid corners (0..cw, 0..ch) so they straddle
     # the 3-tile driveway instead of sitting inside the parked car.
@@ -1093,82 +1249,205 @@ def _add_house_carport(top: list[tuple[int, int]], dx: int, dy: int,
     return (cx0, cy0, cw, ch)
 
 
+def _single_storey(tbx_path: str | None) -> bool:
+    """Whether only one floor of the house has rooms on it."""
+    if not tbx_path:
+        return False
+    try:
+        floors = ET.parse(tbx_path).getroot().findall("floor")
+    except (OSError, ET.ParseError):
+        return False
+    return sum(any(c not in "0,\r\n " for c in f.findtext("rooms") or "")
+               for f in floors) == 1
+
+
+def _porch_roof(tbx_path: str | None) -> dict:
+    """The roof kit whose tiles match the house's own, so the porch roof is the
+    colour of the roof above it."""
+    catalog = _catalog()
+    default = catalog.HOUSE_STYLES[0]["roof"]
+    if not tbx_path:
+        return default
+    try:
+        root = ET.parse(tbx_path).getroot()
+        index = int(root.find(".//object[@type='roof']").get("SlopeTiles"))
+        eave = root.findall("tile_entry")[index - 1].find("tile[@enum='Slope30S1']").get("tile")
+    except (OSError, ET.ParseError, AttributeError, TypeError, ValueError, IndexError):
+        return default
+    for style in catalog.HOUSE_STYLES:
+        kit = style.get("roof") or {}
+        if ((kit.get("slopes") or {}).get("tiles") or {}).get("Slope30S1") == eave:
+            return kit
+    return default
+
+
 def _add_front_porch(sx: int, sy: int, dx: int, dy: int, px: int, py: int,
                      bw: int, bh: int, free, claimed_bytes: bytearray,
                      paved_at: bytearray, w: int, h: int, drive_tiles: set,
-                     frng: random.Random, structures: list) -> None:
-    """Build a covered front porch outside the front door when clear lawn exists."""
-    if frng.random() >= FRONT_PORCH_SHARE:
+                     frng: random.Random, structures: list,
+                     own: set | frozenset = frozenset(),
+                     keep_off: set | frozenset = frozenset(),
+                     region: str | None = None,
+                     occupied_at: bytearray | None = None,
+                     tbx_path: str | None = None) -> None:
+    """Build a front porch along the wall the front door is in, when there is
+    clear lawn for it. (sx, sy) is the square outside the door.
+
+    `own` is the walk and stoop just painted for this door: the porch roofs
+    them over, so they count as clear even though they are claimed.
+    `keep_off` is the ground round a carport, which the porch and its posts
+    stay out of. With `occupied_at` the porch never runs past the end of the
+    wall, which would leave the high side of its roof in the air.
+    """
+    plan = PORCH_REGIONS.get(region, PORCH_REGIONS[None])
+    if frng.random() >= plan["share"]:
         return
-    want_w = 5 if (bw if dy else bh) >= 7 else 3
-    chosen = None
-    for pw, pd in ((want_w, 3), (3, 3), (3, 2)):
-        half = pw // 2
-        cells = []
-        ok = True
-        for u in range(-half, half + 1):
-            for v in range(pd):
-                tx, ty = sx + px * u + dx * v, sy + py * u + dy * v
-                if not (0 <= tx < w and 0 <= ty < h) or not free(tx, ty) or (tx, ty) in drive_tiles:
-                    ok = False
-                    break
-                cells.append((tx, ty, u, v))
-            if not ok:
-                break
-        if ok:
-            chosen = (pw, pd, cells)
-            break
-    if not chosen:
+    depth = plan["depth"]
+
+    def at(u: int, v: int) -> tuple[int, int]:
+        return sx + px * u + dx * v, sy + py * u + dy * v
+
+    def column_ok(u: int) -> bool:
+        if occupied_at is not None:
+            hx, hy = at(u, -1)
+            if not (0 <= hx < w and 0 <= hy < h and occupied_at[hy * w + hx]):
+                return False
+        for v in range(depth):
+            tx, ty = at(u, v)
+            if (not (0 <= tx < w and 0 <= ty < h)
+                    or not (free(tx, ty) or (tx, ty) in own) or (tx, ty) in drive_tiles
+                    or any(t in keep_off for t in _spans(tx, ty, 1, 1))):
+                return False
+        return True
+
+    if not column_ok(0):
         return
-    pw, pd, cells = chosen
-    xs = [c[0] for c in cells]
-    ys = [c[1] for c in cells]
-    gx0, gy0 = min(xs), min(ys)
-    gw, gh = max(xs) - gx0 + 1, max(ys) - gy0 + 1
-    floor_tile = DECK_FLOOR_WOOD if frng.random() < 0.65 else PORCH_FLOOR_STONE
-    white = frng.random() < 0.45
-    post = PORCH_POST_WHITE if white else PORCH_POST_WOOD
-    rail = PORCH_RAIL_WHITE if white else PORCH_RAIL_WOOD
+    widest = min(plan["widest"], bw if dy else bh)
+    lo = hi = 0
+    grown = True
+    while grown:
+        grown = False
+        if hi - lo + 1 < widest and column_ok(lo - 1):
+            lo, grown = lo - 1, True
+        if hi - lo + 1 < widest and column_ok(hi + 1):
+            hi, grown = hi + 1, True
+    if hi - lo < 2:
+        return
+
+    cells = [(*at(u, v), u, v) for u in range(lo, hi + 1) for v in range(depth)]
+    gx0, gy0 = min(c[0] for c in cells), min(c[1] for c in cells)
+    gw = max(c[0] for c in cells) - gx0 + 1
+    gh = max(c[1] for c in cells) - gy0 + 1
+    kinds = plan["kinds"]
+    kind = frng.choices(list(kinds), weights=list(kinds.values()))[0]
+    # A porch roof on a one-storey house runs into the house roof.
+    if _single_storey(tbx_path):
+        kind = "deck"
+    white = frng.random() < plan["white"]
     tiles = []
     for tx, ty, _u, _v in cells:
         claimed_bytes[ty * w + tx] = 1
         paved_at[ty * w + tx] = 1
-        tiles.append((tx - gx0, ty - gy0, 0, "Floor", floor_tile))
-    # Posts at outer corners + railings along outer perimeter edges (leaving door entry open).
-    entry = (sx + dx * (pd - 1), sy + dy * (pd - 1))
-    for lx, ly in ((0, 0), (gw, 0), (0, gh), (gw, gh)):
-        if (gx0 + lx, gy0 + ly) != entry:
-            tiles.append((lx, ly, 0, "Walls", post))
-    for tx, ty, u, v in cells:
-        if (tx, ty) == entry:
-            continue
-        lx, ly = tx - gx0, ty - gy0
-        if v == pd - 1:
-            if dy:
-                tiles.append((lx, ly + (1 if dy > 0 else 0), 0, "WallOverlay", rail["N"]))
-            else:
-                tiles.append((lx + (1 if dx > 0 else 0), ly, 0, "WallOverlay", rail["W"]))
-        if u == -(pw // 2):
-            if dy:
-                tiles.append((lx, ly, 0, "WallOverlay", rail["W"]))
-            else:
-                tiles.append((lx, ly, 0, "WallOverlay", rail["N"]))
-        elif u == pw // 2:
-            if dy:
-                tiles.append((lx + 1, ly, 0, "WallOverlay", rail["W"]))
-            else:
-                tiles.append((lx, ly + 1, 0, "WallOverlay", rail["N"]))
-    # Furnish wider porches with seating & potted plant flanking the door
-    if pw >= 5:
-        chair_idx = 2 if dy > 0 else 0 if dy < 0 else 1 if dx > 0 else 3
-        chair_tile = DECK_CHAIRS[chair_idx]
-        for side_u in (-2, 2):
-            fx, fy = sx + px * side_u, sy + py * side_u
-            if (gx0 <= fx < gx0 + gw and gy0 <= fy < gy0 + gh):
-                tiles.append((fx - gx0, fy - gy0, 0, "Furniture",
-                              chair_tile if side_u < 0 else DECK_PLANT))
-    roof_type, roof_depth = ("Peak30Quad", "Zero") if pd == 3 else ("FlatTop", "Three")
-    structures.append((gx0, gy0, gw, gh, tiles, roof_type, roof_depth))
+        tiles.append((tx - gx0, ty - gy0, 0, "Floor", plan["floor"]))
+
+    # The front is the floor's edge away from the house. Its grid points are
+    # counted from the low-coordinate end; posts stand at both ends, and either
+    # side of the door where there is room.
+    width = gw if dy else gh
+    door = (sx - gx0) if dy else (sy - gy0)
+    stops = {0, width}
+    if width >= 5:
+        stops |= {door, door + 1}
+
+    def front(k: int) -> tuple[int, int]:
+        return (k, gh if dy > 0 else 0) if dy else (gw if dx > 0 else 0, k)
+
+    # Each post is drawn on the porch square behind its grid point, so the
+    # beam, on the square past the front, covers its top.
+    posts = {front(k) for k in stops} if kind != "deck" else set()
+    for k in sorted(stops if posts else ()):
+        along = max(k - 1, 0)
+        x, y = (along, gh - 1 if dy > 0 else 0) if dy else (gw - 1 if dx > 0 else 0, along)
+        east = k > 0 if dy else dx > 0
+        south = dy > 0 if dy else k > 0
+        tiles.append((x, y, 0, "WallFurniture",
+                      PORCH_POST[("S" if south else "N") + ("E" if east else "W")]))
+
+    if kind != "open":
+        rails: dict[tuple[int, int], set] = {}
+        ends: set = set()
+
+        def rail_on(tx: int, ty: int, ox: int, oy: int) -> None:
+            x, y = tx - gx0 + max(ox, 0), ty - gy0 + max(oy, 0)
+            side = "N" if oy else "W"
+            rails.setdefault((x, y), set()).add(side)
+            ends.update({(x, y), (x + 1, y) if side == "N" else (x, y + 1)})
+
+        for tx, ty, u, v in cells:
+            if v == depth - 1 and u != 0:
+                rail_on(tx, ty, dx, dy)
+            if u == lo:
+                rail_on(tx, ty, -px, -py)
+            if u == hi:
+                rail_on(tx, ty, px, py)
+        rail = PORCH_RAIL_WHITE if white else PORCH_RAIL_WOOD
+        for (x, y), sides in sorted(rails.items()):
+            tiles.append((x, y, 0, "WallOverlay", rail["".join(sorted(sides))]))
+        if white:
+            tiles.extend((x, y, 0, "WallTrim", PORCH_RAIL_CAP)
+                         for x, y in sorted(ends - {front(k) for k in stops if posts}))
+
+    # Seats against the house, on whichever side of the door is longer.
+    side = max(([u for u in range(lo, 0)], [u for u in range(1, hi + 1)]), key=len)
+    if depth > 1 and side:
+        chair = DECK_CHAIRS[2 if dy > 0 else 0 if dy < 0 else 1 if dx > 0 else 3]
+        group = [chair]
+        if kind == "deck" and len(side) >= 3:
+            group = [chair, PORCH_TABLE, chair]
+        if kind != "open":
+            for u, tile in zip(side, group):
+                tx, ty = at(u, 0)
+                tiles.append((tx - gx0, ty - gy0, 0, "Furniture", tile))
+            other = hi if side[0] < 0 else lo
+            if other:
+                tx, ty = at(other, 0)
+                tiles.append((tx - gx0, ty - gy0, 0, "Furniture", DECK_PLANT))
+
+    if kind != "deck":
+        # A lean-to painted tile by tile: a roof object would floor the square
+        # and take the house wall with it. Row 1 is the eave.
+        kit = _porch_roof(tbx_path)
+        facing = {(0, 1): "S", (0, -1): "N", (1, 0): "E", (-1, 0): "W"}[dx, dy]
+        slopes = kit["slopes"]["tiles"]
+        for tx, ty, _u, v in cells:
+            tiles.append((tx - gx0, ty - gy0, 1, "Roof", slopes[f"Slope30{facing}{depth - v}"]))
+        # The gable ends the camera can see: the east end of a roof falling
+        # north or south, the south end of one falling east or west.
+        edge = "N" if dy else "W"
+        # "WallOverlay2" sorts after the posts, which is the order tiles on
+        # one square are drawn in.
+        for k in range(width):
+            x, y = front(k)
+            tiles.append((x, y, 0, "WallOverlay2", PORCH_EAVE[edge]))
+        if dx + dy > 0:          # the far end of the beam on the sides seen
+            tiles.append((gw, gh, 0, "WallOverlay2", PORCH_EAVE_CORNER))
+        # The beam again along both ends, level under the gable. A layer of
+        # its own: a porch facing north or west has the front beam on one of
+        # these squares already.
+        for v in range(depth):
+            tx, ty = at(0, v)
+            ends = ((0, ty - gy0), (gw, ty - gy0)) if dy else ((tx - gx0, 0), (tx - gx0, gh))
+            tiles.extend((x, y, 0, "WallOverlay3", PORCH_EAVE["W" if dy else "N"])
+                         for x, y in ends)
+        stem = {"S": "RiseE", "N": "FallE", "E": "FallS", "W": "RiseS"}[facing]
+        caps = (kit.get("caps") or {}).get("tiles") or {}
+        for v in range(depth):
+            cap = caps.get(f"CapSlope30{stem}{depth - v}")
+            if cap:
+                tx, ty = at(0, v)
+                x, y = (gw, ty - gy0) if dy else (tx - gx0, gh)
+                tiles.append((x, y, 1, "Roof", cap))
+    structures.append((gx0, gy0, gw, gh, tiles, None, "Zero"))
 
 
 def _add_back_deck(u0: int, width: int, depth: int, at, free, paint,
@@ -1312,7 +1591,9 @@ def _add_exterior_house_props(bx0: int, by0: int, bw: int, bh: int,
                               doors: list, window_tiles: set,
                               occupied_at: bytearray, w: int, h: int,
                               frng: random.Random, lights: list,
-                              garage_doors: set | None = None) -> None:
+                              garage_doors: set | None = None,
+                              allow_ac: bool = True,
+                              ac_chance: float = 0.65) -> None:
     """Add secondary door outdoor wall lights and wall AC units on camera-facing
     walls, verified against wall geometry and PZ tile orientation."""
     added: list[tuple[int, int, int, str, str]] = []
@@ -1335,31 +1616,33 @@ def _add_exterior_house_props(bx0: int, by0: int, bw: int, bh: int,
 
     # Camera-facing (S/E exterior -> side N/W) non-window, non-corner tiles for AC units
     # Garage doors are not in `doors` for a home, so keep clear of them too.
-    avoid = set(door_tiles) | set(window_tiles) | set(garage_doors or ())
-    avoid |= {(ax + dx_, ay + dy_) for ax, ay in avoid
-              for dx_, dy_ in ((-1, 0), (1, 0), (0, -1), (0, 1))}
-    candidates: list[tuple[int, int, str]] = []
-    sy_out = by0 + bh
-    if 0 < sy_out < h:
-        for tx in range(bx0 + 1, bx0 + bw - 1):
-            if (0 <= tx < w and not occupied_at[sy_out * w + tx]
-                    and occupied_at[(sy_out - 1) * w + tx]
-                    and (tx == 0 or not occupied_at[sy_out * w + (tx - 1)])
-                    and (tx, sy_out) not in avoid):
-                candidates.append((tx, sy_out, "N"))
-    ex_out = bx0 + bw
-    if 0 < ex_out < w:
-        for ty in range(by0 + 1, by0 + bh - 1):
-            if (0 <= ty < h and not occupied_at[ty * w + ex_out]
-                    and occupied_at[ty * w + (ex_out - 1)]
-                    and (ty == 0 or not occupied_at[(ty - 1) * w + ex_out])
-                    and (ex_out, ty) not in avoid):
-                candidates.append((ex_out, ty, "W"))
-    if candidates and frng.random() < 0.65:
-        tx, ty, side = frng.choice(candidates)
-        prop = (tx, ty, 0, PORCH_LIGHT_LAYER, WALL_AC_UNIT[side])
-        if not verify_exterior_props([prop], occupied_at, w, h, window_tiles):
-            added.append(prop)
+    # British houses rarely have external US-style wall AC units.
+    if allow_ac:
+        avoid = set(door_tiles) | set(window_tiles) | set(garage_doors or ())
+        avoid |= {(ax + dx_, ay + dy_) for ax, ay in avoid
+                  for dx_, dy_ in ((-1, 0), (1, 0), (0, -1), (0, 1))}
+        candidates: list[tuple[int, int, str]] = []
+        sy_out = by0 + bh
+        if 0 < sy_out < h:
+            for tx in range(bx0 + 1, bx0 + bw - 1):
+                if (0 <= tx < w and not occupied_at[sy_out * w + tx]
+                        and occupied_at[(sy_out - 1) * w + tx]
+                        and (tx == 0 or not occupied_at[sy_out * w + (tx - 1)])
+                        and (tx, sy_out) not in avoid):
+                    candidates.append((tx, sy_out, "N"))
+        ex_out = bx0 + bw
+        if 0 < ex_out < w:
+            for ty in range(by0 + 1, by0 + bh - 1):
+                if (0 <= ty < h and not occupied_at[ty * w + ex_out]
+                        and occupied_at[ty * w + (ex_out - 1)]
+                        and (ty == 0 or not occupied_at[(ty - 1) * w + ex_out])
+                        and (ex_out, ty) not in avoid):
+                    candidates.append((ex_out, ty, "W"))
+        if candidates and frng.random() < ac_chance:
+            tx, ty, side = frng.choice(candidates)
+            prop = (tx, ty, 0, PORCH_LIGHT_LAYER, WALL_AC_UNIT[side])
+            if not verify_exterior_props([prop], occupied_at, w, h, window_tiles):
+                added.append(prop)
     lights.extend(added)
 
 
@@ -1387,6 +1670,10 @@ def _front_boundary(sx, sy, dx, dy, bx0, by0, bw, bh, free, ground, kerb,
     rng = random.Random((bx0 * 2654435761) ^ (by0 * 40503) ^ 0xF07E)
     if region == "ru":                   # always solid, never open-plan
         style = RU_FRONT_STYLE
+    elif region == "it":
+        if rng.random() < IT_FRONT_OPEN:
+            return []
+        style = rng.choices(IT_FRONT_STYLES, weights=IT_FRONT_WEIGHTS)[0]
     elif rng.random() < GB_FRONT_OPEN:
         return []
     else:
@@ -1513,13 +1800,17 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
     # does. The masks that never change are read the same way, as flat lists
     # indexed y * w + x.
     claimed_bytes = bytearray(h * w)
+    # The ground round each carport and each porch built so far: the other
+    # kind keeps a tile clear of it (keep_clear_of).
+    near_carport: set = set()
+    near_porch: set = set()
     claimed = np.frombuffer(claimed_bytes, dtype=bool).reshape(h, w)
     crossable_at = bytearray(crossable.astype(np.uint8, copy=False).tobytes())
     paved_at = bytearray(paved.astype(np.uint8, copy=False).tobytes())
     occupied_at = bytearray(np.asarray(occ, dtype=np.uint8).tobytes())
     road_at = bytearray(road.astype(np.uint8, copy=False).tobytes())
     walkable_at = bytearray(((crossable | paved | road) & ~occ).astype(np.uint8, copy=False).tobytes())
-    kerb = paved if region in ("gb", "ru") else None     # the pavement, for front boundaries
+    kerb = paved if region in ("gb", "ru", "it") else None     # the pavement, for front boundaries
     del paved, road
     crossable = np.frombuffer(crossable_at, dtype=bool).reshape(h, w)
     # Drives the terrain laid already, read before any are painted here.
@@ -1665,8 +1956,9 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                 strip.extend(line)
                 t += 1
             if strip and t < PATH_MAX_TILES:
+                drive_colour = C.LIGHT_ASPHALT if region == "it" else C.DARK_ASPHALT
                 for x, y in strip:
-                    paint(x, y, C.DARK_ASPHALT)
+                    paint(x, y, drive_colour)
                     paved_at[y * w + x] = True
                 drive_tiles.update(strip)
                 driveway_clear.update(strip)
@@ -1676,8 +1968,10 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                     xs, ys = [p[0] for p in top], [p[1] for p in top]
                     drives.append((min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1))
                     if structures is not None and not _outside_garage_doors(tbx_file):
-                        box = _add_house_carport(top, dx, dy, random.Random((bx0 * 31 + by0) ^ 0xCA7), structures)
+                        box = _add_house_carport(top, dx, dy, random.Random((bx0 * 31 + by0) ^ 0xCA7),
+                                                 structures, keep_off=near_porch)
                         if box is not None:
+                            near_carport |= keep_clear_of(box)
                             cx0, cy0, cw, ch = box
                             for cy_ in range(cy0, cy0 + ch + 1):
                                 for cx_ in range(cx0, cx0 + cw + 1):
@@ -1702,12 +1996,18 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         # the door first. It never crosses ground already painted for another
         # building: a neighbour's stoop, patio or vegetable bed.
         walk, end = None, None
+        walked: set = set()
+
+        def paint_walk(x, y, colour):
+            walked.add((x, y))
+            paint(x, y, colour)
+
         if primary not in merged and free(sx, sy):
             walk, end = _find_walk(sx, sy, dx, dy, w, h, paved_at, free,
                                    drive_tiles, max_steps=max_steps)
             if end is not None:
                 _paint_walk_and_stoop(walk, end, sx, sy, px, py, w, h,
-                                      free, paint, paved_at, road_at, drive_tiles)
+                                      free, paint_walk, paved_at, road_at, drive_tiles)
         elif primary in merged:
             walk = merged_walk
 
@@ -1733,7 +2033,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
 
         if not any_connected:
             continue
-        if region in ("gb", "ru") and home and gardens:
+        if region in ("gb", "ru", "it") and home and gardens:
             for pts, style, gates, cells in _front_boundary(
                     sx, sy, dx, dy, bx0, by0, bw, bh, free, ground, kerb, region):
                 if style == "hedge":
@@ -1744,35 +2044,70 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         # Front-yard flower/shrub beds flanking the stoop and an occasional kerbside
         # bin opposite the mailbox so street fronts read as lived-in homes.
         if home and veg is not None and frng.random() < 0.80:
-            bed_colour = C.FLOWERS if frng.random() < 0.55 else C.BUSHES
+            bed_colour = C.FLOWERS if frng.random() < (0.10 if region == "it" else 0.55) else C.BUSHES
             for k in (-2, 2, -3, 3):
                 fx, fy = sx + px * k, sy + py * k
                 if (free(fx, fy) and tuple(ground[fy, fx]) not in LAWNLESS
                         and not (bed_colour == C.BUSHES and (fx, fy) in window_tiles)):
                     put(fx, fy, bed_colour)
-        # The mailbox, beside the path where it reaches the street.
+        # The mailbox, beside the path where it reaches the street. British,
+        # Japanese and Italian houses do not use US roadside mailboxes, so put a
+        # front-edge bin beside the path instead.
         if home and walk and (end is not None and end not in drive_tiles or primary in merged):
             mx, my = walk[0]
-            mb_side = None
-            for k in (1, -1):
-                if free(mx + px * k, my + py * k):
-                    put(mx + px * k, my + py * k, C.MAILBOX)
-                    mb_side = k
-                    break
-            if mb_side is not None and veg is not None and frng.random() < 0.35:
-                bx_, by_ = mx - px * mb_side, my - py * mb_side
-                if free(bx_, by_) and tuple(ground[by_, bx_]) not in LAWNLESS:
-                    put(bx_, by_, C.BIN)
+            if region in ("gb", "jp", "it"):
+                if veg is not None and frng.random() < 0.70:
+                    for k in (1, -1):
+                        bx_, by_ = mx + px * k, my + py * k
+                        if free(bx_, by_) and tuple(ground[by_, bx_]) not in LAWNLESS:
+                            put(bx_, by_, C.BIN)
+                            break
+            else:
+                mb_side = None
+                for k in (1, -1):
+                    if free(mx + px * k, my + py * k):
+                        put(mx + px * k, my + py * k, C.MAILBOX)
+                        mb_side = k
+                        break
+                if mb_side is not None and veg is not None and frng.random() < 0.35:
+                    bx_, by_ = mx - px * mb_side, my - py * mb_side
+                    if free(bx_, by_) and tuple(ground[by_, bx_]) not in LAWNLESS:
+                        put(bx_, by_, C.BIN)
         if home and lights is not None:
             garage_doors = {(bx0 + gx, by0 + gy)
                             for gx, gy, _ix, _iy in _outside_garage_doors(tbx_file)}
             _add_exterior_house_props(bx0, by0, bw, bh, doors, window_tiles,
                                       occupied_at, w, h, frng, lights,
-                                      garage_doors)
+                                      garage_doors, allow_ac=(region not in ("gb", "it")),
+                                      ac_chance=(0.85 if region == "jp" else 0.65))
         if home and structures is not None and walk and not merged:
+            if region == "it" and frng.random() < 0.70:
+                pot_tiles = []
+                off = 1 if dx > 0 or dy > 0 else 0
+                for k in (-1, 1, -2, 2):
+                    px_, py_ = sx + px * k + dx * off, sy + py * k + dy * off
+                    if (0 <= px_ < w and 0 <= py_ < h
+                            and not (occupied_at[py_ * w + px_])
+                            and (px_, py_) not in drive_tiles
+                            and (px_, py_) not in window_tiles):
+                        pot_tiles.append((px_, py_))
+                        if len(pot_tiles) >= 2:
+                            break
+                if pot_tiles:
+                    gx0 = min(t[0] for t in pot_tiles)
+                    gy0 = min(t[1] for t in pot_tiles)
+                    gw = max(t[0] for t in pot_tiles) - gx0 + 1
+                    gh = max(t[1] for t in pot_tiles) - gy0 + 1
+                    tiles = [(tx - gx0, ty - gy0, 0, "Furniture", DECK_PLANT)
+                             for tx, ty in pot_tiles]
+                    structures.append((gx0, gy0, gw, gh, tiles, None, "Zero"))
+            before = len(structures)
             _add_front_porch(sx, sy, dx, dy, px, py, bw, bh, free,
                              claimed_bytes, paved_at, w, h, drive_tiles,
-                             frng, structures)
+                             frng, structures, own=walked, keep_off=near_carport,
+                             region=region, occupied_at=occupied_at, tbx_path=tbx_file)
+            if len(structures) > before:
+                near_porch |= keep_clear_of(structures[-1])
         if not home or not gardens:
             dressed += 1
             continue
@@ -1792,7 +2127,9 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         british = region == "gb"
         want_depth = max(YARD_MIN_DEPTH,
                          (RU_YARD_DEPTH if region == "ru"
-                          else GB_YARD_DEPTH if british else YARD_DEPTH)
+                          else GB_YARD_DEPTH if british
+                          else IT_YARD_DEPTH if region == "it"
+                          else JP_YARD_DEPTH if region == "jp" else YARD_DEPTH)
                          - random.Random((bx0 * 31 + by0) ^ 0xA5A5)
                          .choice((0, 0, 1, 1, 2, 3)))
         base_u0 = bx0 if dy else by0
@@ -1923,7 +2260,8 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
             patio_w = min(3 if (width < 9 or yrng.random() < 0.5) else 5,
                           max(1, width - 2))
             patio_d = max(1, min(yrng.choice((2, 3, 3, 4)), depth - 1))
-            patio_colour = yrng.choice((C.PAVING_STONE, C.PAVING_STONE, C.LIGHT_ASPHALT))
+            patio_colour = (C.PAVING_STONE if region == "it"
+                            else yrng.choice((C.PAVING_STONE, C.PAVING_STONE, C.LIGHT_ASPHALT)))
             patio_tiles = []
             left = max(1, min(width - 2 - patio_w, mid - patio_w // 2))
             mid = left + patio_w // 2
@@ -2000,8 +2338,8 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
             # middle, east column; north row, middle, south row.
             def veg_bed(u_start):
                 bd_ = min(4, depth - 3)
-                if bd_ < 3:
-                    return
+                if bd_ < 3 or u_start + 2 > width - 2:
+                    return              # three columns, inside the yard's side edges
                 cells = [at(u_start + i, depth - 1 - j) for i in range(3) for j in range(bd_)]
                 if not all(free(x, y) for x, y in cells):
                     return
@@ -2111,7 +2449,9 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
             continue
 
         # A Russian garage cooperative is reached by a dirt track, not a road.
-        track = C.DIRT if region == "ru" and row.get("kind") == "garage" else C.DARK_ASPHALT
+        track = (C.DIRT if region == "ru" and row.get("kind") == "garage"
+                 else C.LIGHT_ASPHALT if region == "it" and row.get("kind") == "garage"
+                 else C.DARK_ASPHALT)
         previous = {start: None}
         queue = deque([(sx, sy, 0)])
         end = None
@@ -2185,6 +2525,13 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
     # after all doorway walks and industrial tarmac yards are placed.
     for bx0, by0, bw, bh in apron_boxes:
         _pave_building_apron(bx0, by0, bw, bh, occ, w, h, free, paint)
+
+    if region == "it" and lights is not None:
+        it_props = _dress_italian_alleys(
+            rows, door_lists, ground, occupied_at, paved_at, w, h, lights, fronts,
+        )
+        if it_props:
+            print(f"italian alley props  : {it_props}")
 
     if veg is not None:
         _dress_non_home_surroundings(

@@ -155,7 +155,7 @@ fn blank(input: &str, output: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn cell_of(name: &str, prefix: &str, suffix: &str) -> Option<(u32, u32)> {
+fn cell_of(name: &str, prefix: &str, suffix: &str) -> Option<(i32, i32)> {
     let rest = name.strip_prefix(prefix)?.strip_suffix(suffix)?;
     let (x, y) = rest.split_once('_')?;
     Some((x.parse().ok()?, y.parse().ok()?))
@@ -177,7 +177,13 @@ fn export(lots: &str, src: &str, keep_zombie: bool) -> ExitCode {
     let mut field = (8, 8);
     for path in &entries {
         let name = name_of(path);
-        let Some((x, y)) = cell_of(&name, "", ".lotheader") else { continue };
+        let Some((x, y)) = cell_of(&name, "", ".lotheader") else {
+            if name.ends_with(".lotheader") {
+                failed += 1;
+                eprintln!("{name}: not a cell name this tool can read");
+            }
+            continue;
+        };
         let result = (|| -> Result<(), String> {
             let h = Header::parse(&fs::read(path).map_err(|e| e.to_string())?)?;
             field = (h.field_a, h.field_b);
@@ -237,7 +243,14 @@ fn compile(src: &str, out: &str, threads: usize) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let cells: Vec<PathBuf> = entries.into_iter().filter(|p| cell_of(&name_of(p), "cell_", ".kcell").is_some()).collect();
+    let (cells, unreadable): (Vec<PathBuf>, Vec<PathBuf>) = entries
+        .into_iter()
+        .filter(|p| name_of(p).ends_with(".kcell"))
+        .partition(|p| cell_of(&name_of(p), "cell_", ".kcell").is_some());
+    if let Some(p) = unreadable.first() {
+        eprintln!("{}: not a cell_<x>_<y>.kcell name this tool can read", name_of(p));
+        return ExitCode::from(2);
+    }
     if cells.is_empty() {
         eprintln!("{src}: no cell_<x>_<y>.kcell files");
         return ExitCode::from(2);
@@ -383,6 +396,24 @@ fn main() -> ExitCode {
     let strs: Vec<&str> = args.iter().map(String::as_str).collect();
     match strs.as_slice() {
         ["source-worker-version"] => { println!("1"); ExitCode::SUCCESS }
+        ["check-lots-version"] => { println!("1"); ExitCode::SUCCESS }
+        ["repair-pzw-version"] => { println!("1"); ExitCode::SUCCESS }
+        ["check-lots", job] => match worker::validate::run_check_lots(job) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => { eprintln!("{e}"); ExitCode::FAILURE }
+        },
+        ["hash-files", list, out] => match worker::hash::run_hash_files(list, out) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => { eprintln!("{e}"); ExitCode::FAILURE }
+        },
+        ["pzw-refs", pzw, out] => match worker::repair::run_pzw_refs(pzw, out) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => { eprintln!("{e}"); ExitCode::FAILURE }
+        },
+        ["repair-pzw", job] => match worker::repair::run_repair_pzw(job) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => { eprintln!("{e}"); ExitCode::FAILURE }
+        },
         ["source-worker", job] => match worker::run(job) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => { eprintln!("{e}"); ExitCode::FAILURE }

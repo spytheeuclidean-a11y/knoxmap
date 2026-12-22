@@ -52,6 +52,19 @@ WOODS = (C.TREES, C.TREES_DARK_GRASS, C.SPARSE_TREES, C.TREE_SMALL,
 THINNER = {C.TREES: C.TREES_DARK_GRASS, C.TREES_DARK_GRASS: C.SPARSE_TREES,
            C.LOT_OF_GRASS_AND_TREES: C.SPARSE_TREES,
            C.BUSHES_TREES_DARK_GRASS: C.BUSHES}
+
+def _thin_one_grade(win, thin) -> None:
+    """Every tile in `thin` one grade sparser, read from the colours as they
+    were: done in place, TREES went to TREES_DARK_GRASS, then on to
+    SPARSE_TREES, then was cleared."""
+    import numpy as np
+
+    was = win.copy()
+    for colour, to in THINNER.items():
+        win[thin & np.all(was == colour, axis=2)] = to
+    win[thin & np.all(was == C.SPARSE_TREES, axis=2)] = C.VEG_NOTHING
+
+
 # Ground a drive may be laid on: grass, dirt and fields, never a road or water.
 DRIVE_GROUND = (C.DARK_GRASS, C.MEDIUM_GRASS, C.LIGHT_GRASS, C.DIRT,
                 C.DIRT_ROWS_H, C.DIRT_ROWS_V)
@@ -244,11 +257,7 @@ def clear_homesteads(veg, landscape, footprints, roads, meters_per_tile,
         edge = _rasterise(fringe, x0, y0, bw, bh) & ~inside
         ids = global_window_ids(y0, y1, x0, x1)
         thin = edge & woods & (_hash01(ids, HOME_SEED + 1) < EDGE_THIN)
-        for colour, to in THINNER.items():
-            sel = thin & np.all(win == colour, axis=2)
-            win[sel] = to
-        sel = thin & np.all(win == C.SPARSE_TREES, axis=2)
-        win[sel] = C.VEG_NOTHING
+        _thin_one_grade(win, thin)
         done[y0:y1, x0:x1] |= inside
         counts["clearings"] += 1
 

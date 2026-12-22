@@ -30,6 +30,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
+import threading
+import time
 
 import knoxfiles
 
@@ -340,6 +343,9 @@ def _pyramid_bounds(text: str) -> tuple[int, int, int, int] | None:
     return None
 
 
+_PICTURE_LOCK = threading.Lock()
+
+
 def build_picture(folder: str, into: str) -> dict | None:
     """Assemble a map's picture from the smallest level of its pyramid.
 
@@ -381,38 +387,55 @@ def build_picture(folder: str, into: str) -> dict | None:
                 canvas.paste(tile, (tx * 256, ty * 256))
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         return None
-    os.makedirs(os.path.dirname(into), exist_ok=True)
-    tmp = into + ".part"
-    canvas.save(tmp, format="PNG")
-    os.replace(tmp, into)
+    parent = os.path.dirname(into)
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(into) + ".", suffix=".part", dir=parent)
+    os.close(fd)
+    try:
+        canvas.save(tmp, format="PNG")
+        for attempt in range(5):
+            try:
+                os.replace(tmp, into)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    return None         # held open elsewhere: no picture, as for the other failures
+                time.sleep(0.05 * (attempt + 1))
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
     return {"file": into, "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0,
             "px": [width, height]}
 
 
 def picture_for(name: str, cache_dir: str) -> dict | None:
     """A map's picture by name, assembled on the first ask and kept."""
-    for folder, _kind, found in _map_folders():
-        if found != name:
-            continue
-        into = os.path.join(cache_dir, "world", f"{safe_file(found)}.png")
-        source = os.path.join(folder, PYRAMID)
-        try:
-            if os.path.getmtime(into) >= os.path.getmtime(source):
-                import zipfile
+    with _PICTURE_LOCK:
+        for folder, _kind, found in _map_folders():
+            if found != name:
+                continue
+            into = os.path.join(cache_dir, "world", f"{safe_file(found)}.png")
+            source = os.path.join(folder, PYRAMID)
+            try:
+                if os.path.getmtime(into) >= os.path.getmtime(source):
+                    import zipfile
 
-                from PIL import Image
-                with zipfile.ZipFile(source) as zf:
-                    bounds = _pyramid_bounds(
-                        zf.read("pyramid.txt").decode("utf-8", "replace"))
-                with Image.open(into) as im:
-                    size = im.size
-                if bounds:
-                    return {"file": into, "x": bounds[0], "y": bounds[1],
-                            "w": bounds[2] - bounds[0], "h": bounds[3] - bounds[1],
-                            "px": list(size)}
-        except Exception:                   # noqa: BLE001 - no cache, build it
-            pass
-        return build_picture(folder, into)
+                    from PIL import Image
+                    with zipfile.ZipFile(source) as zf:
+                        bounds = _pyramid_bounds(
+                            zf.read("pyramid.txt").decode("utf-8", "replace"))
+                    with Image.open(into) as im:
+                        size = im.size
+                    if bounds:
+                        return {"file": into, "x": bounds[0], "y": bounds[1],
+                                "w": bounds[2] - bounds[0], "h": bounds[3] - bounds[1],
+                                "px": list(size)}
+            except Exception:                   # noqa: BLE001 - no cache, build it
+                pass
+            return build_picture(folder, into)
     return None
 
 
@@ -680,32 +703,45 @@ SCENERY = (("forest", 34), ("farmland", 26), ("scrub", 12), ("grass", 10),
 
 
 def _clip_to_box(points, width, height):
-    """A line cut to the sheet, as however many runs of it are inside."""
-    def inside(p):
-        return 0 <= p[0] <= width and 0 <= p[1] <= height
+    """A line cut to the sheet, as however many runs of it are inside.
 
-    def cross(a, b):
-        lo, hi = 0.0, 1.0
-        for _ in range(24):
-            mid = (lo + hi) / 2
-            at = (a[0] + (b[0] - a[0]) * mid, a[1] + (b[1] - a[1]) * mid)
-            if inside(at):
-                lo = mid
+    Each segment is clipped on its own (Liang-Barsky), so one that crosses the
+    sheet with both ends outside it - a link road between two maps, whose ends
+    sit on those maps - still counts."""
+    def clip(a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        t0, t1 = 0.0, 1.0
+        for p, q in ((-dx, a[0]), (dx, width - a[0]), (-dy, a[1]), (dy, height - a[1])):
+            if p == 0:
+                if q < 0:
+                    return None
+                continue
+            r = q / p
+            if p < 0:
+                t0 = max(t0, r)
             else:
-                hi = mid
-        return (a[0] + (b[0] - a[0]) * lo, a[1] + (b[1] - a[1]) * lo)
+                t1 = min(t1, r)
+            if t0 > t1:
+                return None
+        return ((a[0] + dx * t0, a[1] + dy * t0), (a[0] + dx * t1, a[1] + dy * t1),
+                t0 > 0, t1 < 1)
 
     out, run = [], []
-    for i, here in enumerate(points):
-        if inside(here):
-            if not run and i:
-                run.append(cross(here, points[i - 1]))
-            run.append(here)
-            continue
-        if run:
-            run.append(cross(run[-1], here))
+    for a, b in zip(points, points[1:]):
+        got = clip(a, b)
+        if got is None:
             if len(run) > 1:
                 out.append(run)
+            run = []
+            continue
+        start, end, entered, left = got
+        if entered or not run:
+            if len(run) > 1:
+                out.append(run)
+            run = [start]
+        run.append(end)
+        if left:
+            out.append(run)
             run = []
     if len(run) > 1:
         out.append(run)

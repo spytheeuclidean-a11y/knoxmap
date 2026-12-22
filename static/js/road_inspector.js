@@ -232,6 +232,8 @@
       if (e.key === 'Escape') {
         e.preventDefault();
         close();
+      } else if (e.target.matches('input, select, textarea')) {
+        // typing a coordinate into the jump fields is not a zoom
       } else if (e.key === '+' || e.key === '=') zoomCenter(scale * 1.3);
       else if (e.key === '-') zoomCenter(scale / 1.3);
       else if (e.key === '0') fit();

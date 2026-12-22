@@ -69,6 +69,11 @@ class DetectRegion(unittest.TestCase):
                                         "north": 35.7, "east": 139.8}), "jp")
         self.assertEqual(detect_region(geo(["", "", ""]), LONDON), "gb")
 
+    def test_mongolia_is_not_read_as_china(self):
+        ulaanbaatar = {"south": 47.9, "west": 106.8, "north": 48.0, "east": 107.0}
+        self.assertIsNone(detect_region(geo(["", "", ""]), ulaanbaatar, "MN"))
+        self.assertEqual(detect_region(geo(["", "", ""]), BBOX, "CN"), "cn")
+
     def test_seoul_is_not_read_as_china(self):
         self.assertEqual(detect_region(geo(["", "", ""]),
                                        {"south": 37.4, "west": 126.9,
@@ -142,7 +147,8 @@ class DetectRussia(unittest.TestCase):
 class Profiles(unittest.TestCase):
     def test_every_map_has_a_profile_and_the_us_is_the_default(self):
         self.assertEqual(profile(None).code, "us")
-        self.assertEqual(profile("jp").code, "us")
+        self.assertEqual(profile("kr").code, "us")
+        self.assertEqual(profile("jp").code, "jp")
         self.assertEqual(profile("gb").code, "gb")
         self.assertEqual(profile("cn").code, "cn")
 

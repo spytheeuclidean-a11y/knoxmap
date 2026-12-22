@@ -359,7 +359,8 @@ def _mall_plan(plan: Plan, rng: random.Random, target: int, level: int,
                         r0 = s1 + 1
                     else:
                         r1 = s0 - 1
-                    count = max(1, n // MALL_UNIT_FRONT[1])
+                    # enough units that none is wider than the widest front
+                    count = max(1, -(-n // MALL_UNIT_FRONT[1]))
                     if n < MALL_UNIT_FRONT[0]:
                         put(s0, back[0], s1, back[1], "storage")
                         continue
@@ -672,7 +673,8 @@ def _mall_doors(plan: Plan, rng: random.Random, ground: bool) -> None:
         if not runs:
             continue
         run = runs[0][1]
-        for door in {run[min(1, len(run) - 1)], run[max(0, len(run) - 2)]}:
+        # dict, not set: the edges hold a str, so a set's order changed from run to run
+        for door in dict.fromkeys((run[min(1, len(run) - 1)], run[max(0, len(run) - 2)])):
             if door not in plan.doors:
                 plan.doors.append(door)
 

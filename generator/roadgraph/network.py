@@ -434,9 +434,11 @@ def _width_tag(tags: dict) -> float | None:
     if not raw:
         return None
     try:
-        return float(str(raw).split()[0].replace(",", ".").rstrip("m"))
+        width = float(str(raw).split()[0].replace(",", ".").rstrip("m"))
     except ValueError:
         return None
+    # "nan" and "inf" parse as floats; a width of either aborted Generate later.
+    return width if math.isfinite(width) and width > 0 else None
 
 
 def _length(pts) -> float:

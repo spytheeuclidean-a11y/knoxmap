@@ -552,9 +552,7 @@ def _clear_building_vegetation(veg: Image.Image, feats: list[OSMFeature],
 
 def _clear_road_vegetation(veg: Image.Image, landscape: Image.Image) -> None:
     """Keep trees, scrub, and grass off every rasterized road, sidewalk, rail, and water tile."""
-    import numpy as np
     from ..rail_tiles import RAIL_RULES
-    from . import native_pixels
 
     road_tuple = ((C.DARK_ASPHALT, C.MEDIUM_ASPHALT, C.LIGHT_ASPHALT,
                    C.DARKEST_ASPHALT, C.PALE_CONCRETE, C.PAVING,
@@ -565,11 +563,25 @@ def _clear_road_vegetation(veg: Image.Image, landscape: Image.Image) -> None:
                  C.BUSHES_TREES_DARK_GRASS, C.BUSHES, C.DENSE_BUSHES_GRASS,
                  C.FLOWERS, C.BOULDERS, C.ROCKS,
                  C.TREE_BIG, C.TREE_HUGE, C.TREE_GIANT, C.TREE_SMALL)
+    _clear_growth_on(veg, landscape, road_tuple, veg_tuple)
+    # Dirt is a path as often as it is bare ground: trees and grass come off
+    # it, but the rock fields and tundra scrub paint_rocks lays on bare ground
+    # (generator/rendering/fields.py) are meant to stay.
+    _clear_growth_on(veg, landscape, (C.DIRT,),
+                     tuple(c for c in veg_tuple if c not in (C.BOULDERS, C.ROCKS, C.BUSHES)))
+
+
+def _clear_growth_on(veg: Image.Image, landscape: Image.Image,
+                     ground_tuple: tuple, veg_tuple: tuple) -> None:
+    """Clear every `veg_tuple` colour from tiles whose ground is in `ground_tuple`."""
+    import numpy as np
+    from . import native_pixels
+
     if native_pixels.clear_road_vegetation(
-        veg, landscape, road_tuple, veg_tuple, C.VEG_NOTHING
+        veg, landscape, ground_tuple, veg_tuple, C.VEG_NOTHING
     ):
         return
-    road_colours = np.array(road_tuple, dtype=np.uint8)
+    road_colours = np.array(ground_tuple, dtype=np.uint8)
     veg_colours = np.array(veg_tuple, dtype=np.uint8)
     width, height = landscape.size
     for top in range(0, height, 256):
@@ -666,6 +678,79 @@ def _block_picks(mask, step: int, salt: int, chance: float):
         at = int(inside[int(at_roll[i] * len(inside))])
         row, col = divmod(i, cols)
         yield c0 + col * step + at % step, r0 + row * step + at // step, float(extra[i])
+
+
+PLAZA_PLANTER_MIN_TILES = 250
+PLAZA_PLANTER_STEP = 16
+PLAZA_PLANTER_CLEAR = 5
+
+
+def _paint_plaza_planters(veg: Image.Image, landscape: Image.Image,
+                          plaza_feats: list[OSMFeature], proj: Projector,
+                          building_bool) -> int:
+    """Break up large pedestrian plazas with small grass-and-tree planter beds."""
+    import random
+    import numpy as np
+
+    if not plaza_feats:
+        return 0
+    w, h = landscape.size
+    mask_im = Image.new("L", (w, h), 0)
+    md = ImageDraw.Draw(mask_im)
+    any_large = False
+    for feat in plaza_feats:
+        if not _is_polygon(feat):
+            continue
+        for ring in _feature_coords_px(feat, proj):
+            if len(ring) < 3:
+                continue
+            # Quick bbox area pre-filter before rasterizing
+            xs = [p[0] for p in ring]
+            ys = [p[1] for p in ring]
+            if (max(xs) - min(xs)) * (max(ys) - min(ys)) < PLAZA_PLANTER_MIN_TILES:
+                continue
+            md.polygon(ring, fill=255)
+            any_large = True
+    if not any_large:
+        return 0
+
+    plaza_mask = np.asarray(mask_im) > 0
+    if plaza_mask.sum() < PLAZA_PLANTER_MIN_TILES:
+        return 0
+    land_px = landscape.load()
+    veg_px = veg.load()
+    young = C.TREE_SMALL if tree_rules_ready() else C.TREES
+    planted = 0
+    # The grid and the seeds are in whole-map tiles, so every chunk of a
+    # chunked render puts its planters where the unchunked map does.
+    ox, oy = global_origin()
+    lo = PLAZA_PLANTER_CLEAR + 1      # the grid's phase, as it was before chunks
+    for gy in range(aligned_start(lo, oy - lo, PLAZA_PLANTER_STEP),
+                    h - PLAZA_PLANTER_CLEAR - 2, PLAZA_PLANTER_STEP):
+        for gx in range(aligned_start(lo, ox - lo, PLAZA_PLANTER_STEP),
+                        w - PLAZA_PLANTER_CLEAR - 2, PLAZA_PLANTER_STEP):
+            # Ensure the 3x3 planter and its margin lie inside C.PAVING and clear of buildings.
+            sub_plaza = plaza_mask[gy - PLAZA_PLANTER_CLEAR:gy + PLAZA_PLANTER_CLEAR + 3,
+                                   gx - PLAZA_PLANTER_CLEAR:gx + PLAZA_PLANTER_CLEAR + 3]
+            if not sub_plaza.all():
+                continue
+            if building_bool is not None and building_bool[
+                gy - 2:gy + 5, gx - 2:gx + 5
+            ].any():
+                continue
+            if not all(land_px[gx + dx, gy + dy] == C.PAVING
+                       for dy in range(-1, 4) for dx in range(-1, 4)):
+                continue
+            rng = random.Random(((gx + ox) * 73856093) ^ ((gy + oy) * 19349663) ^ 0x51A2A)
+            for dy in range(3):
+                for dx in range(3):
+                    land_px[gx + dx, gy + dy] = C.MEDIUM_GRASS
+                    if dx == 1 and dy == 1:
+                        veg_px[gx + dx, gy + dy] = young
+                    elif rng.random() < 0.65:
+                        veg_px[gx + dx, gy + dy] = rng.choice((C.FLOWERS, C.BUSHES))
+            planted += 1
+    return planted
 
 
 def _paint_parks(veg: Image.Image, landscape: Image.Image,

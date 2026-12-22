@@ -61,6 +61,7 @@ def check_compile_failures(check, work: str) -> None:
                 for cx in range(bx, x1 + 1):
                     for cy in range(by, y1 + 1):
                         (project / "lots" / f"{cx}_{cy}.lotheader").write_text("x")
+                        (project / "lots" / f"world_{cx}_{cy}.lotpack").write_text("x")
             return Proc(rc, "Cannot mix incompatible Qt library (5.15.13) with "
                             "this library (5.15.3)" if rc == -6 else "")
 
@@ -181,6 +182,7 @@ def check_compile_records(check, work: str) -> None:
         cells = {(x, y) for x in range(box[0], box[2] + 1) for y in range(box[1], box[3] + 1)}
         for lx, ly in cs.lot_files_of(cells, (70, 0)):
             (project / "lots" / f"{lx}_{ly}.lotheader").write_text("new")
+            (project / "lots" / f"world_{lx}_{ly}.lotpack").write_text("new")
         return Done()
 
     keep = {n: getattr(compiler, n) for n in ("_run_batch",)}
@@ -198,6 +200,7 @@ def check_compile_records(check, work: str) -> None:
         check(not ran, "and with nothing changed the next one starts no batch at all")
 
         (project / "lots" / "84_2.lotheader").write_text("old")
+        (project / "lots" / "world_84_2.lotpack").write_text("old")
         compiler.compile_map(str(project), batch=1, exe=str(exe), workers=1,
                              only_cells=[[0, 0, 0, 0]], fresh=True)
         check((project / "lots" / "84_2.lotheader").read_text() == "old",
@@ -315,6 +318,7 @@ def check_compile_state(check, work: str) -> None:
     for lx in range(82, 86):
         for ly in range(0, 4):
             (project / "lots" / f"{lx}_{ly}.lotheader").write_text("x")
+            (project / "lots" / f"world_{lx}_{ly}.lotpack").write_text("x")
     (project / "lots" / "84_1.lotheader").unlink()
     check(cs.batch_needs_work(project, (1, 1, 1, 1), (70, 0), (2, 2))
           and not cs.batch_needs_work(project, (0, 0, 0, 0), (70, 0), (2, 2)),

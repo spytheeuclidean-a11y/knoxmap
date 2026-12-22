@@ -91,6 +91,18 @@ class RussianSheds(unittest.TestCase):
             self.assertGreaterEqual(s.bounds[2] - s.bounds[0], 3 - 0.01)
         self.assertGreater(max(s.bounds[2] - s.bounds[0] for s in sheds), 3.5)
 
+    def test_the_setback_is_metres_at_two_metres_a_tile(self):
+        from shapely.geometry import Polygon
+        from generator.rendering.projection import Projector
+        proj2 = Projector.build(35.90, -84.00, 35.92, -83.97, 2.0)
+        made = _back_sheds({"road_minor": [road()]}, [], self.houses(), proj2, country="RU")
+        near = [Polygon([proj2.to_px(la, lo) for la, lo in f.geometry]) for f in made]
+        near = [p for p in near if p.bounds[1] * 2 > 150]
+        self.assertTrue(near)
+        for p in near:
+            # 2 m a tile: the gap behind the 162 m back wall, in metres
+            self.assertLessEqual(p.bounds[1] * 2 - 162, 14 + 2.01)
+
     def test_most_houses_get_one(self):
         houses = row(40, 14, 18, 7, 156, 162)
         self.assertGreater(len(self.sheds(houses, "RU")), 7)

@@ -291,5 +291,14 @@ class SummerStreetStandIn(unittest.TestCase):
         self.assertEqual(len(parse_tbx(render_tbx(b, "summer_street")).floors), 32)
 
 
+
+class CoreSize(unittest.TestCase):
+    def test_a_core_fits_a_footprint_as_wide_as_the_core(self):
+        import random
+        from knoxbuild import tower
+        # The core is 7 wide (service 4, hall 1, shaft 2); it was searched for as 9.
+        self.assertIsNotNone(tower.pick_core(7, 7, None, random.Random(1)))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -448,6 +448,20 @@ class WhichSource(unittest.TestCase):
                 osm.fetch_features_tiled(50.0, 5.0, 50.2, 5.3)
         self.assertIn("extract", str(ctx.exception))
 
+    def test_broken_osmium_without_io_is_not_available(self):
+        import types
+        broken = types.ModuleType("osmium")
+        with mock.patch.dict(sys.modules, {"osmium": broken, "osmium.io": None, "osmium.geom": None}):
+            self.assertFalse(extract.available())
+
+    def test_read_with_broken_osmium_raises_extract_unavailable(self):
+        import types
+        broken = types.ModuleType("osmium")
+        with mock.patch.dict(sys.modules, {"osmium": broken, "osmium.io": None, "osmium.geom": None}):
+            with self.assertRaises(extract.ExtractUnavailable) as ctx:
+                extract._read("fake.osm.pbf", [], (0, 0, 1, 1), lambda *a: None, None)
+        self.assertIn("reinstall", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

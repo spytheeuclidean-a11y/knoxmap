@@ -114,6 +114,17 @@ class RoofLayouts(unittest.TestCase):
         alone = tbx._roof_pieces(layout.roof_rects([[1] * 3 for _ in range(2)]), True, True)
         self.assertNotEqual(alone[0][0], "FlatTop")
 
+    def test_a_45_degree_chamfer_leaves_no_small_gable_beside_the_big_roofs(self):
+        # A 40x30 house with its north-east corner cut on the diagonal: the cut breaks
+        # into several rectangles, and the 5x5 one used to take a 30-degree gable
+        # of its own between two 45-degree roofs of different orientation.
+        grid = [[1 if (y >= 10 or x < 30 + y) else 0 for x in range(40)] for y in range(30)]
+        pieces = tbx._roof_pieces(layout.roof_rects(grid), True, True)
+        self.assertGreaterEqual(len(pieces), tbx.MANY_WING_RECTS)
+        small = [(k, box) for k, _d, _c, box in pieces if box[2] * box[3] < 30]
+        self.assertTrue(small, pieces)
+        self.assertEqual({k for k, _box in small}, {"FlatTop"}, small)
+
     def test_rectangular_pitched_houses_cover_full_width_without_flattop_strip(self):
         for w, h in ((6, 10), (8, 12), (10, 14), (12, 16), (13, 16)):
             with self.subTest(w=w, h=h):

@@ -485,6 +485,18 @@ class ThePictureShowsSummer(unittest.TestCase):
         from tools import render_lots
         self.assertEqual(render_lots.SUMMER_SHEETS, set(patcher.DECIDUOUS))
 
+class ARuleOfTreesAlone(unittest.TestCase):
+    def test_keeps_its_size_mix(self):
+        from worlded.patch_rules_b42_trees import rewrite_trees
+        text = ("rule\n{\n    label = Forest dense\n    tiles = [\n"
+                + "".join(f"        vegetation_trees_01_{i}\n" for i in range(8, 12))
+                + "    ]\n}\n")
+        out, _ = rewrite_trees(text)
+        sizes = {line.strip().rsplit("_", 1)[1] for line in out.splitlines()
+                 if line.strip().startswith("e_")}
+        self.assertGreater(len(sizes), 1)
+
+
 
 if __name__ == "__main__":
     unittest.main()

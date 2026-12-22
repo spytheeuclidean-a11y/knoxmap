@@ -3,7 +3,7 @@
 //! Little-endian. Names carry their length instead of a newline so any text fits.
 //!
 //! ```text
-//! "KCEL"  u32 version (1; 2 when min_z < 0)  u32 cell_x  u32 cell_y     the 256-tile cell, as in 83_2
+//! "KCEL"  u32 version (1; 2 when min_z < 0)  i32 cell_x  i32 cell_y     the 256-tile cell, as in 83_2 or -1_4
 //! i32 min_z  u32 levels                            min_z -32..31
 //! u32 names, then each: u16 length, UTF-8 bytes        tile names, any order, no repeats
 //! u32 rooms, then each: u16 length + name, i32 z, u32 rects, rects*(x y w h),
@@ -29,8 +29,8 @@ const NONE: u32 = 0xFFFF_FFFF;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct KCell {
-    pub cell_x: u32,
-    pub cell_y: u32,
+    pub cell_x: i32,
+    pub cell_y: i32,
     pub min_z: i32,
     pub rooms: Vec<Room>,
     pub buildings: Vec<Vec<u32>>,
@@ -58,8 +58,8 @@ impl KCell {
         // Below ground is version 2, so a compiler from before basements
         // refuses the file instead of writing a level the game cannot read.
         put_u32(&mut o, if self.min_z < 0 { 2 } else { 1 });
-        put_u32(&mut o, self.cell_x);
-        put_u32(&mut o, self.cell_y);
+        put_i32(&mut o, self.cell_x);
+        put_i32(&mut o, self.cell_y);
         put_i32(&mut o, self.min_z);
         put_u32(&mut o, self.squares.levels as u32);
         put_u32(&mut o, self.squares.names.len() as u32);
@@ -125,7 +125,7 @@ impl KCell {
         if version != 1 && version != 2 {
             return Err(format!("cell source version {version} is not known"));
         }
-        let (cell_x, cell_y, min_z, levels) = (r.u32()?, r.u32()?, r.i32()?, r.u32()? as usize);
+        let (cell_x, cell_y, min_z, levels) = (r.i32()?, r.i32()?, r.i32()?, r.u32()? as usize);
         if levels == 0 || levels > 64 {
             return Err(format!("{levels} levels"));
         }

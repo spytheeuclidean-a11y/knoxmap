@@ -136,13 +136,17 @@ class ClimateNormals(DatasetSource):
         if not nearest:
             return Layer(profile=None)
         weights = [1.0 / max(d, 1.0) for d, _ in nearest]
-        total = sum(weights)
 
         def avg(*keys):
-            value = 0.0
+            # A station without the value is left out, not averaged in as 0.
+            value = total = 0.0
             for weight, (_d, row) in zip(weights, nearest):
-                value += weight * float(coord(row, *keys) or 0.0)
-            return value / total
+                got = coord(row, *keys)
+                if got in (None, ""):
+                    continue
+                value += weight * float(got)
+                total += weight
+            return value / total if total else 0.0
 
         jan = avg("JAN_MEAN_TMP", "jan_mean_tmp", "MLY-TAVG-NORMAL")
         jul = avg("JUL_MEAN_TMP", "jul_mean_tmp", "MLY-TAVG-NORMAL")

@@ -108,6 +108,15 @@ test('opening a draft discards a pending map response', async () => {
   ctx.readSettings = () => ({ density: 0.2 });
   ctx.clearOpenedMap();
   assert.equal(ctx.settingsForRequest().density, 0.18);
+
+  // Leaving an opened map resets settings back to a clean slate for a new map.
+  run("currentMap = 'OldTown'; openedMap = { mapName: 'OldTown', settings: { density: 0.9 } }");
+  run("settingsMeta = { defaults: { density: 0.35 }, current: { density: 0.35 } }");
+  const rebuiltWith = [];
+  ctx.buildSettingsForm = vals => rebuiltWith.push(vals);
+  ctx.clearOpenedMap();
+  assert.equal(rebuiltWith.length, 1);
+  assert.equal(rebuiltWith[0].density, 0.35);
 });
 
 function autoWorkspace(standalone = true) {
@@ -189,4 +198,44 @@ test('Auto runs all steps for the generated map, with or without Standalone', as
     assert.deepEqual(steps, expected);
     assert.equal(field('status').className, 'success');
   }
+});
+
+test('updateMap runs outdated needs pipeline and preserves installed mod identity', async () => {
+  const { ctx } = workspace();
+  const calls = [];
+  ctx.setInterval = () => 1;
+  ctx.clearInterval = () => {};
+  ctx.setTimeout = fn => fn();
+  ctx.document.createElement = () => ({
+    className: '',
+    innerHTML: '',
+    querySelector: sel => (sel === '.bar' ? { classList: { remove: () => {} }, firstChild: { style: {} } } : { textContent: '' }),
+    remove: () => {},
+  });
+  ctx.fx = { toast: (...args) => { if (args[0] === 'bad') calls.push(args); }, problem: () => {} };
+  ctx.loadMaps = () => calls.push(['loadMaps']);
+  ctx.watchInstall = () => () => {};
+  ctx.fetch = async (url, opts = {}) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    calls.push([url, body]);
+    if (url === '/api/compile-status?map=OldTown') {
+      return { ok: true, json: async () => ({ state: 'done' }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, cells: 4 }) };
+  };
+  const li = { after: () => {} };
+  const btn = { disabled: false, textContent: 'Update', closest: () => li };
+  await ctx.updateMap({
+    mapName: 'OldTown',
+    needs: ['build', 'compile', 'install'],
+    needsLabels: ['Build', 'Compile', 'Install'],
+    settings: { density: 0.2 },
+  }, btn);
+  assert.deepEqual(calls, [
+    ['/api/buildings', { mapName: 'OldTown', settings: { density: 0.2 } }],
+    ['/api/compile', { mapName: 'OldTown' }],
+    ['/api/compile-status?map=OldTown', null],
+    ['/api/install', { mapName: 'OldTown' }],
+    ['loadMaps'],
+  ]);
 });

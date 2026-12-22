@@ -33,11 +33,14 @@ class DropOnRoads(unittest.TestCase):
         beside = box(-1_000_000_002, 130, y + 12, 142, y + 24)    # behind the pavement
         mapped = box(5, 150, y - 6, 162, y + 6)                   # OSM's own: never dropped
         infill = box(-2_000_000_001, 170, y - 6, 182, y + 6)      # infill checks itself
-        feats = [across, beside, mapped, infill]
+        drawn = box(-3, 190, y - 2, 202, y + 2)                   # the mapper's own: kept
+        first = box(-1_000_000_000, 210, y - 2, 222, y + 2)       # Overture's first id
+        feats = [across, beside, mapped, infill, drawn, first]
         kept, dropped = _drop_on_roads({"road_minor": [road()]}, feats, PROJ)
-        self.assertEqual(dropped, 1)
+        self.assertEqual(dropped, 2)
         self.assertNotIn(across, kept)
-        self.assertEqual(len(kept), 3)
+        self.assertNotIn(first, kept)
+        self.assertIn(drawn, kept)
 
     def test_nothing_changes_without_roads(self):
         feats = [box(-1_000_000_001, 100, 100, 112, 112)]

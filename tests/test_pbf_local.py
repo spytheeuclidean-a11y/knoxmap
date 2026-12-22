@@ -63,6 +63,16 @@ class TheCheck(Temp):
         self.assertFalse(result["ok"])
         self.assertTrue(any("buildings" in p for p in result["problems"]))
 
+    def test_a_file_that_breaks_off_is_called_truncated(self):
+        path = self.build()
+        with open(path, "rb") as f:
+            data = f.read()
+        with open(path, "wb") as f:
+            f.write(data[:-10])
+        result = pbfcheck.check(path)
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("breaks off" in p for p in result["problems"]), result["problems"])
+
     def test_a_file_with_no_roads_is_refused(self):
         result = pbfcheck.check(self.build(roads=False))
         self.assertTrue(any("roads" in p for p in result["problems"]))

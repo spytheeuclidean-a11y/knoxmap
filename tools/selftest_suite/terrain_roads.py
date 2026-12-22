@@ -455,3 +455,37 @@ def check_trees_are_trees(check) -> None:
     check(len(spread) >= 6, f"and they come in every size the game has "
                             f"({sorted(spread)})")
 
+
+def check_plaza_planters(check) -> None:
+    """Non-square plazas must not raise IndexError from swapped PixelAccess coords.
+
+    _paint_plaza_planters once indexed land_px[gy + dy, gx + dx] instead of
+    [gx + dx, gy + dy], which crashed with IndexError on non-square chunks
+    (E-8252EF) and checked transposed coordinates on square ones.
+    """
+    import numpy as np
+    from generator.osm import OSMFeature
+    from generator.rendering.projection import Projector
+    from generator.rendering.vegetation import _paint_plaza_planters
+
+    cases = [
+        ("taller", -34.60, -58.40, -34.595, -58.399),
+        ("wider", -34.60, -58.40, -34.599, -58.395),
+    ]
+    for label, s, w_lon, n, e_lon in cases:
+        proj = Projector.build(s, w_lon, n, e_lon, meters_per_tile=1.0)
+        plaza = OSMFeature(
+            osm_id=1,
+            kind="way",
+            tags={"highway": "pedestrian", "area": "yes"},
+            geometry=[(s, w_lon), (s, e_lon), (n, e_lon), (n, w_lon), (s, w_lon)],
+        )
+        veg = Image.new("RGB", (proj.width, proj.height), C.VEG_NOTHING)
+        landscape = Image.new("RGB", (proj.width, proj.height), C.PAVING)
+        building_bool = np.zeros((proj.height, proj.width), dtype=bool)
+        planted = _paint_plaza_planters(veg, landscape, [plaza], proj, building_bool)
+        check(planted > 0,
+              f"{label} non-square plaza ({proj.width}x{proj.height}) gets planters "
+              f"without IndexError (planted {planted})")
+
+

@@ -747,6 +747,11 @@ def api_install():
     map_dir = _map_dir(data.get("mapName", ""))
     if map_dir is None:
         return jsonify({"error": "Unknown map."}), 404
+    from web.jobs import _COMPILE
+    if _COMPILE.get(map_dir.name, {}).get("state") in ("running", "stopping"):
+        # The copy would take whatever cells the compile has written so far.
+        return jsonify({"error": "This map is still compiling. Wait for it to finish, "
+                                 "then install."}), 409
     # A map moved since it was compiled would ship cells named for where it
     # used to be and a paper map pointing where it is now, which is a map the
     # game loads as two halves of different places.

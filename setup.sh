@@ -40,8 +40,13 @@ if ! "$PY" -c 'import xml.etree.ElementTree, xml.sax.saxutils, zlib, hashlib, zi
   echo "    sudo pacman -S python                                 # Arch"
   echo "    sudo dnf install python3 python3-libs                 # Fedora"
   echo "What is missing:"
-  "$PY" -c 'import importlib.util as u; print("
-".join("    " + n for n in ("xml.etree.ElementTree", "xml.sax.saxutils", "zlib", "hashlib", "zipfile", "tarfile", "ssl", "ctypes") if u.find_spec(n) is None))' 2>/dev/null || true
+  "$PY" -c '
+import importlib
+for n in ("xml.etree.ElementTree", "xml.sax.saxutils", "zlib", "hashlib", "zipfile", "tarfile", "ssl", "ctypes"):
+    try:
+        importlib.import_module(n)
+    except Exception:
+        print("    " + n)' 2>/dev/null || true
   exit 1
 fi
 

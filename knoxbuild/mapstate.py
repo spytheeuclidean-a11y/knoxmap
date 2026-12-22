@@ -28,19 +28,14 @@ STAGES = ("generate", "build", "compile", "install")
 # anything older is redone by that step - and by the ones after it, since each
 # works on what the one before produced.
 CHANGED_IN = {
-    # 1.3.6: houses where the map has only an address, trees and scrub over
-    # open country, military sites read from military=* as well as landuse.
-    "generate": "1.3.6",
-    # 1.3.9: every wall carries a cut-out for every window style, so a window
-    # has a wall behind it. 1.3.6: rows of shops cut into their units, rooms
-    # small enough for the game to fill every container in them, police
-    # stations, libraries and fire stations, headstones in the churchyards, a
-    # place of its own in the world so two maps can be installed at once.
-    "build": "1.3.9",
-    # 1.3.1: the project is repaired before compiling.
-    "compile": "1.3.1",
-    # 1.3.6: the old map's cells are cleared out before the new ones go in.
-    "install": "1.3.6",
+    # 1.8.7.0: regional terrain/road/vegetation & WorldCover improvements.
+    "generate": "1.8.7.0",
+    # 1.8.7.4: regional profiles, interiors, Russian/UK polish, and roof/yard updates.
+    "build": "1.8.7.4",
+    # 1.8.5.0: multi-worker lot compile and Build 42 packaging fixes.
+    "compile": "1.8.5.0",
+    # 1.8.5.0: mod.info dependency detection and clean cell replacement.
+    "install": "1.8.5.0",
 }
 # What each step is called in the window, for the message.
 LABELS = {"generate": "Generate map", "build": "Build", "compile": "Compile",
@@ -59,11 +54,25 @@ def _path(map_dir: str) -> str:
 
 def read(map_dir: str) -> dict:
     try:
-        with open(_path(map_dir), encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
+        return _read_to_change(map_dir)
     except (OSError, ValueError):
         return {}
+
+
+def _read_to_change(map_dir: str) -> dict:
+    """The state, for a caller about to write it back. A file that is there
+    but cannot be opened right now (locked by a virus scanner) raises OSError
+    instead of reading as empty: writing {} plus one record over it would lose
+    every other stage and the installed mod's folder. A file that opens but is
+    not JSON is beyond saving, and is written over."""
+    try:
+        with open(_path(map_dir), encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def stamp(map_dir: str, stage: str, version: str | None = None,
@@ -77,7 +86,10 @@ def stamp(map_dir: str, stage: str, version: str | None = None,
     if version is None:
         import knoxlog
         version = knoxlog.version()
-    state = read(map_dir)
+    try:
+        state = _read_to_change(map_dir)
+    except OSError:
+        return
     stages = state.setdefault("stages", {})
     stages[stage] = {"version": version, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
     if took is not None and took > 0:
@@ -107,7 +119,10 @@ def took(map_dir: str, stage: str) -> float | None:
 def record_install(map_dir: str, mod_root: str, mod_id: str, title: str = "") -> None:
     """Remember which mod folder this map was installed into, so the window can
     show it, check it is current and take it out again."""
-    state = read(map_dir)
+    try:
+        state = _read_to_change(map_dir)
+    except OSError:
+        return
     state["installed"] = {"modRoot": mod_root, "modId": mod_id, "title": title,
                           "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
     try:
@@ -128,7 +143,10 @@ def installed(map_dir: str) -> dict | None:
 
 
 def forget_install(map_dir: str) -> None:
-    state = read(map_dir)
+    try:
+        state = _read_to_change(map_dir)
+    except OSError:
+        return
     if state.pop("installed", None) is None:
         return
     try:
@@ -185,6 +203,8 @@ def needs(map_dir: str) -> list[str]:
         ran = stages.get(stage)
         if ran is None:
             continue                   # never done; not out of date either
+        if ran.get("version") == "unknown":
+            continue                   # a checkout with no CHANGELOG ran it; no telling, so no rerun
         if _parse(ran.get("version", "0")) < _parse(CHANGED_IN[stage]):
             out.append(stage)
     return out

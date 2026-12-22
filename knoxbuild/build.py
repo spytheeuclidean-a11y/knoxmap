@@ -394,7 +394,8 @@ def row_units(fp, special: str | None, btag: str, n_uses: int,
         unit = max(1, int(round(frontage / metres_per_tile)))
         # split_at drops any piece under MIN_ROOM_SIDE, so a 3.5 m cut at a
         # metre a tile (4 tiles) would drop them all; RU holds the cut to a
-        # room's width instead. GB keeps its 5 m cut exactly as it was.
+        # room's width instead. GB keeps its 5 m cut, except that split_row
+        # never cuts a unit narrower than a room (a short row gets wider units).
         return _cut_big(split_row(fp, unit,
                                   min_unit=MIN_ROOM_SIDE if region == "ru" else 1),
                         metres_per_tile, max_side)
@@ -947,9 +948,10 @@ def _pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
                   if _project_russia_ready() else None)
         if church:
             return church
-    # A Russian block is built from the ru pool, not the apartment's own walls.
+    # A Russian or Italian block is built from its region's pool, not the
+    # apartment's own walls.
     if (kind and (kind in C.SPECIAL_STYLES or kind in STATION_KINDS)
-            and not (region == "ru" and kind == "apartment")):
+            and not (region in ("ru", "it") and kind == "apartment")):
         all_variants = wall_variants(kind)
         if use_melos:
             pool = [v for v in all_variants if "melos_tiles_walls_" in v.get("name", "")]
@@ -977,6 +979,16 @@ def _pick_style(kind: str | None, tile_x: int, tile_y: int, rng,
         # Dated ones too: a Victorian terrace is brick as well.
         from . import regional
         styles = regional.gb_house_styles()
+    elif region == "jp":
+        from . import regional
+        styles = regional.jp_house_styles(levels=levels)
+    elif region == "it":
+        from . import regional
+        styles = regional.it_house_styles()
+        if kind == "apartment":
+            # A palazzo: the Italian walls, roof and shutters over the
+            # apartment's own shop fronts, floors and storey windows.
+            styles = [{**C.SPECIAL_STYLES["apartment"], **s} for s in styles]
     elif region == "ru":
         from . import regional
         styles = regional.ru_house_styles(kind, levels)
@@ -1317,7 +1329,11 @@ def _write_cache(out_dir: str, code: str, entries: dict) -> None:
             json.dump({"code": code, "buildings": entries}, f)
         os.replace(tmp, os.path.join(out_dir, CACHE_FILE))
     except OSError:
-        pass          # no cache means the next build lays everything out again
+        # no cache means the next build lays everything out again
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 # Buildings handed to a worker at a time. The jobs come largest first, so small
@@ -1994,7 +2010,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           levels, measured = building_levels(tags, special, fp.tiles,
                                              style_rng, here,
                                              metres_per_tile=metres_per_tile,
-                                             region=region)
+                                             region=regional.table_key(region, country))
           if measured:
               from_osm += 1
           elif nearby is not None and (special or "house") in FOLLOWS_NEIGHBOURS:
@@ -2034,9 +2050,18 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           local_density = context.density(cx, cy)
           profile = BuildingProfile.infer(tags, special, local_density, real_m2,
                                           levels, seed + i * 31)
-          if region == "gb" and (special or "house") == "house":
-              profile = replace(profile, garage_share=regional.GB_GARAGE_SHARE,
-                                narrow_stairs=True)
+          if region == "gb":
+              profile = replace(profile, region="gb")
+              if (special or "house") == "house":
+                  profile = replace(profile, garage_share=regional.GB_GARAGE_SHARE,
+                                    narrow_stairs=True)
+          elif region == "jp":
+              profile = replace(profile, region="jp")
+              if (special or "house") == "house":
+                  profile = replace(profile, garage_share=regional.JP_GARAGE_SHARE,
+                                    narrow_stairs=True)
+          elif region == "it":
+              profile = replace(profile, region="it")
           if region == "ru" and special == "apartment" and not hotel:
               profile = replace(profile, classic_fallback=sections_asked)
               if profile.apartment_balconies is None:
@@ -2803,6 +2828,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     if region:
         print(f"  region style         : {region}"
               + (" (flat roofs, masonry blocks, taller housing)" if region == "cn"
+                 else " (compact masonry/timber, narrow stairs, shop-houses)" if region == "jp"
+                 else " (render, brick and stone under clay roofs, shutters)" if region == "it"
                  else " (built the default way for now)"))
     print(f"  too small (<{min_size})     : {skipped['small']}")
     if split_large or skipped["large"]:

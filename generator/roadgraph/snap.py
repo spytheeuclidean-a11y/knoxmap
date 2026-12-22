@@ -1084,19 +1084,92 @@ def _dist_field(line, gx, gy, far):
     return out
 
 
+_LINE_FIELDS_PROC = None
+
+
+def _read_exact(fh, n: int) -> bytes:
+    chunks = []
+    left = n
+    while left > 0:
+        chunk = fh.read(left)
+        if not chunk:
+            raise EOFError("short read from knoxroute --line-fields")
+        chunks.append(chunk)
+        left -= len(chunk)
+    return b"".join(chunks)
+
+
+def _line_fields_native(pts, x0: int, y0: int, w: int, h: int, far: float):
+    """Compute (dist, way) arrays via persistent knoxroute --line-fields, or None."""
+    global _LINE_FIELDS_PROC
+    import atexit
+    import os
+    import struct
+    import subprocess
+    if os.environ.get("KNOXMAP_LINE_FIELDS") == "python" or w * h < 4096:
+        return None
+    from . import rustsearch
+    binary = rustsearch.exe()
+    if binary is None:
+        return None
+    if _LINE_FIELDS_PROC is None or _LINE_FIELDS_PROC.poll() is not None:
+        try:
+            _LINE_FIELDS_PROC = subprocess.Popen(
+                [binary, "--line-fields"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            atexit.register(lambda: _LINE_FIELDS_PROC.kill() if _LINE_FIELDS_PROC and _LINE_FIELDS_PROC.poll() is None else None)
+        except OSError:
+            _LINE_FIELDS_PROC = None
+            return None
+
+    payload = bytearray(b"KLF1")
+    payload += struct.pack("<iiIIdI", x0, y0, w, h, float(far), len(pts))
+    for px, py in pts:
+        payload += struct.pack("<dd", float(px), float(py))
+    n = w * h
+    try:
+        _LINE_FIELDS_PROC.stdin.write(payload)
+        _LINE_FIELDS_PROC.stdin.flush()
+        magic = _read_exact(_LINE_FIELDS_PROC.stdout, 4)
+        if magic != b"KLF1":
+            raise RuntimeError("bad magic from knoxroute --line-fields")
+        buf = _read_exact(_LINE_FIELDS_PROC.stdout, 16 * n)
+    except (OSError, EOFError, RuntimeError):
+        try:
+            _LINE_FIELDS_PROC.kill()
+        except OSError:
+            pass
+        _LINE_FIELDS_PROC = None
+        return None
+    dist = np.frombuffer(buf, dtype="<f8", count=n, offset=0).reshape((h, w)).copy()
+    way = np.frombuffer(buf, dtype="<f8", count=n, offset=8 * n).reshape((h, w)).copy()
+    return dist, way
+
+
 def _search_fields(pts, s, g, wide, run_min, town, band_town, alpha_town, free_town, near, road_w):
     """Prepare the cost window once for the heuristic retries of a single route."""
     started = time.perf_counter()
     road_w = road_w or run_min
     pts = [s] + list(pts[1:-1]) + [g]
-    line = shapely.LineString(pts)
     far = (BAND_OPEN if town is not None else band_town) * wide
     x0 = int(math.floor(min(p[0] for p in pts) - far - 2))
     y0 = int(math.floor(min(p[1] for p in pts) - far - 2))
     x1 = int(math.ceil(max(p[0] for p in pts) + far + 2))
     y1 = int(math.ceil(max(p[1] for p in pts) + far + 2))
+    w, h = x1 - x0 + 1, y1 - y0 + 1
     gx, gy = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1))
-    dist = _dist_field(line, gx, gy, far)
+    native = _line_fields_native(pts, x0, y0, w, h, far)
+    if native is not None:
+        dist, way = native
+        line = None
+    else:
+        line = shapely.LineString(pts)
+        dist = _dist_field(line, gx, gy, far)
+        way = None
     if town is None:
         band, alpha, free = band_town * wide, alpha_town, free_town
     else:
@@ -1154,15 +1227,18 @@ def _search_fields(pts, s, g, wide, run_min, town, band_town, alpha_town, free_t
     # Only the corners within the band can be stepped on (past it the cost is
     # inf, and nothing reads those), and on a long road they are a fraction of
     # the window: read the line's way for those corners alone.
-    way = np.zeros(gx.shape)
-    flat = np.nonzero(dist <= band)
-    if flat[0].size:
-        px, py = gx[flat], gy[flat]
-        along = shapely.line_locate_point(line, shapely.points(px, py))
-        p0 = shapely.line_interpolate_point(line, np.maximum(along - 2.0, 0.0))
-        p1 = shapely.line_interpolate_point(line, np.minimum(along + 2.0, line.length))
-        way[flat] = np.degrees(np.arctan2(shapely.get_y(p1) - shapely.get_y(p0),
-                                          shapely.get_x(p1) - shapely.get_x(p0))) % 360
+    if way is None:
+        way = np.zeros(gx.shape)
+        flat = np.nonzero(dist <= band)
+        if flat[0].size:
+            px, py = gx[flat], gy[flat]
+            along = shapely.line_locate_point(line, shapely.points(px, py))
+            p0 = shapely.line_interpolate_point(line, np.maximum(along - 2.0, 0.0))
+            p1 = shapely.line_interpolate_point(line, np.minimum(along + 2.0, line.length))
+            way[flat] = np.degrees(np.arctan2(shapely.get_y(p1) - shapely.get_y(p0),
+                                              shapely.get_x(p1) - shapely.get_x(p0))) % 360
+    else:
+        way = np.where(dist <= band, way, 0.0)
 
     STATES["fields"] += time.perf_counter() - started
     return x0, y0, x1, y1, weight, way, run_here, cdens, occw, turnable, jog_on

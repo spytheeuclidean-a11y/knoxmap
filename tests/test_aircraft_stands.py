@@ -80,6 +80,21 @@ class WhereAnAircraftStands(unittest.TestCase):
         self.assertEqual(sites[0]["area_tiles"], 160000)
 
 
+class AHoleInTheApron(unittest.TestCase):
+    def test_no_aircraft_stands_in_a_hole(self):
+        outer, hole = square(0, 0, 200, 200), square(60, 60, 140, 140)
+        sites = aircraft.apron_spots([outer], [], 2.0, holes=[[hole]], limit=500)
+        spots = [p for site in sites for p in site["spots"]]
+        self.assertTrue(spots)
+        self.assertFalse([p for p in spots if 60 < p[0] < 140 and 60 < p[1] < 140])
+
+    def test_polygons_keep_their_holes_apart(self):
+        geometry = {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]],
+                                                       [[0.2, 0.2], [0.3, 0.2], [0.2, 0.2]]]}
+        (outer, inner), = aircraft._polygons(geometry)
+        self.assertEqual(len(inner), 1)
+
+
 class TheLuaItWrites(unittest.TestCase):
     def sites(self):
         return aircraft.apron_spots([square(0, 0, 200, 200)], [], 2.0)

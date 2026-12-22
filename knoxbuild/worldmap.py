@@ -70,7 +70,7 @@ RAIL_WIDTH_M = 4.0
 
 def _on_paper(cat: str, tags: dict) -> bool:
     """Whether a way of road class `cat` is drawn on the paper map."""
-    if cat == "paved_path":
+    if cat in ("paved_path", "pedestrian"):
         return False
     return not (cat == "road_service"
                 and (tags.get("service") or "").lower() in MINOR_SERVICE)
@@ -410,23 +410,28 @@ def _write_worldmap(path: str, features: list[tuple[Polygon, str, str]],
                 for part in _parts(clipped):
                     if part.area < 1:
                         continue
-                    ring = list(part.exterior.coords)[:-1]
-                    pts = "\n".join(
-                        f'     <point x="{round(x - x0)}" y="{round(y - y0)}"/>'
-                        for x, y in ring)
+                    # The outline, then each hole: a lake's island, a park's pond.
+                    rings = [part.exterior] + [r for r in part.interiors
+                                               if Polygon(r).area >= 1]
+                    coords = "".join(
+                        '    <coordinates>\n' + "\n".join(
+                            f'     <point x="{round(x - x0)}" y="{round(y - y0)}"/>'
+                            for x, y in list(r.coords)[:-1]) + '\n    </coordinates>\n'
+                        for r in rings)
                     by_cell.setdefault((cx, cy), []).append(
                         '  <feature>\n   <geometry type="Polygon">\n'
-                        f'    <coordinates>\n{pts}\n    </coordinates>\n'
+                        f'{coords}'
                         '   </geometry>\n   <properties>\n'
                         f'    <property name="{key}" value={quoteattr(value)}/>\n'
                         '   </properties>\n  </feature>')
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
+    with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as f:
         f.write('<?xml version="1.0" encoding="UTF-8"?>\n<world version="1.0">\n')
         for (cx, cy) in sorted(by_cell, key=lambda c: (c[1], c[0])):
             f.write(f' <cell x="{ox + cx}" y="{oy + cy}">\n')
             f.write("\n".join(by_cell[(cx, cy)]))
             f.write("\n </cell>\n")
         f.write("</world>\n")
+    os.replace(path + ".tmp", path)      # never a half-written map
     return len(by_cell)
     
 def _street_pieces(coords: list, most: int = MAX_STREET_POINTS) -> list[list]:
@@ -447,7 +452,7 @@ def _write_streets(path: str, streets: dict[str, list[tuple[LineString, float]]]
     """One entry per continuous stretch of each named street."""
     ox, oy = origin()[0] * CELL, origin()[1] * CELL
     count = 0
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
+    with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as f:
         f.write('<streets version="1">\n')
         for name in sorted(streets):
             pieces = streets[name]
@@ -467,4 +472,5 @@ def _write_streets(path: str, streets: dict[str, list[tuple[LineString, float]]]
                             f'        <points>\n{pts}\n        </points>\n    </street>\n')
                     count += 1
         f.write("</streets>\n")
+    os.replace(path + ".tmp", path)
     return count

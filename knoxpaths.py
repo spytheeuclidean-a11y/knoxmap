@@ -67,11 +67,33 @@ def _write_config(config: dict) -> None:
     os.replace(tmp, CONFIG_PATH)
 
 
+def _config_to_change() -> dict:
+    """The settings, for a caller about to write them back.
+
+    load_config() reads an unreadable file as {}, and writing {} plus one key
+    over it lost the game's folder and everything Setup had found. So a file
+    that cannot be opened raises (it is locked, not empty), and one that is
+    not JSON is moved aside where it can still be mended by hand."""
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except ValueError:
+        aside = CONFIG_PATH.with_name(CONFIG_PATH.name + ".damaged")
+        try:
+            os.replace(CONFIG_PATH, aside)
+        except OSError:
+            pass
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def update_config(changes: dict) -> dict:
     """Set these keys, keeping every other, and return the settings as written.
     Unlike save_config() a False or empty value is stored as it is."""
     with _CONFIG_LOCK:
-        config = load_config()
+        config = _config_to_change()
         config.update(changes)
         _write_config(config)
         return config
@@ -79,7 +101,7 @@ def update_config(changes: dict) -> dict:
 
 def save_config(values: dict) -> None:
     with _CONFIG_LOCK:
-        config = load_config()
+        config = _config_to_change()
         config.update({k: str(v) for k, v in values.items() if v})
         _write_config(config)
 
@@ -930,7 +952,7 @@ ERIKAS_TILES_WORKSHOP_ID = "3346506593"
 ERIKAS_TILES_MOD_ID = "Erikas_Tiles"
 MELOS_TILES_WORKSHOP_ID = "2879745353"
 MELOS_TILES_MOD_ID = "melos_tiles_for_miles_pack"
-PROJECT_RUSSIA_WORKSHOP_ID = "3832384016"
+PROJECT_RUSSIA_WORKSHOP_ID = "3850712463"
 PROJECT_RUSSIA_MOD_ID = "projectrussia_tiles_b42"
 WINGSMITH_WORKSHOP_ID = "3822736282"
 WINGSMITH_MOD_ID = "Wingsmith"

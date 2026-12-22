@@ -77,6 +77,11 @@ class Tiers(unittest.TestCase):
         self.assertEqual(levels_for("installation", 500, 10 ** 7, 8), 8)
         self.assertEqual(levels_for("installation", 500, 10 ** 7, 40), 32)
 
+    def test_levels_keep_to_a_depth_cap_of_one(self):
+        self.assertEqual(levels_for("large", 3_000, 0, 1), 1)
+        self.assertEqual(levels_for("installation", 500, 0, 1), 1)
+        self.assertEqual(levels_for("installation", 500, 10 ** 7, 1), 1)
+
 
 class Reserving(unittest.TestCase):
     def test_underground_squares_are_taken_once(self):

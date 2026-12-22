@@ -460,7 +460,7 @@ def assign_converted_maps(pzw: Path) -> int:
 
 WORLD_CELL = 300      # tiles in one cell of the world, as the .pzw counts them
 LOT_CELL = 256        # tiles in one compiled lot file
-LOT_FILE = re.compile(r"^(?:world_|chunkdata_)?(\d+)_(\d+)\.(?:lotheader|lotpack|bin)$")
+LOT_FILE = re.compile(r"^(?:world_|chunkdata_)?(-?\d+)_(-?\d+)\.(?:lotheader|lotpack|bin)$")
 
 
 def world_extent(pzw: Path) -> tuple[int, int, int, int]:
@@ -563,6 +563,13 @@ def clear_stale(project: Path) -> None:
     if written and min(p.stat().st_mtime for p in written) < inputs:
         for p in written:
             p.unlink()
+    # A run stopped mid-cell leaves its .lotheader with no (or an empty)
+    # .lotpack, and the CLI skips any cell that has a header: drop the header
+    # so the cell is done again.
+    for head in (lots.glob("*.lotheader") if lots.is_dir() else []):
+        pack = lots / f"world_{head.stem}.lotpack"
+        if not pack.is_file() or pack.stat().st_size == 0:
+            head.unlink(missing_ok=True)
     converted = list(tmx.glob("*.tmx")) if tmx.is_dir() else []
     if converted and min(p.stat().st_mtime for p in converted) < terrain:
         for p in converted:
@@ -781,7 +788,23 @@ def _why(proc) -> str:
     lines = (proc.stderr or proc.stdout or "").strip().splitlines()
     said = [ln for ln in lines
             if re.search(r"CRITICAL|ERROR|FATAL|Could not|failed", ln)]
-    return " | ".join((said or lines)[-3:])
+    if said or lines:
+        return " | ".join((said or lines)[-3:])
+    return knoxlog.explain_exit(proc.returncode)
+
+
+_LOADER_EXIT_MESSAGES = {
+    -1073741511: ("PZWorldEd_cli could not start because a DLL entry point was not found "
+                  "(0xC0000139). This usually means PZWorldEd_cli.exe does not match the "
+                  "DLLs in PZ Mapping Tools/bin. Run Setup again to reinstall matching tools."),
+    3221225785: ("PZWorldEd_cli could not start because a DLL entry point was not found "
+                 "(0xC0000139). This usually means PZWorldEd_cli.exe does not match the "
+                 "DLLs in PZ Mapping Tools/bin. Run Setup again to reinstall matching tools."),
+    -1073741515: ("PZWorldEd_cli could not start because a required DLL is missing "
+                  "(0xC0000135). Run Setup again to repair PZ Mapping Tools."),
+    3221225781: ("PZWorldEd_cli could not start because a required DLL is missing "
+                 "(0xC0000135). Run Setup again to repair PZ Mapping Tools."),
+}
 
 
 # Each WorldEd process peaks around a gigabyte on a 4x4 batch (see COMPILE_BATCH
@@ -1051,14 +1074,14 @@ def compile_rust(project_dir: str, on_progress=None, should_stop=None, workers: 
             from tools import native_source
             from knoxbuild.bitmaps import _bmp_header
 
-            def _plain_24bit_pair(paths) -> bool:
+            def _plain_bmp_pair(paths) -> bool:
                 dims = None
                 for image in paths:
                     head = _bmp_header(str(image))
-                    if not head or len(head) < 5 or head[3] != 24:
+                    if not head or len(head) < 5 or head[3] not in (8, 24, 32):
                         return False
-                    w, h, _bu, _bpp, offset = head
-                    stride = (3 * w + 3) & ~3
+                    w, h, _bu, bpp, offset = head
+                    stride = ((bpp // 8) * w + 3) & ~3
                     try:
                         if os.path.getsize(image) < offset + stride * h:
                             return False
@@ -1074,7 +1097,7 @@ def compile_rust(project_dir: str, on_progress=None, should_stop=None, workers: 
             # their existing Python/Pillow source reader.
             images = tuple(project / f"{project.name}{suffix}.bmp" for suffix in ("", "_veg"))
             native = (os.environ.get("KNOXMAP_SOURCE_WORKER") != "python"
-                      and _plain_24bit_pair(images)
+                      and _plain_bmp_pair(images)
                       and native_source.supported(exe))
             cache.native_exe = exe if native else None
             make_map_source(str(project), str(src), seams=True, workers=workers, should_stop=should_stop,
@@ -1115,7 +1138,7 @@ def compile_rust(project_dir: str, on_progress=None, should_stop=None, workers: 
             if total:
                 for f in out.iterdir():
                     os.replace(f, lots / f.name)
-            outputs = compile_cells.lot_hashes(lots)
+            outputs = compile_cells.lot_hashes(lots, exe)
             cache.save(src, outputs)
             cells = len(outputs) // 3
             if on_progress:
@@ -1304,6 +1327,9 @@ def compile_map(project_dir: str, batch: int = 4, exe: str | None = None,
                         project.name, run, i, total, eased, throttle.start)
                 # Not this batch's fault, and every other batch would go the
                 # same way: stop now and say what to do about it.
+                loader_msg = _LOADER_EXIT_MESSAGES.get(proc.returncode)
+                if loader_msg:
+                    raise RuntimeError(f"Compile cannot run on this system: {loader_msg}")
                 trouble = knoxpaths.qt_trouble((proc.stderr or "") + (proc.stdout or ""))
                 if trouble:
                     raise RuntimeError(f"Compile cannot run on this system: {trouble}.")
@@ -1421,6 +1447,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Compile failed: {exc}", file=sys.stderr)
         return 1
     print(f"compiled {total} cells into {args.project_dir}/lots")
+    holes = failed_cells(args.project_dir)
+    if holes:
+        # A script must not take a map with holes in it for a finished one.
+        print(f"{len(holes)} batch(es) could not be compiled; see {FAILURES_FILE}",
+              file=sys.stderr)
+        return 2
     return 0
 
 

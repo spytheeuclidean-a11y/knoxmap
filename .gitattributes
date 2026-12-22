@@ -35,5 +35,12 @@ package.json export-ignore
 package-lock.json export-ignore
 eslint.config.js export-ignore
 
+# The roadmap page is a website, published by GitHub Pages from main/docs.
+# It is 1.9 MB of map, logo and video that the app itself never opens, and
+# an update deletes and rewrites everything the manifest lists, so shipping
+# it would cost every player that much on every update for a page they
+# would read in a browser.
+docs/roadmap export-ignore
+
 # Pull request comparison figures are review material.
 docs/images/mapped-building-layouts export-ignore

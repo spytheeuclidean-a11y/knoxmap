@@ -305,7 +305,8 @@ def main(argv: list[str]) -> int:
             by_pack.setdefault(pack, set()).update(floating)
 
     found: set = set()
-    for pack in sorted(by_pack):
+    # A 2x pack first: a sheet found in a 1x pack is not looked for again.
+    for pack in sorted(by_pack, key=lambda p: ("2x" not in p, p)):
         names = by_pack[pack] - found
         if not names:
             continue

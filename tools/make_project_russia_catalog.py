@@ -1,4 +1,4 @@
-"""Build ``knoxbuild/data/project_russia_catalog.json.gz`` from Project Russia Tiles (workshop 3832384016).
+"""Build ``knoxbuild/data/project_russia_catalog.json.gz`` from Project Russia Tiles (workshop 3850712463).
 
 The mod is 604 MB and mostly not Russian: it bundles asian-style, Dylan's, SimonMD's and
 placeholder_perts' packs. What goes in the catalog is decided by hand, from contact sheets of

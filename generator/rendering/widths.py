@@ -17,10 +17,9 @@ ROAD_WIDTHS_M = {
     "road_medium": 8.0,
     "road_minor": 6.0,
     "road_service": 3.5,
-    # A pedestrian zone is as wide as the square it paves, not as wide as
-    # a lane; mapped as lines with no area round them, this is what fills
-    # the space between the buildings.
-    "pedestrian": 9.0,
+    # A pedestrian street is paved wall to wall like a narrow high street,
+    # while squares/plazas (area=yes / place=square) keep their own polygon fill.
+    "pedestrian": 6.0,
     "dirt_path": 2.5,
     "paved_path": 2.5,
     "pier": 3.0,
@@ -157,7 +156,8 @@ def _way_width_m(feat: OSMFeature, cat: str) -> float:
     return base
 
 
-def _road_markings(feat: OSMFeature, cat: str) -> list[tuple[str, float]]:
+def _road_markings(feat: OSMFeature, cat: str,
+                   country: str | None = None) -> list[tuple[str, float]]:
     """(color, offset in metres) for lane markings across a road centerline."""
     # A runway has one marking and it is not a lane divider: the dashed white
     # line down the middle that the game's own airfield has. Lane counting
@@ -189,7 +189,9 @@ def _road_markings(feat: OSMFeature, cat: str) -> list[tuple[str, float]]:
         return [("white", -width / 2 + lane_width * lane)
                 for lane in range(1, lanes)]
 
-    markings = [("yellow", 0.0)]
+    # European (Italian) two-way roads use white centre lines, not US yellow.
+    centre_colour = "white" if (country or "").upper() in ("IT", "SM", "VA") else "yellow"
+    markings = [(centre_colour, 0.0)]
     lanes_per_direction = lanes // 2
     if lanes >= 4:
         for lane in range(1, lanes_per_direction):

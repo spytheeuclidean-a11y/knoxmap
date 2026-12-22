@@ -96,6 +96,10 @@ class AreaIndex:
                     items.append((part, props))
         return cls(items)
 
+    def pier_shapes(self) -> list:
+        """The pier decks, as painted (generator/structures.py pier_areas)."""
+        return [shape for shape, props in self._items if props.get("category") == "pier"]
+
     def dacha_shapes(self) -> list:
         """Polygons mapped landuse=allotments or garden: the ground a dacha settlement stands on."""
         return [shape for shape, props in self._items

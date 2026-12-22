@@ -71,6 +71,13 @@ class Vignettes(unittest.TestCase):
             self.assertEqual(int(occupied[:, :100].sum()), 0)
             self.assertEqual(int(occupied[:, 104:].sum()), 0)
 
+    def test_a_wide_road_is_closed_across_its_whole_width(self):
+        with TemporaryDirectory() as directory:
+            occupied, _p, _counts, _bdir = self._place(directory, [(100, 0, 109, 199)])
+            rows = [y for y in range(200) if occupied[y, 100:110].any()]
+            self.assertTrue(rows)
+            self.assertTrue(any(occupied[y, 100:110].all() for y in rows))
+
     def test_a_narrow_carriageway_gets_crates_not_half_a_barricade(self):
         with TemporaryDirectory() as directory:
             _o, _p, counts, bdir = self._place(directory, [(100, 0, 101, 199)])

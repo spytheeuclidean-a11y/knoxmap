@@ -109,6 +109,7 @@ def api_compile():
         if _COMPILE.get(name, {}).get("state") == "running":
             return jsonify({"started": False, "state": "running"})
         _COMPILE[name] = {"state": "running", "error": None}
+        _done_stopping(name)      # a Stop that came after the last job ended is not for this one
 
     def worker() -> None:
         """Compiling a town takes many minutes.

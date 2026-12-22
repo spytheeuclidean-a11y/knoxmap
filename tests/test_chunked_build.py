@@ -55,6 +55,12 @@ class QuadrantBuildTests(unittest.TestCase):
         self.assertTrue(chunked_build.should_chunk_build(13, 12))
         self.assertTrue(chunked_build.should_chunk_build(16, 16))
 
+    def test_max_buildings_is_shared_out_not_given_to_every_part(self):
+        self.assertEqual(chunked_build._split_budget(300, [10, 10, 10, 10]), [75] * 4)
+        self.assertEqual(sum(chunked_build._split_budget(300, [7, 1, 2, 3])), 300)
+        # 0 would mean "no limit" to a part, so even an empty part gets 1.
+        self.assertEqual(chunked_build._split_budget(10, [5, 0]), [10, 1])
+
     def test_chunk_grid_scales_for_50x50_and_100x100_maps(self):
         self.assertEqual(chunked_build._chunk_grid(16, 16), (2, 2))     # 4 parts
         self.assertEqual(chunked_build._chunk_grid(50, 50), (4, 2))     # 8 parts
@@ -146,6 +152,32 @@ class QuadrantBuildTests(unittest.TestCase):
             with mock.patch.object(chunked_build, "BUILD_CHUNK_MIN_CELLS", 4),                     mock.patch("knoxbuild.build.build", fake_build):
                 build(tmp, settings=Settings.from_dict({"preset": "town", "seed": 42}))
         self.assertEqual(seen, {"qmap_q0": "RU"})
+
+    def test_every_part_gets_the_zones_drawn_by_hand(self):
+        # The zones file is in lon/lat; a part with no copy of it built the
+        # whole map to the defaults wherever zones were drawn.
+        from knoxbuild import zones
+        seen = {}
+
+        def fake_build(q_dir, **_kw):
+            name = f"qmap_{os.path.basename(q_dir)}"
+            seen[name] = [z["name"] for z in zones.load(q_dir, name)]
+            return 1
+
+        with tempfile.TemporaryDirectory() as tmp:
+            south, west = 40.0, 20.0
+            dlat = 1050 / 111320.0
+            dlon = 1050 / (111320.0 * np.cos(np.radians(south)))
+            renderer.render([], south, west, south + dlat, west + dlon,
+                            meters_per_tile=1.0, output_dir=tmp, map_name="qmap")
+            ring = [[west, south], [west + dlon, south], [west + dlon, south + dlat],
+                    [west, south + dlat], [west, south]]
+            zones.save(tmp, "qmap", [{"name": "estate", "ring": ring,
+                                      "settings": {"max_levels": 3}}])
+            with mock.patch.object(chunked_build, "BUILD_CHUNK_MIN_CELLS", 4), \
+                    mock.patch("knoxbuild.build.build", fake_build):
+                build(tmp, settings=Settings.from_dict({"preset": "town", "seed": 42}))
+        self.assertEqual(seen, {"qmap_q0": ["estate"]})
 
     def _seam_town(self, tmp, spans):
         """A 4x4-cell map built in four parts, with a 16-tile-deep house over

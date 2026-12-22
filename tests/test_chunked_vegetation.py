@@ -106,6 +106,48 @@ class ChunkedVegetationTests(unittest.TestCase):
         self.assertIsInstance(counts, dict)
         self.assertGreater(sum(counts.values()), 0)
 
+    def test_plaza_planters_nonsquare(self):
+        from generator.rendering.projection import Projector
+
+        cases = [
+            (-34.60, -58.40, -34.595, -58.399),
+            (-34.60, -58.40, -34.599, -58.395),
+        ]
+        for s, w_lon, n, e_lon in cases:
+            proj = Projector.build(s, w_lon, n, e_lon, meters_per_tile=1.0)
+            plaza = OSMFeature(
+                osm_id=1,
+                kind="way",
+                tags={"highway": "pedestrian", "area": "yes"},
+                geometry=[(s, w_lon), (s, e_lon), (n, e_lon), (n, w_lon), (s, w_lon)],
+            )
+            veg = Image.new("RGB", (proj.width, proj.height), C.VEG_NOTHING)
+            land = Image.new("RGB", (proj.width, proj.height), C.PAVING)
+            building_bool = np.zeros((proj.height, proj.width), dtype=bool)
+            planted = V._paint_plaza_planters(veg, land, [plaza], proj, building_bool)
+            self.assertGreater(planted, 0)
+
+
+    def test_plaza_planters_are_the_same_in_a_chunk(self):
+        from generator.rendering.noise import global_tile_offset
+
+        def paint(size, off):
+            ring = [(-off, -off), (-off, 300 - off), (300 - off, 300 - off), (300 - off, -off),
+                    (-off, -off)]
+            plaza = OSMFeature(osm_id=1, kind="way", tags={"highway": "pedestrian", "area": "yes"},
+                               geometry=ring)
+            veg = Image.new("RGB", (size, size), C.VEG_NOTHING)
+            land = Image.new("RGB", (size, size), C.PAVING)
+            with global_tile_offset(off, off):
+                V._paint_plaza_planters(veg, land, [plaza], self.proj, None)
+            return np.asarray(veg)
+
+        whole = paint(300, 0)
+        part = paint(120, 37)
+        self.assertTrue((whole[37 + 20:37 + 100, 37 + 20:37 + 100]
+                         == part[20:100, 20:100]).all())
+        self.assertTrue((part != C.VEG_NOTHING).any())
+
 
 if __name__ == "__main__":
     unittest.main()

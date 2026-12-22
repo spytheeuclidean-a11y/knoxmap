@@ -182,5 +182,22 @@ class AWholeTownFitsTheBuffer(unittest.TestCase):
             self.assertEqual(thin["cellars"], plain["cellars"], "a basement was lost")
 
 
+
+class ThinningReadsTheMergedSize(unittest.TestCase):
+    def test_a_merged_room_counts_its_new_size(self):
+        from knoxbuild import layout
+        from knoxbuild.layout.dwellings import thin_plan
+        # Bedroom + bathroom join first (8 tiles). Then storage (4) must join the
+        # living room (6), not the 8-tile pair that still looked 4 tiles big.
+        grid = [[1, 1, 2, 2, 3, 3], [1, 1, 2, 2, 3, 3],
+                [0, 0, 0, 0, 4, 4], [0, 0, 0, 0, 4, 4], [0, 0, 0, 0, 4, 4]]
+        rooms = [layout.Room(0, 0, 1, 1, kind="bedroom"), layout.Room(2, 0, 3, 1, kind="bathroom"),
+                 layout.Room(4, 0, 5, 1, kind="storage"), layout.Room(4, 2, 5, 4, kind="livingroom")]
+        plan = layout.Plan(6, 5, rooms=rooms, grid=grid)
+        thin_plan(plan, 2)
+        self.assertEqual(plan.grid[0][4], plan.grid[2][4])
+        self.assertNotEqual(plan.grid[0][0], plan.grid[0][4])
+
+
 if __name__ == "__main__":
     unittest.main()

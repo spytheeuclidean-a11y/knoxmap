@@ -195,7 +195,7 @@ class ElevationProcessing(unittest.TestCase):
             dst.write(data, 1)
 
         src = elevation_3dep.Elevation3DEP()
-        src.fetch = lambda bbox, cache_dir=None, progress_cb=None: path
+        src._fetch_all = lambda bbox, progress_cb=None: [path]
         ctx = knoxdata.MapContext(bbox=(s, w, n, e),
                                   settings=Settings(max_relief=4), map_dir=".")
         layer = src.build_layer(ctx)

@@ -948,10 +948,14 @@ def main(argv: list[str]) -> int:
         os.utime(old_lot, (1, 1))
         clear_stale(Path(out))
         check(not os.path.exists(old_lot), "a rebuilt map's old lots are cleared")
+        old_pack = os.path.join(stale, "world_0_0.lotpack")
         open(old_lot, "wb").write(b"new")
+        open(old_pack, "wb").write(b"new")
         clear_stale(Path(out))
         check(os.path.exists(old_lot), "lots newer than the map are kept, so compiles resume")
-        os.remove(old_lot)
+        os.remove(old_pack)
+        clear_stale(Path(out))
+        check(not os.path.exists(old_lot), "a cell a stopped run left half-written is done again")
 
         print("paper map")
         root = ET.parse(os.path.join(out, "worldmap.xml")).getroot()
@@ -1077,6 +1081,7 @@ def main(argv: list[str]) -> int:
         check_osm_cache(check, work)
         check_windows_open(check)
         check_trees_are_trees(check)
+        check_plaza_planters(check)
         check_shared_buildings(check, work)
         check_config_file(check, work)
         check_install_clears(check, work)
@@ -1379,7 +1384,7 @@ if __package__:                      # imported as tools.selftest
         check_big_bitmaps, check_car_park_stalls, check_ground_shares,
         check_long_streets, check_no_size_wall, check_prop_lattice,
         check_repeatable_seeds, check_straight_roads, check_street_angle,
-        check_street_zombies, check_trees_are_trees,
+        check_street_zombies, check_trees_are_trees, check_plaza_planters,
     )
     from .selftest_suite.web_presets import (  # noqa: E402
         check_box_any, check_config_file, check_flat_selection, check_health,
@@ -1412,7 +1417,7 @@ else:                                # run as a script
         check_big_bitmaps, check_car_park_stalls, check_ground_shares,
         check_long_streets, check_no_size_wall, check_prop_lattice,
         check_repeatable_seeds, check_straight_roads, check_street_angle,
-        check_street_zombies, check_trees_are_trees,
+        check_street_zombies, check_trees_are_trees, check_plaza_planters,
     )
     from selftest_suite.web_presets import (  # noqa: E402
         check_box_any, check_config_file, check_flat_selection, check_health,
