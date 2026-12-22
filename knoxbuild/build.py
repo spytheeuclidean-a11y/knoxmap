@@ -2010,7 +2010,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           levels, measured = building_levels(tags, special, fp.tiles,
                                              style_rng, here,
                                              metres_per_tile=metres_per_tile,
-                                             region=region)
+                                             region=regional.table_key(region, country))
           if measured:
               from_osm += 1
           elif nearby is not None and (special or "house") in FOLLOWS_NEIGHBOURS:

@@ -104,12 +104,24 @@ PROFILES = {"us": Profile(), "cn": Profile(code="cn"),
             "gb": Profile(code="gb", survey_layout=True),
             "ru": Profile(code="ru"),
             "jp": Profile(code="jp"),
-            "it": Profile(code="it")}
+            "it": Profile(code="it"),
+            # Kazakhstan builds as "ru" everywhere (region stays "ru"); the
+            # "kz" profile only supplies Kazakhstan's own tables, see table_key.
+            "kz": Profile(code="kz")}
 
 
 def profile(region: str | None) -> Profile:
     """The profile for detect_region's answer; anything without one is "us"."""
     return PROFILES.get(region or "us", PROFILES["us"])
+
+
+def table_key(region: str | None, country: str | None) -> str | None:
+    """The key for tables that differ inside a region: "kz" for Kazakhstan
+    (region "ru"), else the region. Every `region == "ru"` test stays true for
+    Kazakhstan; only the tables that look this key up change."""
+    if region == "ru" and country and country.upper() == "KZ":
+        return "kz"
+    return region
 
 
 def map_country(out_dir: str, map_name: str) -> str | None:
@@ -796,9 +808,25 @@ IT_AREA_OVERRIDES = {
     "apartment": ((600, (3, 4, 4, 5)), (None, (4, 5, 5, 6))),
     None: ((100, (1, 2, 2, 2)), (250, (2, 2, 3)), (None, (2, 3, 3))),
 }
+# Almaty, from OpenStreetMap (about 116,000 buildings, 4,800 with a level count
+# and a measurable outline; Overpass, December 2026), by footprint in m2:
+#   up to 450: 5 is the median, with 4 and 9-12 sections (new point towers);
+#   450-1000: four or five, one in eight nine or taller;
+#   1000-1600: long slabs, 5 in 48% and 4 in 23%, nine only 6% (Russia: half 9+);
+#   over 1600: five and four, then 9-12 and the odd 16.
+# Tagged buildings lean tall, so the tall end is thinned as for Russia. Houses
+# are one storey (60% up to 450 m2 where tagged; five of six untagged ones
+# checked by hand were one storey) or two; three is under 2%.
+KZ_AREA_OVERRIDES = {
+    "apartment": ((450, (2, 2, 3, 4, 5, 5, 9, 12)),
+                  (1000, (3, 4, 4, 4, 5, 5, 5, 9, 12)),
+                  (1600, (4, 4, 5, 5, 5, 5, 9)),
+                  (None, (4, 5, 5, 5, 9, 9, 12, 16))),
+    None: ((120, (1, 1, 1, 2)), (450, (1, 1, 2)), (None, (2, 2, 2, 3))),
+}
 _AREA_OVERRIDES = {"cn": CN_AREA_OVERRIDES, "gb": GB_AREA_OVERRIDES,
                    "ru": RU_AREA_OVERRIDES, "jp": JP_AREA_OVERRIDES,
-                   "it": IT_AREA_OVERRIDES}
+                   "it": IT_AREA_OVERRIDES, "kz": KZ_AREA_OVERRIDES}
 
 
 # ---------------------------------------------------------------------------

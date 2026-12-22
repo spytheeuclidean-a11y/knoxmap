@@ -23,6 +23,15 @@ before.
 - **Countries:** `RU`, `BY`, `KZ` map to region `ru`. Other countries (the
   Baltics, the Caucasus, Ukraine) are not included: their building traditions
   differ, and adding one later is a single line in `COUNTRY_REGIONS`.
+- **Kazakhstan has its own storey tables, not its own region.** `KZ` stays
+  region `ru`, so every `region == "ru"` rule (yards, fences, garages, church
+  domes, tiles) applies. `regional.table_key(region, country)` returns `"kz"`
+  for a Kazakh map, and `area_level_pool` looks `KZ_AREA_OVERRIDES` up with it.
+  Measured from OpenStreetMap for Almaty (about 116,000 buildings, 4,800 with a
+  level count and an outline) and checked by hand against 17 untagged central
+  buildings: long 1000-1600 m2 slabs are four or five storeys (Russia: half
+  nine or more), small flats are taller, houses are one or two. A further
+  Kazakh knob goes in the same way: a `"kz"` entry in the table it changes.
 - **Detection is by country only**, from the Natural Earth country recorded in
   `<map>_knoxdata.json` (as for GB). Cyrillic names are not used: Ukraine,
   Bulgaria and Serbia write in Cyrillic too. With no country on record there
