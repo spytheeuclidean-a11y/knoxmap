@@ -16,6 +16,8 @@
   (#293). `extract.available()` and `pbfcheck.check()` verify `osmium.io` and
   fall back cleanly or report reinstall guidance; `compile_map` explains
   `0xC0000139`/`0xC0000135` loader exits and fails fast instead of retrying.
+- **Parallel Rust TBX validator and SHA-256 file hasher** (#289) in `knoxlots`,
+  with the five new Rust source files recorded in `.knoxmap_files.json`.
 - **Kazakhstan storey tables** (#291) layered on top of the `ru` profile.
 - **No dumpsters or bins in front of shop glass** (#288). The yard dressing
   only steered clear of windows, so a dumpster could stand against a glazed shop
