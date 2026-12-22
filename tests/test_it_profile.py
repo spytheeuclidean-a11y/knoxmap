@@ -268,7 +268,7 @@ class ItalianStoreysAndExteriors(unittest.TestCase):
         for y in range(4, 12):
             for x in range(4, 14):
                 occupied[y * w + x] = 1
-        rows = [{"kind": "restaurant", "x": 4, "y": 4, "w": 10, "h": 8, "file": "r.tbx"}]
+        rows = [{"kind": "restaurant", "tile_x": 4, "tile_y": 4, "width": 10, "height": 8, "file": "r.tbx"}]
         door_lists = {"r.tbx": [(2, 8, 0, 1)]}
         lights = []
         placed = yards._dress_italian_alleys(rows, door_lists, ground, occupied, paved, w, h, lights)

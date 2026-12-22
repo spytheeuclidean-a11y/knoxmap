@@ -563,8 +563,8 @@ def _dress_italian_alleys(rows: list[dict], door_lists: dict, ground,
     for row in rows:
         if row.get("kind") not in _IT_ALLEY_KINDS:
             continue
-        bx0, by0 = int(row["x"]), int(row["y"])
-        bw, bh = int(row["w"]), int(row["h"])
+        bx0, by0 = int(row["tile_x"]), int(row["tile_y"])
+        bw, bh = int(row["width"]), int(row["height"])
         rng = random.Random((bx0 * 73856093) ^ (by0 * 19349663) ^ 0x17A11E)
         doors = {(bx0 + ox, by0 + oy) for ox, oy, _dx, _dy in (door_lists.get(row["file"]) or ())}
 
