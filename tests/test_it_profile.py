@@ -137,11 +137,22 @@ class ItalianStyles(unittest.TestCase):
         self.assertTrue(all(n.startswith("it_") for n in names))
 
     def test_italian_house_renders_a_tbx(self):
-        style = regional.it_house_styles()[0]
+        pool = regional.it_house_styles()
+        stone = next(s for s in pool if "pietra" in s["name"])
+        plaster = next(s for s in pool if "intonaco" in s["name"])
         building = layout.build_building(8, 8, 2, seed=5)
-        xml = tbx.render_tbx(building, name="it_casa", style=style)
-        self.assertIn("walls_commercial_03_016", xml)
-        self.assertIn("roofs_04_", xml)
+        self.assertIn("walls_commercial_03_016", tbx.render_tbx(building, name="it_casa", style=plaster))
+        self.assertIn("roofs_04_", tbx.render_tbx(building, name="it_casa", style=plaster))
+        self.assertIn("roofs_03_", tbx.render_tbx(building, name="it_pietra", style=stone))
+
+    def test_italian_garages_and_sheds_use_italian_walls_and_clay_roofs(self):
+        it_walls = {s["exterior"]["tiles"]["West"] for s in regional.it_house_styles()}
+        for kind in ("garage", "shed"):
+            picked = {pick_style(kind, x * 19, y * 23, random.Random(x + y), Settings(),
+                                 region="it")["exterior"]["tiles"]["West"]
+                      for x in range(8) for y in range(8)}
+            self.assertTrue(picked)
+            self.assertTrue(picked <= it_walls, f"{kind}: {picked - it_walls}")
 
 
 def _tiles(entry):
@@ -233,9 +244,19 @@ class ItalianStoreysAndExteriors(unittest.TestCase):
                 if tile:
                     self.assertNotIn(tile, xml)
 
-    def test_yard_plan_is_the_default_for_italy(self):
-        self.assertEqual([yards.yard_plan(i * 13, i * 17, "it") for i in range(20)],
-                         [yards.yard_plan(i * 13, i * 17, None) for i in range(20)])
+    def test_italian_yards_use_masonry_and_iron_instead_of_wood_fences(self):
+        styles = {yards.yard_plan(i * 13, i * 17, "it")[0] for i in range(40)}
+        self.assertTrue(styles <= set(yards.IT_YARD_FENCE_STYLES))
+        self.assertNotIn("tall_wooden", styles)
+        self.assertNotIn("white_picket", styles)
+        self.assertEqual(yards.PORCH_REGIONS["it"]["share"], 0.0)
+
+    def test_italian_roads_use_white_centre_lines(self):
+        from generator.osm import OSMFeature
+        from generator.rendering.widths import _road_markings
+        feat = OSMFeature(1, "way", {"highway": "secondary", "lanes": "2"}, [])
+        self.assertEqual(_road_markings(feat, "road_medium", country="IT"), [("white", 0.0)])
+        self.assertEqual(_road_markings(feat, "road_medium", country="US"), [("yellow", 0.0)])
 
 
 if __name__ == "__main__":

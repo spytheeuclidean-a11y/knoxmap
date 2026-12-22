@@ -352,22 +352,20 @@ def jp_house_styles(levels: int | None = None) -> list[dict]:
     return _JP_STYLES_PITCHED
 
 
-# An Italian street: rendered and brick walls under clay roofs, with louvred
-# shutters (persiane) at the windows. The game has no smooth warm plaster, so
-# the pool is the nearest it has: the cream scored render of its commercial
-# walls, the orange brick of a Po-valley or Tuscan town, its tan stone (the
-# catalog's "stucco") and its brick. All of them wear the red or brown roofs.
-# Never clapboard, sidings, timber, logs or trailers. Repeats are weights.
+# An Italian street: pale weathered stone and muted cream plaster under clay
+# roofs, with louvred shutters (persiane) at the windows. The game has no smooth
+# warm plaster, so the pool favours its tan stone (the catalog's "stucco") and
+# cream scored render, with Tuscan orange brick and brick as accents. All wear
+# red or brown clay roofs. Never clapboard, sidings, timber, logs or trailers.
 # (name, catalog style it is built on, exterior wall base tile or None for the
 # style's own, catalog style whose roof kit it wears, shutter base index)
 IT_BASES = (
-    ("intonaco", "stucco", "walls_commercial_03_016", "render", 24),
-    ("intonaco", "stucco", "walls_commercial_03_016", "stucco", 32),
-    ("intonaco", "stucco", "walls_commercial_03_016", "render", 24),
-    ("cotto", "brick", "walls_exterior_house_02_084", "render", 32),
-    ("cotto", "brick", "walls_exterior_house_02_084", "brick", 24),
     ("pietra", "stucco", None, "stucco", 24),
     ("pietra", "stucco", None, "render", 32),
+    ("pietra", "stucco", None, "stucco", 32),
+    ("intonaco", "stucco", "walls_commercial_03_016", "render", 24),
+    ("intonaco", "stucco", "walls_commercial_03_016", "stucco", 32),
+    ("cotto", "brick", "walls_exterior_house_02_084", "render", 32),
     ("mattoni", "brick", None, "render", 24),
 )
 # The eight pieces of a wall set, offset from its base tile.
@@ -385,9 +383,9 @@ _IT_CAPS = {"walls_exterior_house_02_084": (("walls_exterior_roofs_01_", 96),
 # Melos Tiles' plaster_01 sheet holds eight colours of the same wall, a set of
 # sixteen tiles each (its .tiles file marks WallW/N/NW/SE, WindowW/N and
 # DoorWallW/N at 0-3, 8-11 of every set). The catalog maps only the cream one at
-# 0; Italy also takes the brown (16), the yellow ochre (32, twice as often) and
-# the red (112). Not the green, blue, purple or wine.
-IT_MELOS_PLASTER_SETS = (16, 32, 32, 112)
+# 0; Italy also takes brown (16), muted yellow ochre (32) and red (112) once
+# each so cream and weathered stone stay dominant. Not green, blue, purple or wine.
+IT_MELOS_PLASTER_SETS = (16, 32, 112)
 
 _IT_STYLES: dict = {}
 

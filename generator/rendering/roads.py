@@ -443,7 +443,7 @@ def _paint_road_details(veg: Image.Image, landscape: Image.Image,
             if _is_polygon(feat):
                 continue
             width = _way_width_m(feat, cat) / mpt
-            markings = _road_markings(feat, cat)
+            markings = _road_markings(feat, cat, country=country)
             if not markings:
                 continue
             for ring in _feature_coords_px(feat, proj):
