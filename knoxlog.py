@@ -270,6 +270,8 @@ _EXIT_CODES = {
     3221226505: "crashed: internal error (0xC0000409)",
     -1073741515: "could not start: a DLL is missing (0xC0000135)",
     3221225781: "could not start: a DLL is missing (0xC0000135)",
+    -1073741511: "could not start: a DLL entry point was not found (0xC0000139)",
+    3221225785: "could not start: a DLL entry point was not found (0xC0000139)",
     -1073741510: "closed from outside (0xC000013A)",
     3221225786: "closed from outside (0xC000013A)",
     -1073741801: "ran out of memory (0xC0000017)",
