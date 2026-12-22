@@ -689,9 +689,9 @@ def render_tbx(plan: Plan | Building, name: str,
         entries.append({"category": "roof_caps", "tiles": cap})
         roof_cap_idx = len(entries)
 
-    if peaked and not garage_only:
+    if peaked and not garage_only and region != "it":
         rooftop = _chimneys(storeys[-1].grid, building.width, building.height,
-                            name, british=(is_gb or region == "it"))
+                            name, british=is_gb)
     elif peaked or garage_only or hangar:
         # A hangar keeps its flat roof bare: the air handling units a flat
         # roof usually gets are what made it read as a distribution shed.
