@@ -156,7 +156,8 @@ def _way_width_m(feat: OSMFeature, cat: str) -> float:
     return base
 
 
-def _road_markings(feat: OSMFeature, cat: str) -> list[tuple[str, float]]:
+def _road_markings(feat: OSMFeature, cat: str,
+                   country: str | None = None) -> list[tuple[str, float]]:
     """(color, offset in metres) for lane markings across a road centerline."""
     # A runway has one marking and it is not a lane divider: the dashed white
     # line down the middle that the game's own airfield has. Lane counting
@@ -188,7 +189,9 @@ def _road_markings(feat: OSMFeature, cat: str) -> list[tuple[str, float]]:
         return [("white", -width / 2 + lane_width * lane)
                 for lane in range(1, lanes)]
 
-    markings = [("yellow", 0.0)]
+    # European (Italian) two-way roads use white centre lines, not US yellow.
+    centre_colour = "white" if (country or "").upper() in ("IT", "SM", "VA") else "yellow"
+    markings = [(centre_colour, 0.0)]
     lanes_per_direction = lanes // 2
     if lanes >= 4:
         for lane in range(1, lanes_per_direction):

@@ -77,6 +77,15 @@ JP_YARD_DEPTH = 6
 JP_YARD_FENCE_STYLES = ("short_wooden", "tall_wooden", "short_chainlink")
 JP_YARD_FENCE_WEIGHTS = (45, 40, 15)
 JP_FENCED_SHARE = 0.90
+# An Italian town garden sits behind a low masonry wall, iron railing or hedge,
+# tighter against the street than a suburban American lawn.
+IT_YARD_DEPTH = 6
+IT_YARD_FENCE_STYLES = ("tall_concrete", "black_metal", "tall_metal")
+IT_YARD_FENCE_WEIGHTS = (55, 30, 15)
+IT_FENCED_SHARE = 0.85
+IT_FRONT_STYLES = ("hedge", "black_metal", "tall_concrete")
+IT_FRONT_WEIGHTS = (45, 35, 20)
+IT_FRONT_OPEN = 0.35
 # ...and its front garden has a low boundary at the pavement: railings on a
 # low wall (the game has the railing, not the wall) or a short fence, with
 # the path and the drive left open. Some are open-plan, and many are a privet
@@ -148,6 +157,9 @@ def yard_plan(bx0: int, by0: int, region: str | None = None) -> tuple[str, bool,
     elif region == "jp":
         style = rng.choices(JP_YARD_FENCE_STYLES, weights=JP_YARD_FENCE_WEIGHTS)[0]
         fenced = rng.random() < JP_FENCED_SHARE
+    elif region == "it":
+        style = rng.choices(IT_YARD_FENCE_STYLES, weights=IT_YARD_FENCE_WEIGHTS)[0]
+        fenced = rng.random() < IT_FENCED_SHARE
     else:
         style = rng.choices(YARD_FENCE_STYLES, weights=YARD_FENCE_WEIGHTS)[0]
         fenced = rng.random() < FENCED_SHARE
@@ -244,9 +256,9 @@ PORCH_REGIONS = {
     # A Russian house's porch is timber, and brown.
     "ru": {"share": 0.45, "widest": 5, "depth": 2, "floor": PORCH_PLANK,
            "kinds": {"open": 4, "railed": 6}, "white": 0.15},
-    # Italy: a tiled portico or a stone terrace.
-    "it": {"share": 0.35, "widest": 5, "depth": 2, "floor": PORCH_FLOOR_STONE,
-           "kinds": {"open": 6, "railed": 2, "deck": 2}, "white": 1.0},
+    # Italy: doors open straight onto stone/brick pavements — no American porch.
+    "it": {"share": 0.0, "widest": 3, "depth": 1, "floor": PORCH_FLOOR_STONE,
+           "kinds": {"open": 1}, "white": 1.0},
 }
 DECK_GRILL = "appliances_cooking_01_035"
 DECK_TABLE = "furniture_tables_high_01_014"
@@ -1585,6 +1597,10 @@ def _front_boundary(sx, sy, dx, dy, bx0, by0, bw, bh, free, ground, kerb,
     rng = random.Random((bx0 * 2654435761) ^ (by0 * 40503) ^ 0xF07E)
     if region == "ru":                   # always solid, never open-plan
         style = RU_FRONT_STYLE
+    elif region == "it":
+        if rng.random() < IT_FRONT_OPEN:
+            return []
+        style = rng.choices(IT_FRONT_STYLES, weights=IT_FRONT_WEIGHTS)[0]
     elif rng.random() < GB_FRONT_OPEN:
         return []
     else:
@@ -1943,7 +1959,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
 
         if not any_connected:
             continue
-        if region in ("gb", "ru") and home and gardens:
+        if region in ("gb", "ru", "it") and home and gardens:
             for pts, style, gates, cells in _front_boundary(
                     sx, sy, dx, dy, bx0, by0, bw, bh, free, ground, kerb, region):
                 if style == "hedge":
@@ -1954,7 +1970,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         # Front-yard flower/shrub beds flanking the stoop and an occasional kerbside
         # bin opposite the mailbox so street fronts read as lived-in homes.
         if home and veg is not None and frng.random() < 0.80:
-            bed_colour = C.FLOWERS if frng.random() < 0.55 else C.BUSHES
+            bed_colour = C.FLOWERS if frng.random() < (0.20 if region == "it" else 0.55) else C.BUSHES
             for k in (-2, 2, -3, 3):
                 fx, fy = sx + px * k, sy + py * k
                 if (free(fx, fy) and tuple(ground[fy, fx]) not in LAWNLESS
@@ -1988,7 +2004,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                             for gx, gy, _ix, _iy in _outside_garage_doors(tbx_file)}
             _add_exterior_house_props(bx0, by0, bw, bh, doors, window_tiles,
                                       occupied_at, w, h, frng, lights,
-                                      garage_doors, allow_ac=(region != "gb"),
+                                      garage_doors, allow_ac=(region not in ("gb", "it")),
                                       ac_chance=(0.85 if region == "jp" else 0.65))
         if home and structures is not None and walk and not merged:
             before = len(structures)
@@ -2018,6 +2034,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         want_depth = max(YARD_MIN_DEPTH,
                          (RU_YARD_DEPTH if region == "ru"
                           else GB_YARD_DEPTH if british
+                          else IT_YARD_DEPTH if region == "it"
                           else JP_YARD_DEPTH if region == "jp" else YARD_DEPTH)
                          - random.Random((bx0 * 31 + by0) ^ 0xA5A5)
                          .choice((0, 0, 1, 1, 2, 3)))
