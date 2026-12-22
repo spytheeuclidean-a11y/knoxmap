@@ -83,9 +83,9 @@ IT_YARD_DEPTH = 6
 IT_YARD_FENCE_STYLES = ("tall_concrete", "black_metal", "tall_metal")
 IT_YARD_FENCE_WEIGHTS = (55, 30, 15)
 IT_FENCED_SHARE = 0.85
-IT_FRONT_STYLES = ("hedge", "black_metal", "tall_concrete")
-IT_FRONT_WEIGHTS = (45, 35, 20)
-IT_FRONT_OPEN = 0.35
+IT_FRONT_STYLES = ("black_metal", "tall_concrete", "hedge")
+IT_FRONT_WEIGHTS = (40, 35, 25)
+IT_FRONT_OPEN = 0.20
 # ...and its front garden has a low boundary at the pavement: railings on a
 # low wall (the game has the railing, not the wall) or a short fence, with
 # the path and the drive left open. Some are open-plan, and many are a privet
@@ -1883,8 +1883,9 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                 strip.extend(line)
                 t += 1
             if strip and t < PATH_MAX_TILES:
+                drive_colour = C.LIGHT_ASPHALT if region == "it" else C.DARK_ASPHALT
                 for x, y in strip:
-                    paint(x, y, C.DARK_ASPHALT)
+                    paint(x, y, drive_colour)
                     paved_at[y * w + x] = True
                 drive_tiles.update(strip)
                 driveway_clear.update(strip)
@@ -1970,7 +1971,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         # Front-yard flower/shrub beds flanking the stoop and an occasional kerbside
         # bin opposite the mailbox so street fronts read as lived-in homes.
         if home and veg is not None and frng.random() < 0.80:
-            bed_colour = C.FLOWERS if frng.random() < (0.20 if region == "it" else 0.55) else C.BUSHES
+            bed_colour = C.FLOWERS if frng.random() < (0.10 if region == "it" else 0.55) else C.BUSHES
             for k in (-2, 2, -3, 3):
                 fx, fy = sx + px * k, sy + py * k
                 if (free(fx, fy) and tuple(ground[fy, fx]) not in LAWNLESS
@@ -2007,6 +2008,26 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                                       garage_doors, allow_ac=(region not in ("gb", "it")),
                                       ac_chance=(0.85 if region == "jp" else 0.65))
         if home and structures is not None and walk and not merged:
+            if region == "it" and frng.random() < 0.70:
+                pot_tiles = []
+                off = 1 if dx > 0 or dy > 0 else 0
+                for k in (-1, 1, -2, 2):
+                    px_, py_ = sx + px * k + dx * off, sy + py * k + dy * off
+                    if (0 <= px_ < w and 0 <= py_ < h
+                            and not (occupied_at[py_ * w + px_])
+                            and (px_, py_) not in drive_tiles
+                            and (px_, py_) not in window_tiles):
+                        pot_tiles.append((px_, py_))
+                        if len(pot_tiles) >= 2:
+                            break
+                if pot_tiles:
+                    gx0 = min(t[0] for t in pot_tiles)
+                    gy0 = min(t[1] for t in pot_tiles)
+                    gw = max(t[0] for t in pot_tiles) - gx0 + 1
+                    gh = max(t[1] for t in pot_tiles) - gy0 + 1
+                    tiles = [(tx - gx0, ty - gy0, 0, "Furniture", DECK_PLANT)
+                             for tx, ty in pot_tiles]
+                    structures.append((gx0, gy0, gw, gh, tiles, None, "Zero"))
             before = len(structures)
             _add_front_porch(sx, sy, dx, dy, px, py, bw, bh, free,
                              claimed_bytes, paved_at, w, h, drive_tiles,
@@ -2166,7 +2187,8 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
             patio_w = min(3 if (width < 9 or yrng.random() < 0.5) else 5,
                           max(1, width - 2))
             patio_d = max(1, min(yrng.choice((2, 3, 3, 4)), depth - 1))
-            patio_colour = yrng.choice((C.PAVING_STONE, C.PAVING_STONE, C.LIGHT_ASPHALT))
+            patio_colour = (C.PAVING_STONE if region == "it"
+                            else yrng.choice((C.PAVING_STONE, C.PAVING_STONE, C.LIGHT_ASPHALT)))
             patio_tiles = []
             left = max(1, min(width - 2 - patio_w, mid - patio_w // 2))
             mid = left + patio_w // 2
@@ -2354,7 +2376,9 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
             continue
 
         # A Russian garage cooperative is reached by a dirt track, not a road.
-        track = C.DIRT if region == "ru" and row.get("kind") == "garage" else C.DARK_ASPHALT
+        track = (C.DIRT if region == "ru" and row.get("kind") == "garage"
+                 else C.LIGHT_ASPHALT if region == "it" and row.get("kind") == "garage"
+                 else C.DARK_ASPHALT)
         previous = {start: None}
         queue = deque([(sx, sy, 0)])
         end = None
