@@ -1737,7 +1737,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
     occupied_at = bytearray(np.asarray(occ, dtype=np.uint8).tobytes())
     road_at = bytearray(road.astype(np.uint8, copy=False).tobytes())
     walkable_at = bytearray(((crossable | paved | road) & ~occ).astype(np.uint8, copy=False).tobytes())
-    kerb = paved if region in ("gb", "ru") else None     # the pavement, for front boundaries
+    kerb = paved if region in ("gb", "ru", "it") else None     # the pavement, for front boundaries
     del paved, road
     crossable = np.frombuffer(crossable_at, dtype=bool).reshape(h, w)
     # Drives the terrain laid already, read before any are painted here.
