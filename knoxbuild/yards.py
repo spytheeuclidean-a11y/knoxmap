@@ -77,15 +77,16 @@ JP_YARD_DEPTH = 6
 JP_YARD_FENCE_STYLES = ("short_wooden", "tall_wooden", "short_chainlink")
 JP_YARD_FENCE_WEIGHTS = (45, 40, 15)
 JP_FENCED_SHARE = 0.90
-# An Italian town garden sits behind a low masonry wall, iron railing or hedge,
-# tighter against the street than a suburban American lawn.
+# An Italian town garden sits behind a low iron railing, hedge or short fence,
+# tighter against the street than a suburban American lawn (avoiding tall grey
+# concrete slabs that look industrial in residential streets).
 IT_YARD_DEPTH = 6
-IT_YARD_FENCE_STYLES = ("tall_concrete", "black_metal", "tall_metal")
-IT_YARD_FENCE_WEIGHTS = (55, 30, 15)
+IT_YARD_FENCE_STYLES = ("black_metal", "tall_metal", "short_wooden")
+IT_YARD_FENCE_WEIGHTS = (50, 25, 25)
 IT_FENCED_SHARE = 0.85
-IT_FRONT_STYLES = ("hedge", "black_metal", "tall_concrete")
-IT_FRONT_WEIGHTS = (45, 35, 20)
-IT_FRONT_OPEN = 0.35
+IT_FRONT_STYLES = ("black_metal", "hedge")
+IT_FRONT_WEIGHTS = (55, 45)
+IT_FRONT_OPEN = 0.20
 # ...and its front garden has a low boundary at the pavement: railings on a
 # low wall (the game has the railing, not the wall) or a short fence, with
 # the path and the drive left open. Some are open-plan, and many are a privet
@@ -537,6 +538,78 @@ def _place_orderly_seating(can_fn, clear_neighbors_fn, veg: np.ndarray,
         veg[ty + 2, tx + 1] = C.TABLE_X1
         return True
     return False
+
+
+IT_PLANTS = (
+    "vegetation_indoor_01_009",
+    "vegetation_indoor_01_010",
+    "vegetation_indoor_01_011",
+    "vegetation_indoor_01_012",
+)
+_IT_ALLEY_KINDS = frozenset({
+    "shop", "restaurant", "retail", "office", "offices",
+    "apartment", "civic", "library", "hotel", "mall",
+})
+
+
+def _dress_italian_alleys(rows: list[dict], door_lists: dict, ground,
+                          occupied_at: bytearray, paved_at: bytearray,
+                          w: int, h: int, lights: list,
+                          fronts: set | None = None) -> int:
+    """Place café bistro tables and varied potted plants along paved Italian
+    courtyards and alley walls, leaving doors, roads and walls clear."""
+    taken = set(fronts or ())
+    placed = 0
+    for row in rows:
+        if row.get("kind") not in _IT_ALLEY_KINDS:
+            continue
+        bx0, by0 = int(row["tile_x"]), int(row["tile_y"])
+        bw, bh = int(row["width"]), int(row["height"])
+        rng = random.Random((bx0 * 73856093) ^ (by0 * 19349663) ^ 0x17A11E)
+        doors = {(bx0 + ox, by0 + oy) for ox, oy, _dx, _dy in (door_lists.get(row["file"]) or ())}
+
+        def ok(x: int, y: int) -> bool:
+            if not (0 <= x < w and 0 <= y < h):
+                return False
+            idx = y * w + x
+            if occupied_at[idx] or (x, y) in taken or (x, y) in doors:
+                return False
+            if any(abs(x - dx_) <= 1 and abs(y - dy_) <= 1 for dx_, dy_ in doors):
+                return False
+            return bool(paved_at[idx] or tuple(ground[y, x]) in LAWNLESS)
+
+        # Café bistro sets (table + 2 facing chairs) in clear paved aprons
+        # along the south or east facade, where the camera sees them best.
+        bistro_candidates = (
+            [(bx0 + x, by0 + bh + 1, 1, 0) for x in range(1, max(1, bw - 2), 4)]
+            + [(bx0 + bw + 1, by0 + y, 0, 1) for y in range(1, max(1, bh - 2), 4)]
+        )
+        rng.shuffle(bistro_candidates)
+        bistros = 0
+        for tx, ty, ax, ay in bistro_candidates:
+            if bistros >= 2:
+                break
+            c1 = (tx - ax, ty - ay)
+            c2 = (tx + ax, ty + ay)
+            if ok(tx, ty) and ok(*c1) and ok(*c2):
+                lights.append((tx, ty, 0, "Furniture", DECK_TABLE))
+                lights.append((c1[0], c1[1], 0, "Furniture", DECK_CHAIRS[1 if ax else 2]))
+                lights.append((c2[0], c2[1], 0, "Furniture", DECK_CHAIRS[3 if ax else 0]))
+                taken.update({(tx, ty), c1, c2})
+                bistros += 1
+                placed += 3
+
+        # Varied potted plants hugging the south and east alley walls.
+        wall_spots = (
+            [(bx0 + x, by0 + bh) for x in range(0, bw, 3)]
+            + [(bx0 + bw, by0 + y) for y in range(0, bh, 3)]
+        )
+        for px_, py_ in wall_spots:
+            if rng.random() < 0.55 and ok(px_, py_):
+                lights.append((px_, py_, 0, "Furniture", rng.choice(IT_PLANTS)))
+                taken.add((px_, py_))
+                placed += 1
+    return placed
 
 
 def _dress_non_home_surroundings(
@@ -1883,8 +1956,9 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                 strip.extend(line)
                 t += 1
             if strip and t < PATH_MAX_TILES:
+                drive_colour = C.LIGHT_ASPHALT if region == "it" else C.DARK_ASPHALT
                 for x, y in strip:
-                    paint(x, y, C.DARK_ASPHALT)
+                    paint(x, y, drive_colour)
                     paved_at[y * w + x] = True
                 drive_tiles.update(strip)
                 driveway_clear.update(strip)
@@ -1970,7 +2044,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         # Front-yard flower/shrub beds flanking the stoop and an occasional kerbside
         # bin opposite the mailbox so street fronts read as lived-in homes.
         if home and veg is not None and frng.random() < 0.80:
-            bed_colour = C.FLOWERS if frng.random() < (0.20 if region == "it" else 0.55) else C.BUSHES
+            bed_colour = C.FLOWERS if frng.random() < (0.10 if region == "it" else 0.55) else C.BUSHES
             for k in (-2, 2, -3, 3):
                 fx, fy = sx + px * k, sy + py * k
                 if (free(fx, fy) and tuple(ground[fy, fx]) not in LAWNLESS
@@ -2007,6 +2081,26 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                                       garage_doors, allow_ac=(region not in ("gb", "it")),
                                       ac_chance=(0.85 if region == "jp" else 0.65))
         if home and structures is not None and walk and not merged:
+            if region == "it" and frng.random() < 0.70:
+                pot_tiles = []
+                off = 1 if dx > 0 or dy > 0 else 0
+                for k in (-1, 1, -2, 2):
+                    px_, py_ = sx + px * k + dx * off, sy + py * k + dy * off
+                    if (0 <= px_ < w and 0 <= py_ < h
+                            and not (occupied_at[py_ * w + px_])
+                            and (px_, py_) not in drive_tiles
+                            and (px_, py_) not in window_tiles):
+                        pot_tiles.append((px_, py_))
+                        if len(pot_tiles) >= 2:
+                            break
+                if pot_tiles:
+                    gx0 = min(t[0] for t in pot_tiles)
+                    gy0 = min(t[1] for t in pot_tiles)
+                    gw = max(t[0] for t in pot_tiles) - gx0 + 1
+                    gh = max(t[1] for t in pot_tiles) - gy0 + 1
+                    tiles = [(tx - gx0, ty - gy0, 0, "Furniture", DECK_PLANT)
+                             for tx, ty in pot_tiles]
+                    structures.append((gx0, gy0, gw, gh, tiles, None, "Zero"))
             before = len(structures)
             _add_front_porch(sx, sy, dx, dy, px, py, bw, bh, free,
                              claimed_bytes, paved_at, w, h, drive_tiles,
@@ -2166,7 +2260,8 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
             patio_w = min(3 if (width < 9 or yrng.random() < 0.5) else 5,
                           max(1, width - 2))
             patio_d = max(1, min(yrng.choice((2, 3, 3, 4)), depth - 1))
-            patio_colour = yrng.choice((C.PAVING_STONE, C.PAVING_STONE, C.LIGHT_ASPHALT))
+            patio_colour = (C.PAVING_STONE if region == "it"
+                            else yrng.choice((C.PAVING_STONE, C.PAVING_STONE, C.LIGHT_ASPHALT)))
             patio_tiles = []
             left = max(1, min(width - 2 - patio_w, mid - patio_w // 2))
             mid = left + patio_w // 2
@@ -2354,7 +2449,9 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
             continue
 
         # A Russian garage cooperative is reached by a dirt track, not a road.
-        track = C.DIRT if region == "ru" and row.get("kind") == "garage" else C.DARK_ASPHALT
+        track = (C.DIRT if region == "ru" and row.get("kind") == "garage"
+                 else C.LIGHT_ASPHALT if region == "it" and row.get("kind") == "garage"
+                 else C.DARK_ASPHALT)
         previous = {start: None}
         queue = deque([(sx, sy, 0)])
         end = None
@@ -2428,6 +2525,13 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
     # after all doorway walks and industrial tarmac yards are placed.
     for bx0, by0, bw, bh in apron_boxes:
         _pave_building_apron(bx0, by0, bw, bh, occ, w, h, free, paint)
+
+    if region == "it" and lights is not None:
+        it_props = _dress_italian_alleys(
+            rows, door_lists, ground, occupied_at, paved_at, w, h, lights, fronts,
+        )
+        if it_props:
+            print(f"italian alley props  : {it_props}")
 
     if veg is not None:
         _dress_non_home_surroundings(

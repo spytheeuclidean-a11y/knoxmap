@@ -271,7 +271,9 @@ def style_for(tags: dict, area: str | None) -> str:
     metres = height_m(tags)
     short_park = area in {"park", "playground"} and (metres is None or metres < 1.4)
     if barrier in {"wall", "retaining_wall", "city_wall"}:
-        if short_park or (metres is not None and metres < 1.4 and barrier != "city_wall"):
+        if (short_park
+                or (barrier == "retaining_wall" and (metres is None or metres < 1.4))
+                or (metres is not None and metres < 1.4 and barrier != "city_wall")):
             return "black_metal"
         return "tall_concrete"
     for tag in ("fence_type", "material"):

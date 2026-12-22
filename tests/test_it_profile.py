@@ -258,6 +258,28 @@ class ItalianStoreysAndExteriors(unittest.TestCase):
         self.assertEqual(_road_markings(feat, "road_medium", country="IT"), [("white", 0.0)])
         self.assertEqual(_road_markings(feat, "road_medium", country="US"), [("yellow", 0.0)])
 
+    def test_italian_alleys_place_bistro_sets_and_planters(self):
+        import numpy as np
+        from generator import pz_colors as PZC
+        w, h = 24, 24
+        ground = np.full((h, w, 3), PZC.PAVING_STONE, dtype=np.uint8)
+        occupied = bytearray(w * h)
+        paved = bytearray([1] * (w * h))
+        for y in range(4, 12):
+            for x in range(4, 14):
+                occupied[y * w + x] = 1
+        rows = [{"kind": "restaurant", "tile_x": 4, "tile_y": 4, "width": 10, "height": 8, "file": "r.tbx"}]
+        door_lists = {"r.tbx": [(2, 8, 0, 1)]}
+        lights = []
+        placed = yards._dress_italian_alleys(rows, door_lists, ground, occupied, paved, w, h, lights)
+        self.assertGreater(placed, 0)
+        tiles = {t[4] for t in lights}
+        self.assertIn(yards.DECK_TABLE, tiles)
+        self.assertTrue(tiles & set(yards.IT_PLANTS))
+        for x, y, *_ in lights:
+            self.assertFalse(occupied[y * w + x])
+            self.assertGreater(abs(x - 6) + abs(y - 12), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
