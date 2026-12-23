@@ -76,6 +76,35 @@ class PickToolsAsset(unittest.TestCase):
                 (knoxmap_setup.TOOLS_URL, knoxmap_setup.TOOLS_RELEASE, ""),
             )
 
+    def test_extract_knoxlots_from_windows_zip(self):
+        import io
+        import tempfile
+        import zipfile
+        from pathlib import Path
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("KnoxMap/README.md", b"hi")
+            zf.writestr("KnoxMap/knoxlots.exe", b"MZ-fake-knoxlots")
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "knoxlots.exe"
+            self.assertTrue(knoxmap_setup._extract_knoxlots_from_windows_zip(buf.getvalue(), dest))
+            self.assertEqual(dest.read_bytes(), b"MZ-fake-knoxlots")
+
+    def test_extract_knoxlots_missing_returns_false(self):
+        import io
+        import tempfile
+        import zipfile
+        from pathlib import Path
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("KnoxMap/README.md", b"hi")
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "knoxlots.exe"
+            self.assertFalse(knoxmap_setup._extract_knoxlots_from_windows_zip(buf.getvalue(), dest))
+            self.assertFalse(dest.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
