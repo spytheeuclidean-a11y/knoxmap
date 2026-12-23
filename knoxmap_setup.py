@@ -307,6 +307,63 @@ def ensure_patched_cli(tools: Path) -> bool:
     return True
 
 
+def _extract_knoxlots_from_windows_zip(data: bytes, dest: Path) -> bool:
+    """Pull KnoxMap/knoxlots.exe out of a release zip into `dest`."""
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        member = next((n for n in zf.namelist()
+                       if n.replace("\\", "/").endswith("/knoxlots.exe")
+                       or n == "knoxlots.exe"),
+                      None)
+        if not member:
+            return False
+        dest.write_bytes(zf.read(member))
+    return True
+
+
+def ensure_knoxlots() -> bool:
+    """Download knoxlots.exe from the latest KnoxMap Windows release when
+    running from a source checkout that does not ship it.
+
+    Users who downloaded knoxmap-main.zip otherwise fall back to
+    PZWorldEd_cli.exe, which breaks with 0xC0000139 whenever upstream
+    PZ_Mapping_Tools updates tiled.dll.
+    """
+    if os.name != "nt":
+        return False
+    dest = knoxpaths.BASE_DIR / "knoxlots.exe"
+    if dest.exists():
+        return True
+    try:
+        import requests
+        r = requests.get(f"https://api.github.com/repos/{REPO}/releases/latest",
+                         headers={"User-Agent": USER_AGENT}, timeout=30)
+        r.raise_for_status()
+        release = r.json()
+        asset = next(
+            (a for a in release.get("assets", [])
+             if (a.get("name") or "").lower().endswith("-windows.zip")
+             and a.get("browser_download_url")),
+            None,
+        )
+        if not asset:
+            return False
+        data = download(
+            asset["browser_download_url"],
+            f"knoxlots.exe from KnoxMap {release.get('tag_name') or 'latest'} (~5 MB)")
+        digest = (asset.get("digest") or "").lower()
+        if (digest.startswith("sha256:")
+                and hashlib.sha256(data).hexdigest() != digest.split(":", 1)[1]):
+            say("      the KnoxMap release download does not match GitHub's "
+                "fingerprint - skipping knoxlots.exe.")
+            return False
+        if _extract_knoxlots_from_windows_zip(data, dest):
+            say(f"      installed knoxlots.exe to {dest} (fast Rust compiler)")
+            return True
+    except Exception as exc:  # noqa: BLE001 - best-effort; Setup still finishes
+        say(f"      could not download knoxlots.exe: {exc}")
+    return False
+
+
 # ---- 3 & 4. game artwork and configuration ------------------------------------------
 
 def _warn_if_not_build42(game: Path) -> None:
@@ -869,6 +926,7 @@ def main() -> int:
         say("")
     tools = ensure_mapping_tools()
     cli_ok = ensure_patched_cli(tools)
+    cli_ok = ensure_knoxlots() or cli_ok
     game = find_game()
     configure_tools(tools, game)
     finish(tools, game, cli_ok)
