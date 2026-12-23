@@ -1,3 +1,13 @@
+## 1.8.7.9
+
+- **Setup downloads `knoxlots.exe` on Windows source checkouts.** Users who
+  downloaded the `knoxmap-main` source zip instead of a release zip did not
+  have `knoxlots.exe`, so KnoxMap fell back to `PZWorldEd_cli.exe` and hit an
+  `Entry Point Not Found` (`0xC0000139`) mismatch against the newer `tiled.dll`
+  in `Unjammer/PZ_Mapping_Tools` `43.00B261205`. `Setup.bat` now fetches
+  `knoxlots.exe` from the latest KnoxMap Windows release (with SHA-256
+  verification) so compiling uses the fast Rust backend automatically.
+
 ## 1.8.7.8
 
 - **Italian exterior polish** (#296, #297). Italian maps drop American front
