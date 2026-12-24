@@ -17,6 +17,11 @@
   mapped bell tower no longer gets a second one. Generate the map again to
   change a mapped tower; Build is enough for the rest.
 - **Italian squares are laid with grey stone setts**, not yellow sandstone slabs.
+- **Basement stairs are always against a wall, behind a wall and a door.**
+  Where no stairwell fitted, the flight came up as an open hole in the middle
+  of a room: about one house basement in five. Stairs can now stand along an
+  outside wall too, and the few houses with no place even then go without a
+  basement. **Maps with basements change.**
 
 ## 1.8.7.9
 

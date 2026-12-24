@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 from shapely.geometry import box as shape_box
 
+from knoxbuild.audit import basement_unreached
 from knoxbuild.basements import (BasementSpec, HOUSE_BASEMENTS, STAIR_ROOMS, Underground,
                                  _house_basement, _inside, basement_style,
                                  find_stair_spot, levels_for, plan_basement, render_basement, reserve, tier)
@@ -230,8 +231,7 @@ class Planning(unittest.TestCase):
         return g, n, set(top), cells, doors
 
     def test_a_house_basement_is_reached_through_a_door_at_the_top(self):
-        """A house too small to wall a flight off in (a 4 x 4 dining room
-        cut in two by it) keeps open stairs; most are behind a door."""
+        """Most are a stairwell one wide; a few have a lane beside the flight."""
         walled = 0
         for seed in range(12):
             parent = build_building(12, 10, seed=seed)
@@ -251,9 +251,8 @@ class Planning(unittest.TestCase):
         self.assertGreaterEqual(walled, 10)
 
     def test_a_small_house_stairwell_is_walled_off_not_open(self):
-        """A 12 x 10 house keeps its stairwell against a wall of its room
-        (never boxed in the middle of a room), falling back to open stairs
-        only when no wall-side stairwell fits."""
+        """A 12 x 10 house keeps its stairwell against a wall of its room,
+        never boxed in the middle of a room."""
         from knoxbuild.basements import _top, _well
         walled = 0
         for seed in range(40):
@@ -262,8 +261,7 @@ class Planning(unittest.TestCase):
             spot = find_stair_spot(parent.storeys[0], _inside(mask), STAIR_ROOMS,
                                    set(), "stairwell")
             with self.subTest(seed=seed):
-                self.assertIsNotNone(spot)
-                if spot[4] is not None:
+                if spot is not None:
                     walled += 1
                     sx, sy, sd, lane, _door = spot
                     sq = _well(sx, sy, sd, lane)
@@ -280,6 +278,40 @@ class Planning(unittest.TestCase):
                     self.assertTrue(any(all(g[py][px] != r for px, py in side)
                                         for side in sides))
         self.assertGreaterEqual(walled, 30)
+
+    def test_cellar_stairs_are_never_open_in_a_room(self):
+        """Every flight down is in a hall of its own, against a wall of the
+        room it was cut from and shut off by one door, or there is no basement."""
+        built = missing = 0
+        for width, height in ((8, 9), (10, 13), (9, 11), (12, 10), (14, 11)):
+            for levels in (1, 3):
+                for kind in (None, "apartment", "school"):
+                    for seed in (1, 2):
+                        parent = build_building(width, height, levels=levels, kind=kind, seed=seed, street="S")
+                        was = [list(row) for row in parent.storeys[0].grid]
+                        mask = np.array([[bool(v) for v in row] for row in was])
+                        spec = BasementSpec("large" if kind == "school" else "house", kind or "house",
+                                            1, 0, 0, _inside(mask))
+                        b = plan_basement(parent, spec, seed, Settings())
+                        if b is None:
+                            missing += 1
+                            self.assertFalse(parent.storeys[0].holes)
+                            continue
+                        built += 1
+                        with self.subTest(size=(width, height), levels=levels, kind=kind, seed=seed):
+                            g, n, top, cells, doors = self.stair_room(parent, b)
+                            self.assertEqual(g.rooms[n - 1].kind, "hall")
+                            self.assertIn(len(cells), (4, 8))
+                            self.assertEqual(len(doors), 1)
+                            room = was[min(cells)[1]][min(cells)[0]]
+                            north = b.building.stairs[-1][2] == "N"
+                            lines = {(x if north else y) for x, y in cells}
+                            beside = [[(line, y) if north else (x, line) for x, y in top]
+                                      for line in (min(lines) - 1, max(lines) + 1)]
+                            at = lambda x, y: (was[y][x] if 0 <= y < height and 0 <= x < width else 0)
+                            self.assertTrue(any(all(at(*p) != room for p in side) for side in beside))
+                            self.assertEqual(basement_unreached(b)[0], 0)
+        self.assertGreater(built, 8 * missing)
 
     def test_open_stairs_have_a_room_of_their_own(self):
         """A school's stairs come up in a stair hall: the flight and a lane

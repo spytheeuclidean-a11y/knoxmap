@@ -211,7 +211,7 @@ STAIR_ROOMS = ("hall", "corridor", "lobby", "laundry", "storage", "office", "kit
                "dining", "livingroom")
 NOT_STAIR_ROOMS = {"bathroom", "bedroom", "kidsbedroom"}
 # A house with no wall in any other room to stand a stairwell against goes
-# down through a bedroom before the flight comes up open in the middle of one.
+# down through a bedroom before it goes without a basement.
 LAST_RESORT_ROOMS = {"bedroom", "kidsbedroom"}
 
 
@@ -266,6 +266,20 @@ def _core(x: int, y: int, d: str) -> tuple[int, int, int, int]:
     return (x - 1, y - 1, x + STAIR_RUN - 1, y + 1)
 
 
+def _shaft(x: int, y: int, d: str, under: np.ndarray) -> tuple[int, int, int, int] | None:
+    """_core where it lies inside `under`, else the same less the side that
+    does not: beside an outside wall the flight has a lane on one side only.
+    None where neither fits."""
+    uh, uw = under.shape
+    x0, y0, x1, y1 = _core(x, y, d)
+    narrow = ([(x, y0, x1, y1), (x0, y0, x, y1)] if d == "N"
+              else [(x0, y, x1, y1), (x0, y0, x1, y)])
+    for a0, b0, a1, b1 in [(x0, y0, x1, y1)] + narrow:
+        if a0 >= 0 and b0 >= 0 and a1 < uw and b1 < uh and under[b0:b1 + 1, a0:a1 + 1].all():
+            return a0, b0, a1, b1
+    return None
+
+
 def _well(x: int, y: int, d: str, lane: int | None) -> list[tuple[int, int]]:
     """The squares of the room a flight comes up in: the step-off square and
     the three over the steps, and with `lane` (-1 or 1) the squares beside
@@ -277,33 +291,30 @@ def _well(x: int, y: int, d: str, lane: int | None) -> list[tuple[int, int]]:
     return run + [(a + ox, b + oy) for a, b in run]
 
 
-# What each kind of well tries, in order, as (lane, against a wall): a home's
-# cellar stairs behind a door at the top (lane None), other buildings' open
-# stairs in a hall with a lane beside the flight (-1, 1), and "open", the
-# flight in the room as it is, last. Along a wall first; the shaft below has
-# to be inside the basement, a tile in from the outside walls, so a small
-# house's flight often has no wall to stand by and is walled in on both sides.
-WELL_TRIES = {"stairwell": [[(None, True)], [(-1, True), (1, True)], ["open"]],
-              "hall": [[(-1, True), (1, True)], [(None, True)], ["open"]]}
+# What each kind of well tries, in order, as the lanes beside the flight: a
+# home's cellar stairs shut in on their own (None), other buildings' in a hall
+# with a lane to walk round by (-1, 1). Always along a wall of the room, always
+# behind a wall and a door: a flight left open in a floor is a hole in the
+# middle of somebody's living room, and a building with no place for a well
+# goes without a basement.
+WELL_TRIES = {"stairwell": [[None], [-1, 1]], "hall": [[-1, 1], [None]]}
 
 
 def find_stair_spot(ground, under: np.ndarray, kinds: tuple[str, ...] | None,
-                    avoid: set, well: str | None = None):
+                    avoid: set, well: str = "stairwell"):
     """(x, y, dir, lane, door) on the ground floor where a flight can come up
     from below.
 
     The square a player steps off at and the three left open over the steps
     (_top) lie in one room of `kinds` (None: any room but a bathroom or a
-    bedroom), off every door and `avoid`; the shaft below lies inside `under`
-    (the basement's squares, in the ground floor's tiles).
+    bedroom), off every door and `avoid`; the shaft below (_shaft) lies inside
+    `under` (the basement's squares, in the ground floor's tiles).
 
-    `well` ("stairwell" or "hall", WELL_TRIES) asks for a room of the flight's
-    own, cut out of that room along one of its walls, with `door` its way in
-    beside the step-off square and `lane` the hall's side. Left in the room as
-    it was, the stairs had furniture standing across them. With no well, or
-    none that fits, `lane` and `door` are None: the flight comes up in the
-    room as it is. The first spot that moves no furniture wins, rooms taken
-    in the order of `kinds`."""
+    The flight gets a room of its own (`well`, WELL_TRIES), cut out of that
+    room along one of its walls, with `door` its way in beside the step-off
+    square and `lane` the hall's side, or None. The first spot that moves no
+    furniture wins, rooms taken in the order of `kinds`, a full shaft below
+    before a narrow one. None where no such room fits."""
     from .layout import _cells_for, _is_wall_piece
     grid = ground.grid
     h, w = len(grid), len(grid[0]) if grid else 0
@@ -324,17 +335,14 @@ def find_stair_spot(ground, under: np.ndarray, kinds: tuple[str, ...] | None,
         first = grid[run[0][1]][run[0][0]]
         if first == 0 or any(grid[b][a] != first for a, b in run):
             return False
-        x0, y0, x1, y1 = _core(x, y, d)
-        uh, uw = under.shape
-        return (0 <= x0 and 0 <= y0 and x1 < uw and y1 < uh
-                and bool(under[y0:y1 + 1, x0:x1 + 1].all()))
+        return _shaft(x, y, d, under) is not None
 
     def at(a, b):
         return grid[b][a] if 0 <= a < w and 0 <= b < h else 0
 
-    def walled_in(x, y, d, lane, along):
-        """(squares, door, square before the door) of a room for the flight,
-        along a wall of its room if `along`, or None."""
+    def walled_in(x, y, d, lane):
+        """(squares, door, square before the door) of a room for the flight
+        along a wall of its room, or None."""
         sq = _well(x, y, d, lane)
         r = grid[y][x]
         if any(at(a, b) != r or (a, b) in blocked for a, b in sq):
@@ -346,7 +354,7 @@ def find_stair_spot(ground, under: np.ndarray, kinds: tuple[str, ...] | None,
         else:
             lo, hi = min(b for _, b in sq) - 1, max(b for _, b in sq) + 1
             sides = [[(a, lo) for a, _ in _top(x, y, d)], [(a, hi) for a, _ in _top(x, y, d)]]
-        if along and not any(all(at(*p) != r for p in side) for side in sides):
+        if not any(all(at(*p) != r for p in side) for side in sides):
             return None
         # What is left of the room still hangs together.
         rest = {(a, b) for b in range(h) for a in range(w) if grid[b][a] == r} - set(sq)
@@ -389,42 +397,27 @@ def find_stair_spot(ground, under: np.ndarray, kinds: tuple[str, ...] | None,
             return None
         return order.index(kind) if kind in order else (len(order) if kinds is None else None)
 
-    def best(lanes, loose=False):
+    def best(lanes, spots, loose=False):
         ranked = []
         for spot in spots:
             p = place(spot, loose)
             if p is None:
                 continue
-            for way in lanes:
-                if way == "open":
-                    sx, sy, sd = spot
-                    r = grid[sy][sx]
-                    if sd == "N":
-                        sides = [[(sx - 1, b) for _, b in _top(*spot)],
-                                 [(sx + 1, b) for _, b in _top(*spot)]]
-                    else:
-                        sides = [[(a, sy - 1) for a, _ in _top(*spot)],
-                                 [(a, sy + 1) for a, _ in _top(*spot)]]
-                    off_wall = not any(all(at(*p) != r for p in side) for side in sides)
-                    ranked.append(((p, off_wall, bool(set(_top(*spot)) & furnished)),
-                                   (*spot, None, None)))
-                    continue
-                lane, along = way
-                got = walled_in(*spot, lane, along)
+            for lane in lanes:
+                got = walled_in(*spot, lane)
                 if got:
                     sq, door, o = got
                     ranked.append(((p, bool((set(sq) | {o}) & furnished), lane or 0),
                                    (*spot, lane, door)))
         return min(ranked)[1] if ranked else None
 
-    for lanes in WELL_TRIES.get(well, [["open"]]):
-        got = best(lanes)
-        if got:
-            return got
-        # Not in a room it was meant for: in a bedroom, behind a door, still
-        # against a wall if there is one.
-        if lanes != ["open"] and kinds is not None:
-            got = best(lanes, loose=True)
+    full = [s for s in spots if _shaft(*s, under) == _core(*s)]
+    for some in (full, [s for s in spots if s not in set(full)]):
+        for lanes in WELL_TRIES[well]:
+            got = best(lanes, some)
+            # Not in a room it was meant for: in a bedroom, behind a door.
+            if got is None and kinds is not None:
+                got = best(lanes, some, loose=True)
             if got:
                 return got
     return None
@@ -461,7 +454,7 @@ def plan_basement(parent, spec: BasementSpec, seed: int, settings) -> Basement |
         return None
     sx, sy, d, lane, door = spot
     here = (sx - spec.dx, sy - spec.dy, d)
-    core = _core(*here)
+    core = _shaft(*here, spec.mask)
     # Keep only the 4-connected component of spec.mask reachable from the
     # stairs, so narrow-waisted footprints never leave isolated basement rooms.
     reach = np.zeros_like(spec.mask, dtype=bool)
@@ -489,21 +482,19 @@ def plan_basement(parent, spec: BasementSpec, seed: int, settings) -> Basement |
         st.windows = []
         _clear_for_stairs(st, *here)
     building = Building(width=w, height=h, storeys=storeys, stairs=[here] * spec.levels)
-    clear = set(_top(sx, sy, d))
-    if door is not None:
-        sq = _well(sx, sy, d, lane)
-        clear = _wall_off(ground, sq, door)
-        # A wall piece two or three squares long with one end in the new hall
-        # would hang across its wall, in two rooms.
-        ground.furniture = [f for f in ground.furniture if not _is_wall_piece(f[0])
-                            or len({c in sq for c in _cells_for(f[0], f[1], f[2], f[3])}) == 1]
-        # Keep a 1-tile walkable ring around the stairwell free of floor
-        # furniture so a middle-of-room stairwell never has its side halls
-        # choked by armchairs or sofas.
-        ring = {(nx, ny) for ax, ay in sq
-                for nx, ny in ((ax + 1, ay), (ax - 1, ay), (ax, ay + 1), (ax, ay - 1))
-                if (nx, ny) not in sq}
-        clear |= ring
+    sq = _well(sx, sy, d, lane)
+    clear = _wall_off(ground, sq, door)
+    # A wall piece two or three squares long with one end in the new hall
+    # would hang across its wall, in two rooms.
+    ground.furniture = [f for f in ground.furniture if not _is_wall_piece(f[0])
+                        or len({c in sq for c in _cells_for(f[0], f[1], f[2], f[3])}) == 1]
+    # Keep a 1-tile walkable ring around the stairwell free of floor
+    # furniture so a middle-of-room stairwell never has its side halls
+    # choked by armchairs or sofas.
+    ring = {(nx, ny) for ax, ay in sq
+            for nx, ny in ((ax + 1, ay), (ax - 1, ay), (ax, ay + 1), (ax, ay - 1))
+            if (nx, ny) not in sq}
+    clear |= ring
     ground.furniture = [f for f in ground.furniture if _is_wall_piece(f[0])
                         or not (set(_cells_for(f[0], f[1], f[2], f[3])) & clear)]
     ground.holes |= set(_top(sx, sy, d)[1:])
