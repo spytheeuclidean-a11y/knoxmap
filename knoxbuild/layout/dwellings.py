@@ -150,6 +150,90 @@ def _slices(length: int, rng: random.Random,
     return out
 
 
+LOBBY_WIDE = 3      # the passage from the street door to the corridor
+
+
+def street_lobby(width: int, height: int, mask, core: tuple[int, int, int, int],
+                 street: str | None, party, entrances, blocked: set[tuple[int, int]],
+                 ) -> tuple[int, int, int, int] | None:
+    """A passage from the street to the corridor of a block of flats, as an
+    inclusive rectangle, or None where the corridor's own end is the way in.
+
+    A corridor runs along the building, so in most blocks it only meets the
+    outside at the two ends, and the street door opened into somebody's flat.
+    It goes by the mapped entrance when there is one, else in the middle.
+    `blocked` is the lift and the stairs, which it must not come out against.
+    """
+    x0, y0, x1, y1 = core
+    along_y = (y1 - y0) >= (x1 - x0)
+    first, last, near, far = (y0, y1, x0, x1) if along_y else (x0, x1, y0, y1)
+
+    def tile(a, b):
+        return (b, a) if along_y else (a, b)
+
+    def inside(a, b):
+        x, y = tile(a, b)
+        return 0 <= x < width and 0 <= y < height and (mask is None or mask[y][x])
+
+    def outer(a, b, step):
+        """The wall edge past (a, b), towards the outside."""
+        x, y = tile(a, b + 1 if step > 0 else b)
+        return x, y, "W" if along_y else "N"
+
+    # The corridor has a way out of its own when a whole end of it is outside.
+    def end_open(a, step):
+        cells = [tile(a if step < 0 else a + 1, b) for b in range(near, far + 1)]
+        return (all(not inside(a + step, b) for b in range(near, far + 1))
+                and any((x, y, "N" if along_y else "W") not in party for x, y in cells))
+
+    sides = {"W" if along_y else "N": -1, "E" if along_y else "S": 1}
+    street = street or "S"
+    has_end = end_open(first, -1) or end_open(last, 1)
+    if street not in sides and has_end:
+        return None                 # the corridor's own end faces the street, or nearly
+    wanted = []
+    for ex, ey, _tags in entrances or ():
+        a, b = (ey, ex) if along_y else (ex, ey)
+        if first <= a <= last + 1 and not near <= b <= far + 1:
+            wanted.append((-1 if b < near else 1, a))
+    middle = (first + last + 1) / 2
+    wanted += [(sides[street], middle)] if street in sides else []
+    if not has_end:
+        wanted += [(step, middle) for step in sides.values()]
+    for step, target in wanted:
+        options = []
+        for a0 in range(first, last - LOBBY_WIDE + 2):
+            lane = range(a0, a0 + LOBBY_WIDE)
+            start = near - 1 if step < 0 else far + 1
+            depth = 0
+            while all(inside(a, start + step * depth) for a in lane):
+                depth += 1
+            if not depth:
+                continue
+            end = start + step * (depth - 1)
+            if any(inside(a, end + step) or outer(a, end, step) in party for a in lane):
+                continue
+            cells = {tile(a, b) for a in lane
+                     for b in range(min(start, end), max(start, end) + 1)}
+            mouth = {tile(a, start - step) for a in lane}
+            if (cells | mouth) & blocked:
+                continue
+            # What is left either side has to hold a flat, or be nothing.
+            left = sum(inside(a, start + step * d) for a in range(a0) for d in range(depth))
+            length = height if along_y else width
+            right = sum(inside(a, start + step * d)
+                        for a in range(a0 + LOBBY_WIDE, length) for d in range(depth))
+            if has_end and any(0 < part < FLAT_MIN_SPLIT_AREA for part in (left, right)):
+                continue
+            options.append((abs(a0 + LOBBY_WIDE / 2 - target), a0, end, start))
+        if options:
+            _off, a0, end, start = min(options)
+            lo, hi = min(start, end), max(start, end)
+            return ((lo, a0, hi, a0 + LOBBY_WIDE - 1) if along_y
+                    else (a0, lo, a0 + LOBBY_WIDE - 1, hi))
+    return None
+
+
 def _corridor_axis(plan: Plan, spine=None) -> str | None:
     """"y" or "x" for the direction a corridor runs, None without one."""
     if plan.core is None or not plan.corridor:
@@ -371,7 +455,8 @@ def _flat_by_kind(box: tuple[int, int, int, int], rng: random.Random,
 def _apartment_rooms(plan: Plan, rng: random.Random, target: int,
                      frontage: tuple[int, int] = FLAT_FRONTAGE, *,
                      section: bool = False, entry_first: bool = False, entrance=None,
-                     spine=None, flat_count: int | None = None) -> None:
+                     spine=None, flat_count: int | None = None,
+                     lobby: tuple[int, int, int, int] | None = None) -> None:
     """Lay a floor out as flats either side of a corridor.
 
     The order is what matters. Splitting the whole floor into rooms, grouping
@@ -448,6 +533,14 @@ def _apartment_rooms(plan: Plan, rng: random.Random, target: int,
             else:
                 cut = (_flat_frontage(b1 - b0 + 1) if frontage == FLAT_FRONTAGE else frontage)
                 slices = _slices(length, rng, *cut)
+                if lobby is not None:
+                    # Flats stop at the lobby on its side of the corridor.
+                    l0, l1, side = ((lobby[1], lobby[3], lobby[0]) if axis == "y"
+                                    else (lobby[0], lobby[2], lobby[1]))
+                    if a0 <= side <= a1:
+                        slices = [(at + s0, at + s1)
+                                  for at, part in ((0, l0), (l1 + 1, length - l1 - 1)) if part > 0
+                                  for s0, s1 in _slices(part, rng, *cut)]
             for s0, s1 in slices:
                 unit += 1
                 box = (b0, s0, b1, s1) if axis == "y" else (s0, b0, s1, b1)

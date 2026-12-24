@@ -611,6 +611,18 @@ def _make_foyer(plan: Plan) -> None:
     room.kind = "hall"
 
 
+def _shared_rooms(plan: Plan) -> set[int]:
+    """The rooms of a block of flats or a hotel a visitor may arrive in: the
+    corridor, the stair hall and the lobby, never somebody's flat. Empty for
+    any other building, and for a block that is one dwelling a floor."""
+    if plan.kind != "apartment":
+        return set()
+    return {i for i, r in enumerate(plan.rooms, 1)
+            if not r.is_shaft and not r.is_balcony and (r.unit == 0 or r.kind == "lobby")
+            and any(any(_has_door_depth(plan, side, e) and e not in plan.blocked_entrances
+                        for e in wall) for side, wall in _outside_runs(plan, i))}
+
+
 def _exterior_door(plan: Plan, rng: random.Random,
                    avoid: tuple[int, int] | None = None,
                    street: str | None = None,
@@ -621,6 +633,7 @@ def _exterior_door(plan: Plan, rng: random.Random,
     `avoid` is the foot of the staircase, so the front door does not open
     straight onto the bottom step.
     """
+    shared = _shared_rooms(plan)
     if entrances:
         placed = []
         ordered = sorted(entrances, key=_entrance_priority)
@@ -635,7 +648,7 @@ def _exterior_door(plan: Plan, rng: random.Random,
                              and e not in plan.blocked_entrances
                              and _has_door_depth(plan, bound.side, e)), None) if bound else None
             else:
-                edge = _entrance_wall(plan, x, y, tags)
+                edge = _entrance_wall(plan, x, y, tags, shared)
             if edge is None or edge in placed or edge in plan.blocked_entrances:
                 continue
             plan.doors.append(edge)
@@ -656,7 +669,7 @@ def _exterior_door(plan: Plan, rng: random.Random,
         # Customers come in through the shop, not the staff stairs.
         order.update({k: -1 for k in RETAIL_ROOMS | FRONT_ROOMS})
     candidates = sorted((i for i in range(1, len(plan.rooms) + 1)
-                         if not plan.rooms[i - 1].is_shaft),
+                         if not plan.rooms[i - 1].is_shaft and (not shared or i in shared)),
                         key=lambda i: (order.get(plan.rooms[i - 1].kind, 50),
                                        -plan.rooms[i - 1].area))
 
@@ -936,9 +949,10 @@ def _entrance_priority(entrance: tuple[float, float, dict]) -> tuple:
     return rank, entrance[1], entrance[0]
 
 
-def _entrance_wall(plan: Plan, x: float, y: float,
-                   tags: dict) -> tuple[int, int, str] | None:
-    """Nearest legal exterior wall edge to one mapped entrance node."""
+def _entrance_wall(plan: Plan, x: float, y: float, tags: dict,
+                   shared: set[int] = frozenset()) -> tuple[int, int, str] | None:
+    """Nearest legal exterior wall edge to one mapped entrance node, in one of
+    the `shared` rooms (_shared_rooms) when there are any."""
     if str(tags.get("access") or "").lower() == "no":
         return None
     level = tags.get("level")
@@ -961,7 +975,7 @@ def _entrance_wall(plan: Plan, x: float, y: float,
     }.get(entrance, set())
     choices = []
     for idx, room in enumerate(plan.rooms, start=1):
-        if room.is_shaft:
+        if room.is_shaft or (shared and idx not in shared):
             continue
         room_rank = 0 if room.kind in preferred else 1
         for side, wall in _outside_runs(plan, idx):
@@ -1008,6 +1022,8 @@ def _more_ways_in(plan: Plan, front: tuple[int, int, str]) -> None:
     """
     if plan.kind in (None, "house"):
         return          # a house has its front door and its back door
+    shared = _shared_rooms(plan)
+    perimeter = 0
     walls: list[tuple[int, str, list]] = []
     for idx in range(1, len(plan.rooms) + 1):
         room = plan.rooms[idx - 1]
@@ -1020,8 +1036,9 @@ def _more_ways_in(plan: Plan, front: tuple[int, int, str]) -> None:
         for side, wall in _outside_runs(plan, idx):
             wall = [e for e in wall if e not in plan.blocked_entrances]
             if len(wall) >= 3 and any(_has_door_depth(plan, side, e) for e in wall):
-                walls.append((len(wall) - (1000 if private else 0), side, wall))
-    perimeter = sum(len(wall) for _rank, _side, wall in walls)
+                perimeter += len(wall)
+                if not shared or idx in shared:
+                    walls.append((len(wall) - (1000 if private else 0), side, wall))
     want = min(MAX_EXTERIOR_DOORS, perimeter // DOOR_EVERY_TILES)
     placed = [(front[0], front[1])]
     # Longest walls first, and never twice on one stretch or beside a door

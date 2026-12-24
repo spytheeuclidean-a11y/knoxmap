@@ -5,6 +5,12 @@
 - **No bin, bench or bush on top of outdoor furniture.** Cafe tables on Italian
   maps and the props round shops and flats did not look at each other's
   squares.
+- **The street door of a block of flats opens into its corridor or a lobby.**
+  It used to go into whatever room faced the street, usually somebody's living
+  room. A lobby now runs from the street, or from the mapped entrance, to the
+  corridor; where one would leave no room for a flat, the door is at the end
+  of the corridor. Hotels use the corridor or reception. Extra doors follow
+  the same rule. **Maps with flats change.**
 
 ## 1.8.7.9
 
