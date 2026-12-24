@@ -1,3 +1,11 @@
+## Unreleased
+
+- **Outdoor chairs face their table.** Cafe tables, porches, back yards and
+  chairs set out in pairs picked the wrong one of the four chair tiles.
+- **No bin, bench or bush on top of outdoor furniture.** Cafe tables on Italian
+  maps and the props round shops and flats did not look at each other's
+  squares.
+
 ## 1.8.7.9
 
 - **Setup downloads `knoxlots.exe` on Windows source checkouts.** Users who
