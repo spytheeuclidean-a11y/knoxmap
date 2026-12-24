@@ -76,7 +76,7 @@ STREET_PEOPLE_PER_CHUNK = 1.3
 # What counts as made ground: carriageway, pavement, car park, plaza.
 STREET_COLOURS = (C.MEDIUM_ASPHALT, C.DARKEST_ASPHALT, C.DARK_ASPHALT,
                   C.LIGHT_ASPHALT, C.DARK_POTHOLE, C.LIGHT_POTHOLE,
-                  C.PALE_CONCRETE, C.PAVING)
+                  C.PALE_CONCRETE, C.PAVING, C.SETTS)
 # Rows of the map measured at a time, so a town's bitmap is never held in
 # memory twice over (see renderer.BOX_STRIP_ROWS).
 GROUND_STRIP_CHUNKS = 64

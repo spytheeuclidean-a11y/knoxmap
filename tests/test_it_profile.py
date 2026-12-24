@@ -258,6 +258,22 @@ class ItalianStoreysAndExteriors(unittest.TestCase):
         self.assertEqual(_road_markings(feat, "road_medium", country="IT"), [("white", 0.0)])
         self.assertEqual(_road_markings(feat, "road_medium", country="US"), [("yellow", 0.0)])
 
+    def test_an_italian_square_is_laid_with_setts(self):
+        import os
+        import tempfile
+
+        import numpy as np
+        from PIL import Image
+
+        from generator import pz_colors as PZC
+        for region, want in (("it", PZC.SETTS), (None, PZC.PAVING)):
+            with tempfile.TemporaryDirectory() as out:
+                os.makedirs(os.path.join(out, "buildings"))
+                Image.new("RGB", (20, 20), PZC.PAVING).save(os.path.join(out, "m.bmp"))
+                yards.paint_paths(out, "m", [], np.zeros((20, 20), dtype=bool), region=region)
+                with Image.open(os.path.join(out, "m.bmp")) as im:
+                    self.assertEqual({c for _n, c in im.getcolors()}, {want}, region)
+
     def test_italian_alleys_place_bistro_sets_and_planters(self):
         import numpy as np
         from generator import pz_colors as PZC

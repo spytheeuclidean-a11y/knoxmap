@@ -11,6 +11,12 @@
   corridor; where one would leave no room for a flat, the door is at the end
   of the corridor. Hotels use the corridor or reception. Extra doors follow
   the same rule. **Maps with flats change.**
+- **Italian bell towers are stone campanili.** A church's steeple and a mapped
+  bell tower were stacks of concrete ramp blocks. On Italian maps they have
+  four stone walls, an arched belfry and a clay roof, and a church next to a
+  mapped bell tower no longer gets a second one. Generate the map again to
+  change a mapped tower; Build is enough for the rest.
+- **Italian squares are laid with grey stone setts**, not yellow sandstone slabs.
 
 ## 1.8.7.9
 

@@ -2663,7 +2663,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     landmark_placements, landmark_counts = place_landmarks(
         out_dir, map_name, bdir, ground_taken, rows, businesses,
         metres_per_tile=metres_per_tile, seed=seed + 7,
-        dome=regional.ru_church_dome() if region == "ru" else None)
+        dome=regional.ru_church_dome() if region == "ru" else None, region=region)
     if landmark_counts["steeples"] or landmark_counts["signs"]:
         print(f"landmarks             : {landmark_counts['steeples']} steeples, "
               f"{landmark_counts['signs']} roadside signs "
@@ -2766,7 +2766,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         # Fences go into the project alongside the buildings, but not into the
         # town zones: a fence lot spans its whole cell and would mark it all town.
         job_structures = pool.submit(build_structures, out_dir, map_name, bdir,
-                                       ru_monuments=rus_graves)
+                                       ru_monuments=rus_graves, region=region,
+                                       occupied=ground_taken)
         fence_placements, fence_tiles = job_fences.result()
         population = job_spawn.result() if job_spawn is not None else None
         paper_map = job_paper.result() if job_paper is not None else None

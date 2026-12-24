@@ -95,7 +95,7 @@ def _detect_zones(landscape_path: str, placements, rng_seed: int = 7,
     land_key = _pack_rgb(land_arr)
     del land_arr
     asphalt_mask = np.isin(land_key, [_code(c) for c in ASPHALT])
-    hard_mask = asphalt_mask | np.isin(land_key, [_code(C.PALE_CONCRETE), _code(C.PAVING)])
+    hard_mask = asphalt_mask | np.isin(land_key, [_code(C.PALE_CONCRETE), _code(C.PAVING), _code(C.SETTS)])
     if road_hierarchy is not None:
         road_hierarchy = road_hierarchy[:h, :w]
 

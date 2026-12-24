@@ -2570,6 +2570,10 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
              & ~np.frombuffer(claimed_bytes, dtype=bool).reshape(h, w))
     where = credit_ground.paint(ground, veg, clear, rows)
     print(f"credit lettering     : " + (f"at tile {where[0]},{where[1]}" if where else "no clear patch"))
+    if region == "it":
+        # Yellow sandstone slabs from wall to wall is no Italian square. The base
+        # keeps them, so a map built another way later gets its own back.
+        ground[same_colour(ground, C.PAVING)] = C.SETTS
     import knoxfiles
     knoxfiles.save(Image.fromarray(ground), bmp, format="BMP")
     if veg is not None:
