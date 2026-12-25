@@ -1,3 +1,14 @@
+## Unreleased
+
+- **Irregular buildings get one roof plan instead of a roof on every piece.** A
+  footprint of many parts had ridges side by side like a saw, gables of
+  different heights, and a gable on each step of a diagonal wall. Each wing now
+  has one ridge along it, all of one pitch and height, and the steps are a low
+  flat roof. A building too deep for that, or with too many wings, has a flat
+  roof. Rectangular buildings, and ones whose wings already met end-on, keep
+  the roofs they had.
+  **Maps with such buildings change; Build again to see it.**
+
 ## 1.8.7.9
 
 - **Setup downloads `knoxlots.exe` on Windows source checkouts.** Users who

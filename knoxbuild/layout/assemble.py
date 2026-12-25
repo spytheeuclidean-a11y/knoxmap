@@ -1301,6 +1301,20 @@ def _roof_strips(inside: list[list[bool]], by_columns: bool) -> list[tuple[int, 
     return done
 
 
+def roof_caps(inside: list[list[bool]], x0: int, y0: int, rw: int, rh: int) -> dict[str, bool]:
+    """Which sides of a roof get a rim: all but those `inside` carries on past."""
+    def open_side(cells) -> bool:
+        return all(0 <= cy < len(inside) and 0 <= cx < len(inside[0]) and inside[cy][cx]
+                   for cx, cy in cells)
+
+    return {
+        "cappedW": not open_side([(x0 - 1, y) for y in range(y0, y0 + rh)]),
+        "cappedE": not open_side([(x0 + rw, y) for y in range(y0, y0 + rh)]),
+        "cappedN": not open_side([(x, y0 - 1) for x in range(x0, x0 + rw)]),
+        "cappedS": not open_side([(x, y0 + rh) for x in range(x0, x0 + rw)]),
+    }
+
+
 def roof_rects(grid: list[list[int]]) -> list[tuple[int, int, int, int, dict]]:
     """Flat roofs covering exactly a storey's footprint.
 
@@ -1342,18 +1356,5 @@ def roof_rects(grid: list[list[int]]) -> list[tuple[int, int, int, int, dict]]:
         if (slivers(parts), len(parts)) < (slivers(best), len(best)):
             best = parts
 
-    rects = []
-    for x0, y0, rw, rh in best:
-        def open_side(cells) -> bool:
-            return all(0 <= cx < w and 0 <= cy < h and inside[cy][cx]
-                       for cx, cy in cells)
-
-        caps = {
-            "cappedW": not open_side([(x0 - 1, y) for y in range(y0, y0 + rh)]),
-            "cappedE": not open_side([(x0 + rw, y) for y in range(y0, y0 + rh)]),
-            "cappedN": not open_side([(x, y0 - 1) for x in range(x0, x0 + rw)]),
-            "cappedS": not open_side([(x, y0 + rh) for x in range(x0, x0 + rw)]),
-        }
-        rects.append((x0, y0, rw, rh, caps))
-    return rects
+    return [(x0, y0, rw, rh, roof_caps(inside, x0, y0, rw, rh)) for x0, y0, rw, rh in best]
 

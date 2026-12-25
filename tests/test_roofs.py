@@ -125,6 +125,79 @@ class RoofLayouts(unittest.TestCase):
         self.assertTrue(small, pieces)
         self.assertEqual({k for k, _box in small}, {"FlatTop"}, small)
 
+    # A U of two long legs and a back whose outer side is a stepped curve
+    # (Sovicille_0323, half size across the curve).
+    U = (["." * 6 + "#" * 24] * 3 + ["." * 3 + "#" * 27] * 9
+         + ["." * (3 - i // 3) + "#" * 10 + "." * (17 + i // 3) for i in range(12)]
+         + ["#" * 28 + ".."] * 9 + ["." * 3 + "#" * 25 + ".."] * 3)
+
+    @staticmethod
+    def plan(rows, **options):
+        grid = [[int(c == "#") for c in row] for row in rows]
+        plan = tbx.roof_plan(grid, True, **options)
+        seen = [[0] * len(row) for row in grid]
+        for _kind, _depth, _caps, (x0, y0, w, h) in plan:
+            for y in range(y0, y0 + h):
+                for x in range(x0, x0 + w):
+                    seen[y][x] += 1
+        assert seen == grid, "a roof covers every square of the building once, and no other"
+        return plan, [p for p in plan if p[0] != "FlatTop"]
+
+    def test_a_u_has_one_ridge_along_each_wing(self):
+        _plan, ridges = self.plan(self.U)
+        self.assertEqual([kind for kind, *_ in ridges], ["PeakWE", "PeakWE", "PeakNS"])
+        self.assertEqual({depth for _kind, depth, *_ in ridges}, {"Three"})
+
+    def test_no_two_ridges_of_a_plan_lie_side_by_side(self):
+        saw = ["#" * (24 - 2 * (i // 5)) for i in range(25)]
+        saw = [row.ljust(24, ".") for row in saw]
+        for rows in (self.U, saw):
+            _plan, ridges = self.plan(rows)
+            boxes = [box for *_, box in ridges]
+            self.assertFalse([(a, b) for i, a in enumerate(boxes) for b in boxes[:i]
+                              if tbx._side_by_side(a, b)])
+
+    def test_a_gable_end_above_a_low_step_is_closed(self):
+        # The leg starts three squares in, so half the back's south end stands
+        # over flat steps that are inside the building all the same.
+        rows = self.U[:24] + ["." * 3 + "#" * 25 + ".."] * 3 + ["." * 6 + "#" * 22 + ".."] * 9
+        _plan, ridges = self.plan(rows)
+        (back,) = [r for r in ridges if r[0] == "PeakNS"]
+        x, y, w, h = back[3]
+        self.assertEqual(rows[y + h][x:x + w], "#" * w)
+        self.assertTrue(back[2]["cappedS"])
+
+    def test_a_deep_irregular_hall_is_flat(self):
+        rows = ["#" * 30 + "." * 6] * 6 + ["#" * 36] * 20 + ["." * 4 + "#" * 32] * 5
+        self.assertEqual(self.plan(rows)[1], [])
+
+    def test_a_house_of_two_offset_gables_keeps_them(self):
+        rows = ["#" * 9 + "." * 5] * 4 + ["#" * 14] * 6
+        before = tbx._roof_pieces(layout.roof_rects([[int(c == "#") for c in r] for r in rows]), True)
+        plan, ridges = self.plan(rows)
+        self.assertTrue(ridges)
+        self.assertLessEqual(len(ridges), len(before))
+
+    def test_rectangles_and_flat_roofed_styles_are_left_as_they_were(self):
+        for grid in ([[1] * 20 for _ in range(24)], [[1] * 9 for _ in range(7)]):
+            self.assertEqual(tbx.roof_plan(grid, True), tbx._roof_pieces(layout.roof_rects(grid), True))
+        u = [[int(c == "#") for c in row] for row in self.U]
+        self.assertEqual({kind for kind, *_ in tbx.roof_plan(u, False)}, {"FlatTop"})
+
+    def test_a_plan_covers_any_footprint_once(self):
+        import random
+
+        rng = random.Random(5)
+        for _ in range(150):
+            w, h = rng.randint(6, 40), rng.randint(6, 40)
+            grid = [["."] * w for _ in range(h)]
+            for _part in range(rng.randint(2, 6)):
+                x0, y0 = rng.randrange(w - 3), rng.randrange(h - 3)
+                for y in range(y0, min(h, y0 + rng.randint(3, 20))):
+                    for x in range(x0, min(w, x0 + rng.randint(3, 20))):
+                        grid[y][x] = "#"
+            self.plan(["".join(row) for row in grid])
+
     def test_rectangular_pitched_houses_cover_full_width_without_flattop_strip(self):
         for w, h in ((6, 10), (8, 12), (10, 14), (12, 16), (13, 16)):
             with self.subTest(w=w, h=h):
