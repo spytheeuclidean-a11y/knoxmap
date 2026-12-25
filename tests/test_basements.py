@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 from shapely.geometry import box as shape_box
 
-from knoxbuild.audit import basement_unreached
+from knoxbuild.audit import audit, basement_unreached
 from knoxbuild.basements import (BasementSpec, HOUSE_BASEMENTS, STAIR_ROOMS, Underground,
                                  _house_basement, _inside, basement_style,
                                  find_stair_spot, levels_for, plan_basement, render_basement, reserve, tier)
@@ -312,6 +312,32 @@ class Planning(unittest.TestCase):
                             self.assertTrue(any(all(at(*p) != room for p in side) for side in beside))
                             self.assertEqual(basement_unreached(b)[0], 0)
         self.assertGreater(built, 8 * missing)
+
+    def test_the_stairwell_leaves_room_beside_the_stairs_up(self):
+        """In a narrow house the way down was cut out of the hall right beside
+        the flight up, which was left in a lane one tile wide."""
+        built = 0
+        for seed in range(20):
+            parent = build_building(7, 13, levels=2, kind="house", seed=seed)
+            if plan_basement(parent, house_spec(parent), seed, Settings()) is None:
+                continue
+            built += 1
+            self.assertEqual(audit(parent, "house").get("stairs in 1-tile hallway", 0), 0, seed)
+        self.assertGreater(built, 5)
+
+    def test_the_stairwell_keeps_off_the_lift_door(self):
+        """Its wall used to land across the lift door, which was then dropped
+        from the ground floor."""
+        built = 0
+        for seed in range(12):
+            parent = build_building(14, 18, levels=5, kind="apartment", seed=seed)
+            lift = [f for f in parent.storeys[0].furniture if f[0] == "elevator_door"]
+            if not lift or plan_basement(parent, house_spec(parent), seed, Settings()) is None:
+                continue
+            built += 1
+            self.assertEqual([f for f in parent.storeys[0].furniture if f[0] == "elevator_door"],
+                             lift, seed)
+        self.assertGreater(built, 5)
 
     def test_open_stairs_have_a_room_of_their_own(self):
         """A school's stairs come up in a stair hall: the flight and a lane

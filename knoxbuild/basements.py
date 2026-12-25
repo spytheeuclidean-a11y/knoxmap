@@ -440,6 +440,17 @@ def plan_basement(parent, spec: BasementSpec, seed: int, settings) -> Basement |
                 if 0 <= bx < w:
                     under[y, x] = spec.mask[by, bx]
     avoid = {c for s in parent.stairs_at(0) for c in _run(*s)}
+    for x, y, d in parent.stairs_at(0):
+        # The hall's only square beside the flight up stays the hall's.
+        beside = [(a, b) for a, b in (((x - 1, y), (x + 1, y)) if d == "N" else ((x, y - 1), (x, y + 1)))
+                  if 0 <= a < parent.width and 0 <= b < parent.height
+                  and ground.grid[b][a] == ground.grid[y][x]]
+        if len(beside) == 1:
+            avoid.add(beside[0])
+    for role, x, y, d in ground.furniture:
+        if role == "elevator_door":     # both sides of it: a wall must not cross it
+            avoid |= {(a - i, b) if d == "W" else (a, b - i)
+                      for a, b in _cells_for(role, x, y, d) for i in (0, 1)}
     if ground.private_flats:
         avoid |= ground.public_path
         avoid |= {(x, y) for y, row in enumerate(ground.grid) for x, rid in enumerate(row)

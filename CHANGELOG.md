@@ -21,7 +21,8 @@
   Where no stairwell fitted, the flight came up as an open hole in the middle
   of a room: about one house basement in five. Stairs can now stand along an
   outside wall too, and the few houses with no place even then go without a
-  basement. **Maps with basements change.**
+  basement. The stairwell also keeps clear of the stairs up and of the lift
+  door, which it could wall across. **Maps with basements change.**
 
 ## 1.8.7.9
 
