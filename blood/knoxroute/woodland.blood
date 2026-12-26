@@ -1,0 +1,94 @@
+namespace knoxroute
+
+@derive(Copy, Eq)
+pub struct Rgb {
+    pub r: u8
+    pub g: u8
+    pub b: u8
+}
+
+priv fn eq_rgb(buf: [u8], off: u64, c: Rgb) -> bool {
+    buf[off] == c.r && buf[off + 1] == c.g && buf[off + 2] == c.b
+}
+
+pub fn paint_woodland(
+    mut veg: [u8],
+    mut land: [u8],
+    masks: [u8],
+    colours: [Rgb; 8],
+) {
+    let n = veg.len() / 3
+    let water = colours[0]
+    let medium = colours[1]
+    let light = colours[2]
+    let dark = colours[3]
+    let scrub = colours[4]
+    let edge = colours[5]
+    let inside = colours[6]
+    let nothing = colours[7]
+
+    for i in 0..n {
+        let off = 3 * i
+        if masks[2 * n + i] != 0 {
+            veg[off] = scrub.r
+            veg[off + 1] = scrub.g
+            veg[off + 2] = scrub.b
+        }
+        if masks[i] == 0 || eq_rgb(land, off, water) {
+            continue
+        }
+        let shade = if masks[n + i] != 0 { inside } else { edge }
+        if shade == nothing {
+            continue
+        }
+        veg[off] = shade.r
+        veg[off + 1] = shade.g
+        veg[off + 2] = shade.b
+        if eq_rgb(land, off, medium) || eq_rgb(land, off, light) {
+            land[off] = dark.r
+            land[off + 1] = dark.g
+            land[off + 2] = dark.b
+        }
+    }
+}
+
+pub fn run_woodland() needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
+    let r = BinReader.from_stdin()?
+    r.expect_magic("KWD1")?
+    let strips = r.read_i32_le()?
+    if strips < 1 || strips > 1048576 {
+        fail ProtoError { msg: "invalid woodland strip count" }
+    }
+    let out = std.bytes.Bytes.new()
+    for _s in 0..strips.to_u64() {
+        let w = r.read_i32_le()?
+        let h = r.read_i32_le()?
+        if w <= 0 || h <= 0 {
+            fail ProtoError { msg: "invalid woodland strip size" }
+        }
+        let n = w.to_u64() * h.to_u64()
+        if n == 0 || n > 1048576 {
+            fail ProtoError { msg: "invalid woodland strip size" }
+        }
+        let cbuf = r.take(24)?
+        let colours: [Rgb; 8] = [
+            Rgb { r: cbuf[0], g: cbuf[1], b: cbuf[2] },
+            Rgb { r: cbuf[3], g: cbuf[4], b: cbuf[5] },
+            Rgb { r: cbuf[6], g: cbuf[7], b: cbuf[8] },
+            Rgb { r: cbuf[9], g: cbuf[10], b: cbuf[11] },
+            Rgb { r: cbuf[12], g: cbuf[13], b: cbuf[14] },
+            Rgb { r: cbuf[15], g: cbuf[16], b: cbuf[17] },
+            Rgb { r: cbuf[18], g: cbuf[19], b: cbuf[20] },
+            Rgb { r: cbuf[21], g: cbuf[22], b: cbuf[23] },
+        ]
+        let veg = r.take(3 * n)?
+        let land = r.take(3 * n)?
+        let masks = r.take(3 * n)?
+        paint_woodland(mut veg, mut land, masks, colours)
+        out.clear()
+        out.push_str("KWD1")
+        out.push_bytes(veg)
+        out.push_bytes(land)
+        write_bytes(out.view_of())?
+    }
+}

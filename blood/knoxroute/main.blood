@@ -1,0 +1,39 @@
+namespace knoxroute
+
+pub fn run_mode(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
+    if args.is_empty() {
+        std.sys.Stdio.eprintln("usage: knoxroute --woodland | --clear-road-veg | --box-any | --paint-kerbs")
+        return 2
+    }
+    let mode = args[0]
+    try {
+        if mode == "--woodland" {
+            run_woodland()?
+        } else if mode == "--clear-road-veg" {
+            run_clear_road_veg()?
+        } else if mode == "--box-any" {
+            run_box_any()?
+        } else if mode == "--paint-kerbs" {
+            run_paint_kerbs()?
+        } else {
+            std.sys.Stdio.eprintln("knoxroute (blood): unsupported mode '$mode' (implemented: --woodland, --clear-road-veg, --box-any, --paint-kerbs)")
+            return 2
+        }
+        0
+    } catch {
+        ProtoError { msg } => {
+            std.sys.Stdio.eprintln("knoxroute: $msg")
+            2
+        }
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("knoxroute: IO error")
+            2
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_mode(std.os.args())
+    }
+}

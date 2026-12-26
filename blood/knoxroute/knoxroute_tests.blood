@@ -1,0 +1,85 @@
+namespace knoxroute
+
+test "woodland: scrub precedes water and empty forest shades" {
+    let colours: [Rgb; 8] = [
+        Rgb { r: 1, g: 1, b: 1 }, // water
+        Rgb { r: 2, g: 2, b: 2 }, // medium
+        Rgb { r: 3, g: 3, b: 3 }, // light
+        Rgb { r: 4, g: 4, b: 4 }, // dark
+        Rgb { r: 5, g: 5, b: 5 }, // scrub
+        Rgb { r: 0, g: 0, b: 0 }, // edge (= nothing)
+        Rgb { r: 7, g: 7, b: 7 }, // inside
+        Rgb { r: 0, g: 0, b: 0 }, // nothing
+    ]
+    let veg: Vec<u8> = [9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
+    let land: Vec<u8> = [1, 1, 1, 2, 2, 2, 3, 3, 3, 8, 8, 8]
+    // 4 pixels: forest, eroded, scrub
+    let masks: Vec<u8> = [1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 0]
+    paint_woodland(mut veg, mut land, masks, colours)
+    assert veg == [5, 5, 5, 5, 5, 5, 7, 7, 7, 7, 7, 7]
+    assert land == [1, 1, 1, 2, 2, 2, 4, 4, 4, 8, 8, 8]
+}
+
+test "clear_road_veg: clears only veg on road pixels" {
+    let road: Set<u32> = Set.new()
+    road.insert(pack_rgb_at([10, 10, 10], 0))
+    road.insert(pack_rgb_at([20, 20, 20], 0))
+    let veg_pal: Set<u32> = Set.new()
+    veg_pal.insert(pack_rgb_at([1, 2, 3], 0))
+    veg_pal.insert(pack_rgb_at([4, 5, 6], 0))
+    let veg: Vec<u8> = [
+        1, 2, 3, // on road + veg -> cleared
+        9, 9, 9, // on road + non-veg -> kept
+        4, 5, 6, // off road + veg -> kept
+        1, 2, 3, // on road2 + veg -> cleared
+    ]
+    let land: Vec<u8> = [
+        10, 10, 10,
+        10, 10, 10,
+        99, 99, 99,
+        20, 20, 20,
+    ]
+    clear_road_veg_strip(mut veg, land, road, veg_pal, 0, 0, 0)
+    assert veg == [0, 0, 0, 9, 9, 9, 4, 5, 6, 0, 0, 0]
+}
+
+test "box_any: dilates single pixel with radius 1" {
+    let mask = Vec.filled<u8>(25, 0u8)
+    mask[2 * 5 + 2] = 1u8
+    let out = dilate_box(mask, 5, 5, 1)
+    assert out == [
+        0, 0, 0, 0, 0,
+        0, 1, 1, 1, 0,
+        0, 1, 1, 1, 0,
+        0, 1, 1, 1, 0,
+        0, 0, 0, 0, 0,
+    ]
+}
+
+test "box_any: dilates corner with radius 2" {
+    let mask = Vec.filled<u8>(16, 0u8)
+    mask[0] = 255u8
+    let out = dilate_box(mask, 4, 4, 2)
+    assert out == [
+        1, 1, 1, 0,
+        1, 1, 1, 0,
+        1, 1, 1, 0,
+        0, 0, 0, 0,
+    ]
+}
+
+test "box_any: wire protocol round-trip via Stdio.Capture" {
+    provide { std.sys.Stdio.Capture } {
+        let inp = std.bytes.Bytes.new()
+        inp.push_str("KBX1")
+        inp.push_u32_le(3) // width
+        inp.push_u32_le(3) // height
+        inp.push_u32_le(1) // radius
+        inp.push_bytes([0, 0, 0, 0, 1, 0, 0, 0, 0])
+        std.sys.Stdio.Capture.feed(inp.view_of())
+        let rc = run_mode(["--box-any"])
+        assert rc == 0
+        let out = std.sys.Stdio.Capture.stdout_bytes()
+        assert out == [75, 66, 88, 49, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+}
