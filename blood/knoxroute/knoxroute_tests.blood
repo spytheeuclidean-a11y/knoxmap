@@ -44,32 +44,36 @@ test "clear_road_veg: clears only veg on road pixels" {
 }
 
 test "box_any: dilates single pixel with radius 1" {
-    let mask = Vec.filled<u8>(25, 0u8)
-    mask[2 * 5 + 2] = 1u8
-    let out = dilate_box(mask, 5, 5, 1)
-    assert out == [
-        0, 0, 0, 0, 0,
-        0, 1, 1, 1, 0,
-        0, 1, 1, 1, 0,
-        0, 1, 1, 1, 0,
-        0, 0, 0, 0, 0,
-    ]
+    provide { std.tasks.PoolTasks } {
+        let mask = Vec.filled<u8>(25, 0u8)
+        mask[2 * 5 + 2] = 1u8
+        let out = dilate_box(mask, 5, 5, 1)
+        assert out == [
+            0, 0, 0, 0, 0,
+            0, 1, 1, 1, 0,
+            0, 1, 1, 1, 0,
+            0, 1, 1, 1, 0,
+            0, 0, 0, 0, 0,
+        ]
+    }
 }
 
 test "box_any: dilates corner with radius 2" {
-    let mask = Vec.filled<u8>(16, 0u8)
-    mask[0] = 255u8
-    let out = dilate_box(mask, 4, 4, 2)
-    assert out == [
-        1, 1, 1, 0,
-        1, 1, 1, 0,
-        1, 1, 1, 0,
-        0, 0, 0, 0,
-    ]
+    provide { std.tasks.PoolTasks } {
+        let mask = Vec.filled<u8>(16, 0u8)
+        mask[0] = 255u8
+        let out = dilate_box(mask, 4, 4, 2)
+        assert out == [
+            1, 1, 1, 0,
+            1, 1, 1, 0,
+            1, 1, 1, 0,
+            0, 0, 0, 0,
+        ]
+    }
 }
 
 test "box_any: wire protocol round-trip via Stdio.Capture" {
-    provide { std.sys.Stdio.Capture } {
+    provide { std.sys.Stdio.Capture, std.tasks.PoolTasks } {
         let inp = std.bytes.Bytes.new()
         inp.push_str("KBX1")
         inp.push_u32_le(3) // width

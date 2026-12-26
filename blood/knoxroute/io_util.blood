@@ -5,52 +5,70 @@ pub struct ProtoError {
     pub msg: str
 }
 
-pub struct BinReader {
-    pub data: Vec<u8>
+/// Streaming reader backed by `std.sys.Stdio.read_in` with a reusable buffer.
+/// Keeps only the unread tail so multi-strip streams do not buffer the whole input.
+pub struct StreamReader {
+    pub buf: std.bytes.Bytes
     pub pos: u64
 }
 
-pub fn BinReader.from_stdin() -> BinReader needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
-    let data = std.bytes.Bytes.into_vec(move bytes)
-    BinReader { data, pos: 0 }
+pub fn StreamReader.new() -> StreamReader {
+    StreamReader { buf: std.bytes.Bytes.with_capacity(65536), pos: 0 }
 }
 
-pub fn BinReader.from_bytes(move data: Vec<u8>) -> BinReader {
-    BinReader { data, pos: 0 }
-}
-
-pub fn BinReader.reserve_range(mut r: BinReader, n: u64) -> u64 fails { ProtoError } {
-    if r.pos + n > r.data.len() {
-        fail ProtoError { msg: "short read ($n bytes)" }
+pub fn StreamReader.ensure(mut r: StreamReader, n: u64) needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
+    if r.pos + n <= r.buf.len() {
+        return
     }
+    // Compact unread bytes to the front when we have already consumed enough.
+    if r.pos > 0 && r.pos * 2 >= r.buf.len() {
+        let rem = r.buf.len() - r.pos
+        if rem > 0 {
+            let new_buf = std.bytes.Bytes.with_capacity(std.num.max(rem + n, 65536u64))
+            new_buf.push_bytes(r.buf.view_of()[r.pos..r.buf.len()])
+            r.buf = move new_buf
+        } else {
+            r.buf.clear()
+        }
+        r.pos = 0
+    }
+    loop {
+        if r.pos + n <= r.buf.len() {
+            break
+        }
+        let got = std.sys.Stdio.read_in(mut r.buf)?
+        if got == 0 {
+            fail ProtoError { msg: "short read ($n bytes)" }
+        }
+        continue
+    }
+}
+
+pub fn StreamReader.reserve_range(mut r: StreamReader, n: u64) -> u64 needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
+    r.ensure(n)?
     let start = r.pos
     r.pos += n
     start
 }
 
-pub fn BinReader.expect_magic(mut r: BinReader, magic: str) fails { ProtoError } {
+pub fn StreamReader.expect_magic(mut r: StreamReader, magic: str) needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
     let b: [u8] = magic
-    if r.pos + b.len() > r.data.len() {
-        fail ProtoError { msg: "short read expecting $magic" }
-    }
+    let start = r.reserve_range(b.len())?
+    let v = r.buf.view_of()
     for i in 0..b.len() {
-        if r.data[r.pos + i] != b[i] {
+        if v[start + i] != b[i] {
             fail ProtoError { msg: "bad magic, expected $magic" }
         }
     }
-    r.pos += b.len()
 }
 
-pub fn BinReader.read_i32_le(mut r: BinReader) -> i32 fails { ProtoError } {
-    if r.pos + 4 > r.data.len() {
-        fail ProtoError { msg: "short read (i32)" }
-    }
-    let b0 = r.data[r.pos].to_u32()
-    let b1 = r.data[r.pos + 1].to_u32()
-    let b2 = r.data[r.pos + 2].to_u32()
-    let b3 = r.data[r.pos + 3].to_u32()
-    r.pos += 4
+pub fn StreamReader.read_i32_le(mut r: StreamReader) -> i32 needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
+    let s = r.reserve_range(4)?
+    let v = r.buf.view_of()
+    let b0 = v[s].to_u32()
+    let b1 = v[s + 1].to_u32()
+    let b2 = v[s + 2].to_u32()
+    let b3 = v[s + 3].to_u32()
     let u = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
     u.to_i32()
 }
@@ -72,7 +90,7 @@ pub fn palette_contains(pal: [u32], val: u32) -> bool {
     false
 }
 
-pub fn read_palette_vec(mut r: BinReader, label: str) -> Vec<u32> fails { ProtoError } {
+pub fn read_palette_vec(mut r: StreamReader, label: str) -> Vec<u32> needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
     let count = r.read_i32_le()?
     if count < 0 || count > 4096 {
         fail ProtoError { msg: "invalid $label palette size" }
@@ -80,8 +98,9 @@ pub fn read_palette_vec(mut r: BinReader, label: str) -> Vec<u32> fails { ProtoE
     let n = count.to_u64()
     let start = r.reserve_range(3 * n)?
     let out = Vec.with_capacity<u32>(n)
+    let v = r.buf.view_of()
     for i in 0..n {
-        out.push(pack_rgb_at(r.data, start + 3 * i))
+        out.push(pack_rgb_at(v, start + 3 * i))
     }
     out
 }

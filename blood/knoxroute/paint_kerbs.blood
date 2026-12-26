@@ -21,18 +21,7 @@ priv fn run3(a: u8, a2: u8, b: u8, b2: u8, x0: u8, x1: u8, x2: u8) -> bool {
 }
 
 @overflow(wrap)
-priv fn paint_kerbs_core(
-    mut buf: [u8],
-    g_off: u64,
-    v_off: u64,
-    w: u64,
-    h: u64,
-    out_y0: u64,
-    out_h: u64,
-    asphalt: [u32],
-    pave_key: u32,
-    kerb_colours: [Rgb; 8],
-) {
+priv fn kerb_classify_row(sides: [u8], mut veg_slice: [u8], w: u64, h: u64, out_y0: u64, row_start: u64, row_count: u64, kerb_colours: [Rgb; 8]) {
     let bit_w: u8 = 1
     let bit_n: u8 = 2
     let bit_s: u8 = 4
@@ -41,50 +30,11 @@ priv fn paint_kerbs_core(
     let sw: u8 = bit_s | bit_w
     let ne: u8 = bit_n | bit_e
     let se: u8 = bit_s | bit_e
-
-    let n = w * h
-    let road = Vec.filled<u8>(n, 0u8)
-    let sides = Vec.filled<u8>(n, 0u8)
-
-    let go = g_off
-    for i in 0..n {
-        let key = pack_rgb_at(buf, go)
-        if palette_contains(asphalt, key) {
-            road[i] = 1u8
-        }
-        go += 3
-    }
-
-    let go2 = g_off
-    for y in 0..h {
-        let row = y * w
-        for x in 0..w {
-            let i = row + x
-            if pack_rgb_at(buf, go2) == pave_key {
-                let bits: u8 = 0
-                if x > 0 && road[i - 1] != 0 {
-                    bits = bits | bit_w
-                }
-                if y > 0 && road[i - w] != 0 {
-                    bits = bits | bit_n
-                }
-                if y + 1 < h && road[i + w] != 0 {
-                    bits = bits | bit_s
-                }
-                if x + 1 < w && road[i + 1] != 0 {
-                    bits = bits | bit_e
-                }
-                sides[i] = bits
-            }
-            go2 += 3
-        }
-    }
-
     let wi = w.to_i64()
     let hi = h.to_i64()
 
-    for dy in 0..out_h {
-        let y = out_y0 + dy
+    for dy in 0..row_count {
+        let y = out_y0 + row_start + dy
         let yi = y.to_i64()
         let out_row = dy * w
         for x in 0..w {
@@ -132,37 +82,106 @@ priv fn paint_kerbs_core(
                 else if s == ne { 6 }
                 else if s == se { 7 }
                 else { continue }
-            let voff = v_off + (out_row + x) * 3
-            if buf[voff] == 0 && buf[voff + 1] == 0 && buf[voff + 2] == 0 {
+            let voff = (out_row + x) * 3
+            if veg_slice[voff] == 0 && veg_slice[voff + 1] == 0 && veg_slice[voff + 2] == 0 {
                 let c = kerb_colours[slot]
-                buf[voff] = c.r
-                buf[voff + 1] = c.g
-                buf[voff + 2] = c.b
+                veg_slice[voff] = c.r
+                veg_slice[voff + 1] = c.g
+                veg_slice[voff + 2] = c.b
             }
         }
     }
 }
 
-pub fn run_paint_kerbs() needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
-    let r = BinReader.from_stdin()?
+@overflow(wrap)
+priv fn paint_kerbs_core(
+    ground: [u8],
+    mut veg_slice: [u8],
+    w: u64,
+    h: u64,
+    out_y0: u64,
+    out_h: u64,
+    asphalt: [u32],
+    pave_key: u32,
+    kerb_colours: [Rgb; 8],
+) needs { std.tasks.Tasks } {
+    let bit_w: u8 = 1
+    let bit_n: u8 = 2
+    let bit_s: u8 = 4
+    let bit_e: u8 = 8
+
+    let n = w * h
+    let road = Vec.filled<u8>(n, 0u8)
+    let sides = Vec.filled<u8>(n, 0u8)
+
+    let go: u64 = 0
+    for i in 0..n {
+        if palette_contains(asphalt, pack_rgb_at(ground, go)) {
+            road[i] = 1u8
+        }
+        go += 3
+    }
+
+    let go2: u64 = 0
+    for y in 0..h {
+        let row = y * w
+        for x in 0..w {
+            let i = row + x
+            if pack_rgb_at(ground, go2) == pave_key {
+                let bits: u8 = 0
+                if x > 0 && road[i - 1] != 0 {
+                    bits = bits | bit_w
+                }
+                if y > 0 && road[i - w] != 0 {
+                    bits = bits | bit_n
+                }
+                if y + 1 < h && road[i + w] != 0 {
+                    bits = bits | bit_s
+                }
+                if x + 1 < w && road[i + 1] != 0 {
+                    bits = bits | bit_e
+                }
+                sides[i] = bits
+            }
+            go2 += 3
+        }
+    }
+
+    let rows_per_chunk: u64 = if out_h >= 128 && n >= 262144 {
+        let w_threads = std.num.max(std.tasks.Tasks.width(), 1u64)
+        std.num.max(out_h / (w_threads * 2), 16u64)
+    } else {
+        out_h
+    }
+    let chunk_bytes = rows_per_chunk * w * 3
+    std.tasks.par_for_chunks_mut(mut veg_slice, chunk_bytes) { ci, mut slice =>
+        let r0 = ci * rows_per_chunk
+        let rc = slice.len() / (w * 3)
+        kerb_classify_row(sides, mut slice, w, h, out_y0, r0, rc, kerb_colours)
+    }
+}
+
+pub fn run_paint_kerbs() needs { std.sys.Stdio, std.tasks.Tasks } fails { ProtoError, std.sys.IoError } {
+    let r = StreamReader.new()
     r.expect_magic("KRK1")?
     let strips = r.read_i32_le()?
     if strips < 1 || strips > 1048576 {
         fail ProtoError { msg: "invalid paint-kerbs strip count" }
     }
     let asphalt = read_palette_vec(mut r, "asphalt")?
-    let p_off = r.reserve_range(3)?
-    let pave_key = pack_rgb_at(r.data, p_off)
-    let k = r.reserve_range(24)?
+    let hdr_off = r.reserve_range(27)?
+    let hv = r.buf.view_of()
+    let pave_key = pack_rgb_at(hv, hdr_off)
+    let k = hdr_off + 3
     let kerb_colours: [Rgb; 8] = [
-        Rgb { r: r.data[k], g: r.data[k + 1], b: r.data[k + 2] },
-        Rgb { r: r.data[k + 3], g: r.data[k + 4], b: r.data[k + 5] },
-        Rgb { r: r.data[k + 6], g: r.data[k + 7], b: r.data[k + 8] },
-        Rgb { r: r.data[k + 9], g: r.data[k + 10], b: r.data[k + 11] },
-        Rgb { r: r.data[k + 12], g: r.data[k + 13], b: r.data[k + 14] },
-        Rgb { r: r.data[k + 15], g: r.data[k + 16], b: r.data[k + 17] },
-        Rgb { r: r.data[k + 18], g: r.data[k + 19], b: r.data[k + 20] },
-        Rgb { r: r.data[k + 21], g: r.data[k + 22], b: r.data[k + 23] },
+        Rgb { r: hv[k], g: hv[k + 1], b: hv[k + 2] },
+        Rgb { r: hv[k + 3], g: hv[k + 4], b: hv[k + 5] },
+        Rgb { r: hv[k + 6], g: hv[k + 7], b: hv[k + 8] },
+        Rgb { r: hv[k + 9], g: hv[k + 10], b: hv[k + 11] },
+        Rgb { r: hv[k + 12], g: hv[k + 13], b: hv[k + 14] },
+        Rgb { r: hv[k + 15], g: hv[k + 16], b: hv[k + 17] },
+        Rgb { r: hv[k + 18], g: hv[k + 19], b: hv[k + 20] },
+        Rgb { r: hv[k + 21], g: hv[k + 22], b: hv[k + 23] },
     ]
     let magic: [u8] = "KRK1"
     for _s in 0..strips.to_u64() {
@@ -181,11 +200,14 @@ pub fn run_paint_kerbs() needs { std.sys.Stdio } fails { ProtoError, std.sys.IoE
         if n == 0 || n > 33554432 || oy0 + oh > h {
             fail ProtoError { msg: "invalid paint-kerbs output slice" }
         }
-        let g_off = r.reserve_range(3 * n)?
-        let v_off = r.reserve_range(3 * w * oh)?
-        let v_end = v_off + 3 * w * oh
-        paint_kerbs_core(mut r.data, g_off, v_off, w, h, oy0, oh, asphalt, pave_key, kerb_colours)
+        let v_len = 3 * w * oh
+        let strip_start = r.reserve_range(3 * n + v_len)?
+        let g_start = strip_start
+        let v_start = strip_start + 3 * n
+        let g_copy = r.buf.view_of()[g_start..g_start + 3 * n].to_vec()
+        let v_slice = r.buf.slice_mut(v_start, v_start + v_len)
+        paint_kerbs_core(g_copy, mut v_slice, w, h, oy0, oh, asphalt, pave_key, kerb_colours)
         write_bytes(magic)?
-        write_bytes(r.data.items.slice(v_off, v_end))?
+        write_bytes(r.buf.view_of()[v_start..v_start + v_len])?
     }
 }

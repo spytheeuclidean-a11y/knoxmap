@@ -1,49 +1,45 @@
 namespace knoxroute
 
 @overflow(wrap)
-pub fn dilate_box(mask: [u8], width: u64, height: u64, radius: u64) -> Vec<u8> {
-    let n = width * height
-    if radius == 0 {
-        let out = Vec.with_capacity<u8>(n)
-        for i in 0..n {
-            out.push(if mask[i] != 0 { 1u8 } else { 0u8 })
-        }
-        return out
-    }
-
-    let horiz = Vec.filled<u8>(n, 0u8)
-    for y in 0..height {
-        let row_off = y * width
+priv fn dilate_rows(mask: [u8], mut horiz: [u8], width: u64, row_start: u64, row_count: u64, radius: u64) {
+    let init_end = std.num.min(radius + 1, width)
+    for dy in 0..row_count {
+        let y = row_start + dy
+        let in_off = y * width
+        let out_off = dy * width
         let count: u64 = 0
-        let init_end = std.num.min(radius + 1, width)
         for x in 0..init_end {
-            if mask[row_off + x] != 0 {
+            if mask[in_off + x] != 0 {
                 count += 1
             }
         }
         for x in 0..width {
-            horiz[row_off + x] = if count > 0 { 1u8 } else { 0u8 }
-            if x >= radius && mask[row_off + x - radius] != 0 {
+            horiz[out_off + x] = if count > 0 { 1u8 } else { 0u8 }
+            if x >= radius && mask[in_off + x - radius] != 0 {
                 count -= 1
             }
             let add_idx = x + radius + 1
-            if add_idx < width && mask[row_off + add_idx] != 0 {
+            if add_idx < width && mask[in_off + add_idx] != 0 {
                 count += 1
             }
         }
     }
+}
 
-    let out = Vec.filled<u8>(n, 0u8)
+@overflow(wrap)
+priv fn dilate_cols_chunk(horiz: [u8], mut out: [u8], width: u64, height: u64, row_start: u64, row_count: u64, radius: u64) {
     let col_counts = Vec.filled<u64>(width, 0u64)
-    let init_rows = std.num.min(radius + 1, height)
-    for y in 0..init_rows {
+    let first_y = if row_start > radius { row_start - radius } else { 0 }
+    let init_end = std.num.min(row_start + radius + 1, height)
+    for y in first_y..init_end {
         let row_off = y * width
         for x in 0..width {
             col_counts[x] += horiz[row_off + x].to_u64()
         }
     }
-    for y in 0..height {
-        let out_off = y * width
+    for dy in 0..row_count {
+        let y = row_start + dy
+        let out_off = dy * width
         for x in 0..width {
             out[out_off + x] = if col_counts[x] > 0 { 1u8 } else { 0u8 }
         }
@@ -61,11 +57,54 @@ pub fn dilate_box(mask: [u8], width: u64, height: u64, radius: u64) -> Vec<u8> {
             }
         }
     }
+}
+
+@overflow(wrap)
+pub fn dilate_box(mask: [u8], width: u64, height: u64, radius: u64) -> Vec<u8> needs { std.tasks.Tasks } {
+    let n = width * height
+    if radius == 0 {
+        // SIMD normalize: 32 bytes per iteration
+        let out = Vec.filled<u8>(n, 0u8)
+        let i: u64 = 0
+        while i + 32 <= n {
+            let v = std.simd.u8x32.load_slice(mask, i)
+            let m = std.simd.u8x32.in_range(v, 1u8, 255u8)
+            let r = std.simd.boolx32.select_u8(m, 1u8, 0u8)
+            std.simd.u8x32.store_slice(r, mut out, i)
+            i += 32
+        }
+        while i < n {
+            out[i] = if mask[i] != 0 { 1u8 } else { 0u8 }
+            i += 1
+        }
+        return out
+    }
+
+    let horiz = Vec.filled<u8>(n, 0u8)
+    let out = Vec.filled<u8>(n, 0u8)
+    let rows_per_chunk: u64 = if n >= 262144 {
+        let w_threads = std.num.max(std.tasks.Tasks.width(), 1u64)
+        std.num.max(height / (w_threads * 2), 16u64)
+    } else {
+        height
+    }
+    let chunk_bytes = rows_per_chunk * width
+
+    std.tasks.par_for_chunks_mut(mut horiz, chunk_bytes) { ci, mut slice =>
+        let r0 = ci * rows_per_chunk
+        let rc = slice.len() / width
+        dilate_rows(mask, mut slice, width, r0, rc, radius)
+    }
+    std.tasks.par_for_chunks_mut(mut out, chunk_bytes) { ci, mut slice =>
+        let r0 = ci * rows_per_chunk
+        let rc = slice.len() / width
+        dilate_cols_chunk(horiz, mut slice, width, height, r0, rc, radius)
+    }
     out
 }
 
-pub fn run_box_any() needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
-    let r = BinReader.from_stdin()?
+pub fn run_box_any() needs { std.sys.Stdio, std.tasks.Tasks } fails { ProtoError, std.sys.IoError } {
+    let r = StreamReader.new()
     r.expect_magic("KBX1")?
     let width = r.read_i32_le()?
     let height = r.read_i32_le()?
@@ -80,7 +119,7 @@ pub fn run_box_any() needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError
         fail ProtoError { msg: "box-any mask too large" }
     }
     let mask_off = r.reserve_range(n)?
-    let dilated = dilate_box(r.data.items.slice(mask_off, mask_off + n), w, h, radius.to_u64())
+    let dilated = dilate_box(r.buf.view_of()[mask_off..mask_off + n], w, h, radius.to_u64())
     let magic: [u8] = "KBX1"
     write_bytes(magic)?
     write_bytes(dilated)?
