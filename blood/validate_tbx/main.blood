@@ -1,0 +1,119 @@
+namespace validate_tbx
+
+pub struct FileResult {
+    pub path: str
+    pub errs: Vec<str>
+}
+
+priv fn usage() needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("usage: validate_tbx --catalog <enums.json> [--no-flaws] [--no-knoxlots] <dir-or-file>")
+}
+
+priv fn print_line(s: str) needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out("$s\n")?
+    } catch {
+        std.sys.IoError { .. } => std.sys.Stdio.eprintln("stdout write error")
+    }
+}
+
+pub fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let catalog_path = ""
+    let target = ""
+    let flaws = true
+    let knoxlots = true
+
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--catalog" {
+            if i + 1 >= args.len() {
+                usage()
+                return 2
+            }
+            catalog_path = args[i + 1].clone()
+            i += 2
+        } else if a == "--no-flaws" {
+            flaws = false
+            i += 1
+        } else if a == "--no-knoxlots" {
+            knoxlots = false
+            i += 1
+        } else if a.starts_with("-") {
+            std.sys.Stdio.eprintln("unknown option: $a")
+            usage()
+            return 2
+        } else {
+            target = a.clone()
+            i += 1
+        }
+    }
+
+    if catalog_path.is_empty() || target.is_empty() {
+        usage()
+        return 2
+    }
+
+    let cat_text = std.sys.Fs.read_text(catalog_path) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("failed to read catalog $catalog_path: IO error")
+            return 2
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("failed to read catalog $catalog_path: invalid UTF-8")
+            return 2
+        }
+    }
+    let cat = load_catalog_json(cat_text) catch {
+        e => {
+            std.sys.Stdio.eprintln("invalid catalog JSON $catalog_path: $e")
+            return 2
+        }
+    }
+
+    let paths: Vec<str> = []
+    if target.ends_with(".tbx") {
+        paths.push(target.clone())
+    } else {
+        let entries = std.sys.Fs.list(target) catch {
+            e => {
+                std.sys.Stdio.eprintln("failed to list $target: $e")
+                return 2
+            }
+        }
+        for ent in entries {
+            if ent.name.ends_with(".tbx") {
+                paths.push(std.path.join(target, ent.name))
+            }
+        }
+        paths.sort()
+    }
+
+    if paths.is_empty() {
+        std.sys.Stdio.eprintln("no .tbx files in $target")
+        return 2
+    }
+
+    let opts = CheckOpts { knoxlots, flaws }
+    let bad: u64 = 0
+    for p in paths {
+        let errs = check_tbx_file(p, cat, opts)
+        if !errs.is_empty() {
+            bad += 1
+            print_line("FAIL $p")
+            let show_n = std.num.min(errs.len(), 6u64)
+            for j in 0..show_n {
+                print_line("   - ${errs[j]}")
+            }
+        }
+    }
+    let ok = paths.len() - bad
+    print_line("\n$ok/${paths.len()} files valid")
+    if bad > 0 { 1 } else { 0 }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_cli(std.os.args())
+    }
+}

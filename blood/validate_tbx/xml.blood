@@ -1,0 +1,368 @@
+namespace validate_tbx
+
+@derive(Eq, Show)
+pub struct XmlError {
+    pub msg: str
+    pub pos: u64
+}
+
+@derive(Eq, Show)
+pub struct Attr {
+    pub name: str
+    pub value: str
+}
+
+pub struct Node {
+    pub tag: str
+    pub attrs: Vec<Attr>
+    pub text: str
+    pub children: Vec<Node>
+}
+
+pub fn Node.attr(n: Node, name: str) -> Option<view str> {
+    for a in n.attrs {
+        if a.name == name {
+            return .Some(a.value)
+        }
+    }
+    .None
+}
+
+pub fn Node.attr_or(n: Node, name: str, fallback: str) -> str {
+    for a in n.attrs {
+        if a.name == name {
+            return a.value.clone()
+        }
+    }
+    fallback.clone()
+}
+
+pub fn Node.child(n: Node, tag: str) -> Option<view Node> {
+    for c in n.children {
+        if c.tag == tag {
+            return .Some(c)
+        }
+    }
+    .None
+}
+
+pub fn Node.children_named(n: Node, tag: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..n.children.len() {
+        if n.children[i].tag == tag {
+            out.push(i)
+        }
+    }
+    out
+}
+
+@derive(Copy)
+priv struct Parser {
+    src: [u8]
+    pos: u64
+}
+
+priv fn is_ws(b: u8) -> bool {
+    b == 32 || b == 9 || b == 10 || b == 13
+}
+
+priv fn is_name_char(b: u8) -> bool {
+    (b >= 65 && b <= 90) ||
+    (b >= 97 && b <= 122) ||
+    (b >= 48 && b <= 57) ||
+    b == 95 || b == 45 || b == 58 || b == 46
+}
+
+priv fn Parser.skip_ws(mut p: Parser) {
+    while p.pos < p.src.len() && is_ws(p.src[p.pos]) {
+        p.pos += 1
+    }
+}
+
+priv fn Parser.starts_with(p: Parser, pat: str) -> bool {
+    let b: [u8] = pat
+    if p.pos + b.len() > p.src.len() {
+        return false
+    }
+    for i in 0..b.len() {
+        if p.src[p.pos + i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn Parser.skip_misc(mut p: Parser) fails { XmlError } {
+    loop {
+        p.skip_ws()
+        if p.starts_with("<!--") {
+            p.pos += 4
+            let closed = loop {
+                if p.pos + 2 >= p.src.len() {
+                    break false
+                }
+                if p.starts_with("-->") {
+                    p.pos += 3
+                    break true
+                }
+                p.pos += 1
+                continue
+            }
+            if !closed {
+                fail XmlError { msg: "unterminated comment", pos: p.pos }
+            }
+            continue
+        }
+        if p.starts_with("<?") {
+            p.pos += 2
+            let closed = loop {
+                if p.pos + 1 >= p.src.len() {
+                    break false
+                }
+                if p.starts_with("?>") {
+                    p.pos += 2
+                    break true
+                }
+                p.pos += 1
+                continue
+            }
+            if !closed {
+                fail XmlError { msg: "unterminated processing instruction", pos: p.pos }
+            }
+            continue
+        }
+        break
+    }
+}
+
+priv fn Parser.read_name(mut p: Parser) -> str fails { XmlError } {
+    let start = p.pos
+    while p.pos < p.src.len() && is_name_char(p.src[p.pos]) {
+        p.pos += 1
+    }
+    if p.pos == start {
+        fail XmlError { msg: "expected XML name", pos: p.pos }
+    }
+    std.text.from_utf8_slice(p.src[start..p.pos]) catch {
+        _ => fail XmlError { msg: "invalid UTF-8 in XML name", pos: start }
+    }
+}
+
+priv fn Parser.push_entity(mut p: Parser, mut out: std.bytes.Bytes) fails { XmlError } {
+    // Assumes p.src[p.pos] == '&' (38)
+    let start = p.pos
+    p.pos += 1
+    let semi = loop {
+        if p.pos >= p.src.len() {
+            break p.src.len()
+        }
+        if p.src[p.pos] == 59 {
+            break p.pos
+        }
+        p.pos += 1
+        continue
+    }
+    if semi >= p.src.len() {
+        fail XmlError { msg: "unterminated entity reference", pos: start }
+    }
+    let ent = std.text.from_utf8_slice(p.src[start + 1..semi]) catch {
+        _ => fail XmlError { msg: "invalid UTF-8 in entity", pos: start }
+    }
+    p.pos = semi + 1
+    if ent == "amp" {
+        out.push_byte(38)
+    } else if ent == "lt" {
+        out.push_byte(60)
+    } else if ent == "gt" {
+        out.push_byte(62)
+    } else if ent == "quot" {
+        out.push_byte(34)
+    } else if ent == "apos" {
+        out.push_byte(39)
+    } else if ent.starts_with("#x") {
+        let code = parse_hex(ent[2..ent.len()], start)?
+        push_codepoint(mut out, code, start)?
+    } else if ent.starts_with("#") {
+        let code = std.num.parse_u64(ent[1..ent.len()]) catch {
+            _ => fail XmlError { msg: "bad numeric entity", pos: start }
+        }
+        push_codepoint(mut out, code, start)?
+    } else {
+        fail XmlError { msg: "unknown entity '&$ent;'", pos: start }
+    }
+}
+
+priv fn parse_hex(s: view str, pos: u64) -> u64 fails { XmlError } {
+    let b: [u8] = s
+    if b.is_empty() {
+        fail XmlError { msg: "empty hex entity", pos }
+    }
+    let acc: u64 = 0
+    for c in b {
+        let d: u64 = if c >= 48 && c <= 57 {
+            (c - 48).to_u64()
+        } else if c >= 65 && c <= 70 {
+            (c - 55).to_u64()
+        } else if c >= 97 && c <= 102 {
+            (c - 87).to_u64()
+        } else {
+            fail XmlError { msg: "invalid hex digit in entity", pos }
+        }
+        acc = acc * 16 + d
+    }
+    acc
+}
+
+priv fn push_codepoint(mut out: std.bytes.Bytes, cp: u64, pos: u64) fails { XmlError } {
+    if cp <= 0x7F {
+        out.push_byte(cp.to_u8())
+    } else if cp <= 0x7FF {
+        out.push_byte((0xC0 | (cp >> 6)).to_u8())
+        out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+    } else if cp <= 0xFFFF {
+        out.push_byte((0xE0 | (cp >> 12)).to_u8())
+        out.push_byte((0x80 | ((cp >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+    } else if cp <= 0x10FFFF {
+        out.push_byte((0xF0 | (cp >> 18)).to_u8())
+        out.push_byte((0x80 | ((cp >> 12) & 0x3F)).to_u8())
+        out.push_byte((0x80 | ((cp >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+    } else {
+        fail XmlError { msg: "codepoint out of range", pos }
+    }
+}
+
+priv fn Parser.read_attr_value(mut p: Parser) -> str fails { XmlError } {
+    if p.pos >= p.src.len() {
+        fail XmlError { msg: "expected attribute quote", pos: p.pos }
+    }
+    let quote = p.src[p.pos]
+    if quote != 34 && quote != 39 {
+        fail XmlError { msg: "expected '\"' or ''' for attribute value", pos: p.pos }
+    }
+    p.pos += 1
+    let out = std.bytes.Bytes.new()
+    loop {
+        if p.pos >= p.src.len() {
+            fail XmlError { msg: "unterminated attribute value", pos: p.pos }
+        }
+        let b = p.src[p.pos]
+        if b == quote {
+            p.pos += 1
+            break
+        }
+        if b == 38 {
+            p.push_entity(mut out)?
+        } else {
+            out.push_byte(b)
+            p.pos += 1
+        }
+        continue
+    }
+    out.to_str() catch {
+        _ => fail XmlError { msg: "invalid UTF-8 in attribute value", pos: p.pos }
+    }
+}
+
+priv fn Parser.read_element(mut p: Parser) -> Node fails { XmlError } {
+    if p.pos >= p.src.len() || p.src[p.pos] != 60 {
+        fail XmlError { msg: "expected '<'", pos: p.pos }
+    }
+    p.pos += 1
+    let tag = p.read_name()?
+    let attrs: Vec<Attr> = []
+
+    let self_closing = loop {
+        p.skip_ws()
+        if p.pos >= p.src.len() {
+            fail XmlError { msg: "unterminated start tag <$tag>", pos: p.pos }
+        }
+        let b = p.src[p.pos]
+        if b == 62 {
+            p.pos += 1
+            break false
+        }
+        if b == 47 {
+            p.pos += 1
+            if p.pos >= p.src.len() || p.src[p.pos] != 62 {
+                fail XmlError { msg: "expected '/>'", pos: p.pos }
+            }
+            p.pos += 1
+            break true
+        }
+        let name = p.read_name()?
+        p.skip_ws()
+        if p.pos >= p.src.len() || p.src[p.pos] != 61 {
+            fail XmlError { msg: "expected '=' after attribute '$name'", pos: p.pos }
+        }
+        p.pos += 1
+        p.skip_ws()
+        let value = p.read_attr_value()?
+        attrs.push(Attr { name, value })
+        continue
+    }
+
+    if self_closing {
+        return Node { tag, attrs, text: "", children: [] }
+    }
+
+    let text_buf = std.bytes.Bytes.new()
+    let children: Vec<Node> = []
+
+    loop {
+        if p.pos >= p.src.len() {
+            fail XmlError { msg: "unclosed tag <$tag>", pos: p.pos }
+        }
+        if p.starts_with("</") {
+            p.pos += 2
+            let end_tag = p.read_name()?
+            p.skip_ws()
+            if p.pos >= p.src.len() || p.src[p.pos] != 62 {
+                fail XmlError { msg: "expected '>' in closing tag </$end_tag>", pos: p.pos }
+            }
+            p.pos += 1
+            if end_tag != tag {
+                fail XmlError { msg: "mismatched closing tag </$end_tag>, expected </$tag>", pos: p.pos }
+            }
+            break
+        }
+        if p.starts_with("<!--") || p.starts_with("<?") {
+            p.skip_misc()?
+            continue
+        }
+        if p.src[p.pos] == 60 {
+            let child = p.read_element()?
+            children.push(move child)
+            continue
+        }
+        if p.src[p.pos] == 38 {
+            p.push_entity(mut text_buf)?
+            continue
+        }
+        text_buf.push_byte(p.src[p.pos])
+        p.pos += 1
+        continue
+    }
+
+    let text = text_buf.to_str() catch {
+        _ => fail XmlError { msg: "invalid UTF-8 in element text", pos: p.pos }
+    }
+    Node { tag, attrs, text, children }
+}
+
+pub fn parse_xml(input: str) -> Node fails { XmlError } {
+    let bytes: [u8] = input
+    let p = Parser { src: bytes, pos: 0 }
+    // Skip optional UTF-8 BOM
+    if p.src.len() >= 3 && p.src[0] == 0xEF && p.src[1] == 0xBB && p.src[2] == 0xBF {
+        p.pos = 3
+    }
+    p.skip_misc()?
+    let root = p.read_element()?
+    p.skip_misc()?
+    if p.pos != p.src.len() {
+        fail XmlError { msg: "trailing content after root element", pos: p.pos }
+    }
+    root
+}
