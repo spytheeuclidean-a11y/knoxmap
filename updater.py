@@ -126,6 +126,21 @@ def is_newer(latest: str, current: str) -> bool:
     return _parse(latest) > _parse(current)
 
 
+def _is_unstable_version(version: str) -> bool:
+    """5+ numeric parts (e.g. 1.8.7.9.1) mark the unstable / pre-release channel."""
+    numbers, _, _ = _parse((version or "").lstrip("v"))
+    return len(numbers) >= 5
+
+
+def is_prerelease_channel() -> bool:
+    """True when this running copy is an unstable/pre-release build."""
+    return _is_unstable_version(current_version())
+
+
+def channel() -> str:
+    return "prerelease" if is_prerelease_channel() else "stable"
+
+
 def managed() -> bool:
     """Whether this copy may replace its own files: not a git checkout, and
     not told to leave itself alone."""
@@ -147,6 +162,7 @@ def status() -> dict:
     with _lock:
         out = dict(_state)
     out["current"] = current_version()
+    out["channel"] = channel()
     out["enabled"] = enabled()
     out["managed"] = managed()
     return out
@@ -260,39 +276,51 @@ def _open_release(path: Path) -> _Bundle:
 VERSION_TAG = re.compile(r"v?\d+(?:\.\d+)*(?:-[a-z]+\d*)?$")
 
 
-def _is_knoxmap(release: dict) -> bool:
-    return (not release.get("draft") and not release.get("prerelease")
-            and bool(VERSION_TAG.fullmatch(release.get("tag_name") or "")))
+def _is_knoxmap(release: dict, want_prerelease: bool | None = None) -> bool:
+    if release.get("draft"):
+        return False
+    tag = release.get("tag_name") or ""
+    if not VERSION_TAG.fullmatch(tag):
+        return False
+    if want_prerelease is None:
+        want_prerelease = is_prerelease_channel()
+    is_pre = bool(release.get("prerelease"))
+    # Strict channel separation: stable builds never pull GitHub pre-releases;
+    # pre-release builds pull only GitHub pre-releases.
+    return is_pre if want_prerelease else not is_pre
 
 
-def _for_this_system(release: dict) -> bool:
+def _for_this_system(release: dict, want_prerelease: bool | None = None) -> bool:
     """Whether this release has anything in it for the PC asking.
 
     Fixes that only matter on one system are released for that system alone,
     so most releases carry a file for every system and some carry one. A
     release with nothing here is not an update here, however new it is.
     """
-    return _is_knoxmap(release) and _asset(release) is not None
+    return _is_knoxmap(release, want_prerelease) and _asset(release) is not None
 
 
 def _newest_release() -> dict | None:
-    """The newest release of KnoxMap with a download for this system.
+    """The newest release of KnoxMap on this copy's channel with a download
+    for this system.
 
-    GitHub's "latest" is whichever release was last marked as such, which is
-    not necessarily one of ours and not necessarily for this system, so it is
-    checked rather than trusted and the full list is the fallback.
+    Stable builds check GitHub's "latest" first (rejecting pre-releases and
+    5-part unstable tags) and fall back to the release list. Pre-release
+    builds skip "latest" completely and pull only from pre-releases.
     """
     import requests
 
+    want_pre = is_prerelease_channel()
     head = {"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"}
-    r = requests.get(API_LATEST, headers=head, timeout=15)
-    r.raise_for_status()
-    release = r.json()
-    if _for_this_system(release):
-        return release
+    if not want_pre:
+        r = requests.get(API_LATEST, headers=head, timeout=15)
+        r.raise_for_status()
+        release = r.json()
+        if _for_this_system(release, want_prerelease=False):
+            return release
     r = requests.get(API_RELEASES, headers=head, timeout=15)
     r.raise_for_status()
-    ours = [x for x in r.json() if _for_this_system(x)]
+    ours = [x for x in r.json() if _for_this_system(x, want_prerelease=want_pre)]
     return max(ours, key=lambda x: _parse(x["tag_name"].lstrip("v")), default=None)
 
 
@@ -372,23 +400,27 @@ _releases_cache: dict = {"at": 0.0, "releases": None}
 def _fetch_releases() -> list[dict]:
     import requests
 
-    if _releases_cache["releases"] is not None and time.time() - _releases_cache["at"] < 600:
+    want_pre = is_prerelease_channel()
+    if (
+        _releases_cache["releases"] is not None
+        and _releases_cache.get("channel") == want_pre
+        and time.time() - _releases_cache["at"] < 600
+    ):
         return _releases_cache["releases"]
     r = requests.get(API_RELEASES, headers={"User-Agent": USER_AGENT,
                                             "Accept": "application/vnd.github+json"},
                      timeout=15)
     r.raise_for_status()
-    # The same rule the automatic check uses: a version tag, published, with
-    # a file on it for this PC. A release with nothing to download is not one
-    # anybody can be switched to.
-    found = [rel for rel in r.json() if _for_this_system(rel)]
+    # The same rule the automatic check uses: a version tag, published, on
+    # this copy's channel, with a file on it for this PC.
+    found = [rel for rel in r.json() if _for_this_system(rel, want_prerelease=want_pre)]
     found.sort(key=lambda rel: _parse(rel.get("tag_name", "")), reverse=True)
-    _releases_cache.update(at=time.time(), releases=found)
+    _releases_cache.update(at=time.time(), releases=found, channel=want_pre)
     return found
 
 
 def releases() -> dict:
-    """Every KnoxMap release there is to choose from, newest first."""
+    """Every KnoxMap release on this copy's channel, newest first."""
     current = current_version()
     out = []
     for rel in _fetch_releases():
@@ -397,11 +429,12 @@ def releases() -> dict:
                     "date": (rel.get("published_at") or "")[:10],
                     "notes": (rel.get("body") or "")[:4000],
                     "current": _parse(version) == _parse(current),
-                    "latest": False})
+                    "latest": False,
+                    "prerelease": bool(rel.get("prerelease")) or _is_unstable_version(version)})
     if out:
         out[0]["latest"] = True
-    return {"current": current, "managed": managed(), "auto_update": enabled(),
-            "releases": out}
+    return {"current": current, "channel": channel(), "managed": managed(),
+            "auto_update": enabled(), "releases": out}
 
 
 def choose(version: str) -> dict:
