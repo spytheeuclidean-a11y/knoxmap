@@ -261,14 +261,27 @@ jobs:
               *)       files="$files KnoxMap-$v-$system.tar.gz" ;;
             esac
           done
-          # Only a release for every system becomes "latest": that is what the
-          # download links point at and what the updater asks for first, and
-          # one system's fix is not the version everybody else should see.
-          case "$SYSTEMS" in
-            *' '*) latest=--latest ;;
-            *)     latest=--latest=false ;;
+          # Only a regular release for every system becomes "latest": that is
+          # what the download links point at and what the updater asks for
+          # first. A single-system fix or a 5-part unstable release (e.g.
+          # v1.8.7.9.1) must not replace "latest".
+          prerelease=""
+          case "$VERSION" in
+            *.*.*.*.*)
+              latest=--latest=false
+              prerelease=--prerelease
+              ;;
+            *)
+              case "$SYSTEMS" in
+                *' '*) latest=--latest ;;
+                *)     latest=--latest=false ;;
+              esac
+              ;;
           esac
           title="$(printf '%s' "$VERSION" | sed 's/-\([a-z]\)/ \1/')"
+          if [ -n "$prerelease" ]; then
+            title="$title (unstable)"
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Published by hand: the release page is already there and the
             # files are not, which is exactly what the updater cannot see.
@@ -279,9 +292,9 @@ jobs:
             if [ -z "$(printf '%s' "$body" | tr -d '[:space:]')" ]; then
               gh release edit "$TAG" --title "$title" --notes-file notes.md
             fi
-            gh release edit "$TAG" "$latest"
+            gh release edit "$TAG" "$latest" $prerelease
           else
-            gh release create "$TAG" $files --title "$title" --notes-file notes.md "$latest"
+            gh release create "$TAG" $files --title "$title" --notes-file notes.md "$latest" $prerelease
           fi
           echo "on the release now:"
           gh release view "$TAG" --json assets -q '.assets[].name'
