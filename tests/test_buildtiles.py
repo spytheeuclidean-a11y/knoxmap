@@ -1,6 +1,7 @@
 import unittest
+from unittest import mock
 
-from knoxbuild.buildtiles import level_tiles, parse_tbx, tile_name
+from knoxbuild.buildtiles import level_layers, level_tiles, parse_tbx, tile_name
 
 
 def entry(category, **tiles):
@@ -318,6 +319,17 @@ class AdditionalBuildingRulesTests(unittest.TestCase):
         self.assertIn("iwA_2", expected)
         for lots in ([right, left], [left, right]):
             self.assertEqual(compose_lots(lots)[corner], expected)
+
+    def test_a_porch_floor_goes_under_the_house_wall_it_meets(self):
+        from knoxbuild.buildtiles import compose_lots
+
+        house = parse_tbx(tbx(4, 3, [(grid(4, 3), [])]))
+        porch = parse_tbx(tbx(4, 3, [(grid(4, 3, fill=0), [])]))
+        floor = {(0, 0): [("floor", "porch_floor"), ("painted", "porch_post")]}
+        with mock.patch("knoxbuild.buildtiles.level_layers",
+                        side_effect=lambda b, z: floor if b is porch else level_layers(b, z)):
+            tiles = compose_lots([(house, 0, 0, 0), (porch, 4, 1, 0)])[(4, 1, 0)]
+        self.assertEqual(tiles, ["porch_floor", "ew_0", "tr_0", "gr_0", "porch_post"])
 
 
 if __name__ == "__main__":

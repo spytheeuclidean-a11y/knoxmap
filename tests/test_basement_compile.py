@@ -167,7 +167,9 @@ class BasementLotsCompile(unittest.TestCase):
 
     def test_a_basement_lot_compiles_to_level_minus_1(self):
         project = self._copy("one")
-        name, tx, ty, _lv, w, h = read_lots(project)[0]
+        # The first lot can be a fence, with no rooms to put below ground.
+        name, tx, ty, _lv, w, h = next(
+            lot for lot in read_lots(project) if re.fullmatch(r"town_\d+", lot[0]))
         shutil.copy(os.path.join(project, "buildings", f"{name}.tbx"),
                     os.path.join(project, "buildings", f"{name}_bsmt.tbx"))
         _add_lot(project, f"{name}_bsmt.tbx", tx, ty, w, h, -1)

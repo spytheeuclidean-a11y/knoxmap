@@ -93,10 +93,16 @@ def stop_all() -> None:
 
 
 def _hold(map_dir, doing: str, fresh: bool = True):
-    """Take the map's lock for the length of this request, so a second KnoxMap
-    process cannot generate, build or compile the same map alongside it
-    (tools/compile_map.claim). Returns the reply to send instead when another
-    one holds it, else None; the lock goes with the reply."""
+    """Take the map's lock for the length of this request, so nothing else can
+    generate, build or compile the same map alongside it, in this process or
+    another (tools/compile_map.claim). Returns the reply to send instead when
+    another job holds it, else None; the lock goes with the reply.
+
+    `fresh` is False for a step inside a job (Build regenerating first): that
+    job holds the lock already, and a Stop on the list is meant for it."""
+    if not fresh:
+        return None
+
     import uuid
 
     from flask import after_this_request
@@ -109,10 +115,8 @@ def _hold(map_dir, doing: str, fresh: bool = True):
     except RuntimeError as exc:
         return failed(str(exc), 409)
     # A Stop pressed after the last job on this map had finished is still on
-    # the list; it was not meant for this one. Not for a step inside a job
-    # (Build regenerating first), whose Stop is meant for the whole job.
-    if fresh:
-        _done_stopping(map_dir.name)
+    # the list; it was not meant for this one.
+    _done_stopping(map_dir.name)
 
     @after_this_request
     def _let_go(response):

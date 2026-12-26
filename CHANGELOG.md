@@ -1,5 +1,11 @@
 ## Unreleased
 
+- **One job at a time on a map.** Generate, Build or Compile asked for again
+  while the same window was still working on that map ran both at once, writing
+  the same files. The second is now refused, and a Stop meant for the first is
+  no longer lost.
+- **A porch no longer takes the house wall behind it** when the map is compiled
+  without knoxlots' own cell workers. knoxlots already kept it (#295).
 - **Terrain and buildings are made two to three times faster**, more on bigger
   maps, and come out the same.
   - Maps past 12 x 12 cells have their terrain chunks drawn several at once, one

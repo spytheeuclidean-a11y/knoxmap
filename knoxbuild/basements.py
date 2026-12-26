@@ -312,6 +312,7 @@ def find_stair_spot(ground, under: np.ndarray, kinds: tuple[str, ...] | None,
         blocked |= {(x, y), (x, y - 1) if d == "N" else (x - 1, y)}
     furnished = {c for f in ground.furniture if not _is_wall_piece(f[0])
                  for c in _cells_for(f[0], f[1], f[2], f[3])}
+    floor: dict[int, set] = {}      # each room's squares, once asked for
 
     def room_kind(x, y):
         v = grid[y][x]
@@ -331,8 +332,6 @@ def find_stair_spot(ground, under: np.ndarray, kinds: tuple[str, ...] | None,
 
     def at(a, b):
         return grid[b][a] if 0 <= a < w and 0 <= b < h else 0
-
-    floor: dict[int, set] = {}      # each room's squares, once asked for
 
     def walled_in(x, y, d, lane, along):
         """(squares, door, square before the door) of a room for the flight,
