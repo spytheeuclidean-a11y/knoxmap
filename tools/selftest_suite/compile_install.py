@@ -634,34 +634,41 @@ def check_portable(check) -> None:
     # dates: "worlded-cli-linux-20260909f" read as a version is 20260909, far
     # newer than any KnoxMap, and GitHub had made it the "latest" release. The
     # updater would have offered a player 30 MB of Qt as an upgrade.
-    check(not updater._is_knoxmap({"tag_name": "worlded-cli-linux-20260909f"})
-          and not updater._is_knoxmap({"tag_name": "worlded-cli-20260909f"}),
-          "a release that is not KnoxMap is not an update")
-    check(updater._is_knoxmap({"tag_name": "v1.3.9"})
-          and not updater._is_knoxmap({"tag_name": "v1.3.9", "prerelease": True})
-          and not updater._is_knoxmap({"tag_name": "v1.4.0", "draft": True}),
-          "a released version of KnoxMap is, and a draft or a pre-release is not")
+    # Check the stable-channel filtering regardless of whether CHANGELOG.md is
+    # currently on a 4-part stable version or a 5-part unstable pre-release.
+    _orig_is_pre = updater.is_prerelease_channel
+    updater.is_prerelease_channel = lambda: False
+    try:
+        check(not updater._is_knoxmap({"tag_name": "worlded-cli-linux-20260909f"})
+              and not updater._is_knoxmap({"tag_name": "worlded-cli-20260909f"}),
+              "a release that is not KnoxMap is not an update")
+        check(updater._is_knoxmap({"tag_name": "v1.3.9"})
+              and not updater._is_knoxmap({"tag_name": "v1.3.9", "prerelease": True})
+              and not updater._is_knoxmap({"tag_name": "v1.4.0", "draft": True}),
+              "a released version of KnoxMap is, and a draft or a pre-release is not")
 
-    # 1.4.1 was tagged without the v, so release.yml - which listened for
-    # "v*" alone - never ran, and the release went out with no files on it.
-    # Both ends of that are worth holding down.
-    check(updater._is_knoxmap({"tag_name": "1.4.1"}),
-          "a tag with no v in front of it is still a KnoxMap release")
-    check(not updater._for_this_system({"tag_name": "v9.9", "assets": []})
-          and updater._for_this_system(dict(three, tag_name="v9.9")),
-          "and a release with nothing on it to download is not an update")
+        # 1.4.1 was tagged without the v, so release.yml - which listened for
+        # "v*" alone - never ran, and the release went out with no files on it.
+        # Both ends of that are worth holding down.
+        check(updater._is_knoxmap({"tag_name": "1.4.1"}),
+              "a tag with no v in front of it is still a KnoxMap release")
+        check(not updater._for_this_system({"tag_name": "v9.9", "assets": []})
+              and updater._for_this_system(dict(three, tag_name="v9.9")),
+              "and a release with nothing on it to download is not an update")
 
-    # A release can be named on top of a version - "1.3.9 mc1" was the macOS
-    # fix, "1.3.9 rnd" the pictures - and has to come out newer than the
-    # version it sits on, or nobody is ever offered it.
-    order = [("1.3.9 rnd", "1.3.9"), ("1.3.9 mc1", "1.3.9"),
-             ("1.3.9 rnd", "1.3.9 mc1"), ("1.3.10", "1.3.9 rnd")]
-    check(all(updater.is_newer(a, b) for a, b in order)
-          and not updater.is_newer("1.3.9", "1.3.9 rnd")
-          and not updater.is_newer("1.3.9", "1.3.9"),
-          "a named release is newer than the version it is named after")
-    check(updater._is_knoxmap({"tag_name": "v1.3.9-rnd"}),
-          "and its tag is recognised as one of ours")
+        # A release can be named on top of a version - "1.3.9 mc1" was the macOS
+        # fix, "1.3.9 rnd" the pictures - and has to come out newer than the
+        # version it sits on, or nobody is ever offered it.
+        order = [("1.3.9 rnd", "1.3.9"), ("1.3.9 mc1", "1.3.9"),
+                 ("1.3.9 rnd", "1.3.9 mc1"), ("1.3.10", "1.3.9 rnd")]
+        check(all(updater.is_newer(a, b) for a, b in order)
+              and not updater.is_newer("1.3.9", "1.3.9 rnd")
+              and not updater.is_newer("1.3.9", "1.3.9"),
+              "a named release is newer than the version it is named after")
+        check(updater._is_knoxmap({"tag_name": "v1.3.9-rnd"}),
+              "and its tag is recognised as one of ours")
+    finally:
+        updater.is_prerelease_channel = _orig_is_pre
     check((updater._asset({"assets": [{"name": "KnoxMap-v1.3.6.zip"}]}) or {}).get("name")
           == "KnoxMap-v1.3.6.zip",
           "and a release from before they were split is still for everybody")

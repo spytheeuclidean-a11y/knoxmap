@@ -55,9 +55,10 @@ class UpdateRoutes(unittest.TestCase):
         import updater
         from knoxbuild import mapstate
 
-        for tag in ("1.8.5.10", "v1.8.5.10", "1.8.5.10.1", "v1.8.5.10.1", "v1.8.6.1.2-mc1"):
-            self.assertTrue(updater._is_knoxmap({"tag_name": tag}), tag)
-        self.assertFalse(updater._is_knoxmap({"tag_name": "worlded-cli-linux-20260909f"}))
+        with mock.patch.object(updater, "is_prerelease_channel", return_value=False):
+            for tag in ("1.8.5.10", "v1.8.5.10", "1.8.5.10.1", "v1.8.5.10.1", "v1.8.6.1.2-mc1"):
+                self.assertTrue(updater._is_knoxmap({"tag_name": tag}), tag)
+            self.assertFalse(updater._is_knoxmap({"tag_name": "worlded-cli-linux-20260909f"}))
 
         pairs = (
             ("1.8.5.10", "1.8.5.9"),
