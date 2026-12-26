@@ -212,12 +212,12 @@ class LivedInHouseStructuresTests(unittest.TestCase):
         self.assertEqual(rails, [])
         self.assertTrue(any(t[4] == yards.DECK_GRILL for t in furn))
         self.assertTrue(any(t[4] == yards.DECK_TABLE for t in furn))
-        # Deck extends North (bdy=-1): dv=0 chair faces North (idx 1), dv=2 faces South (idx 3)
+        # Deck extends North (bdy=-1): the chair at dv=0 faces North, the one at dv=2 South
         table = next(t for t in furn if t[4] == yards.DECK_TABLE)
         south_chair = next(t for t in furn if (t[0], t[1]) == (table[0], table[1] + 1))
         north_chair = next(t for t in furn if (t[0], t[1]) == (table[0], table[1] - 1))
-        self.assertEqual(south_chair[4], yards.DECK_CHAIRS[1])
-        self.assertEqual(north_chair[4], yards.DECK_CHAIRS[3])
+        self.assertEqual(south_chair[4], yards.DECK_CHAIRS["N"])
+        self.assertEqual(north_chair[4], yards.DECK_CHAIRS["S"])
 
     def test_exterior_house_props_and_orientation_verification(self):
         import numpy as np

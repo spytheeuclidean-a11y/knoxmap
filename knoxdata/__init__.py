@@ -174,6 +174,19 @@ def refresh(settings, bbox, progress=None) -> dict:
     return out
 
 
+@dataclass(frozen=True)
+class _Landcover:
+    """WorldCover's grid for a map: a class and not a closure, so that it can be
+    handed to the processes that draw the map's chunks."""
+    box: tuple
+
+    def __call__(self, width, height, bounds=None):
+        # `bounds` is what the map image covers, which is padded to whole
+        # cells past the bbox; without it the bbox is stretched over the image.
+        return sources()["worldcover"].rasterise(
+            tuple(bounds) if bounds else self.box, width, height)
+
+
 def landcover_for(settings, bbox):
     """A callable the renderer uses to lay WorldCover ground, or None.
 
@@ -184,13 +197,7 @@ def landcover_for(settings, bbox):
     if (source is None or not source.enabled(settings)
             or not source.available(bbox) or not source.cached(bbox)):
         return None
-    box = tuple(bbox)
-
-    def grid(width, height, bounds=None):
-        # `bounds` is what the map image covers, which is padded to whole
-        # cells past the bbox; without it the bbox is stretched over the image.
-        return source.rasterise(tuple(bounds) if bounds else box, width, height)
-    return grid
+    return _Landcover(tuple(bbox))
 
 
 def attribution_lines(names, retrieved: str | None = None) -> list[str]:

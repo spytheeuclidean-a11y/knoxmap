@@ -202,6 +202,8 @@ DUMPSTER_ORANGE_E0 = (12, 39, 212)
 DUMPSTER_ORANGE_E1 = (12, 39, 213)
 # Ground: the stone slabs of a front path or a stoop (Rules.txt "Paving Stone 4").
 PAVING_STONE = (190, 180, 180)
+# Grey stone setts ("Paving Stone 8"): what an Italian square is laid with, in place of PAVING.
+SETTS = (120, 110, 110)
 # Track cross-sections: rail, sleepers, rail, over solid ballast.
 RAIL_NE_SW = (200, 30, 200)
 RAIL_NW_SE = (201, 31, 201)
@@ -217,7 +219,7 @@ RAIL_NW_SE_S = (205, 35, 205)
 LANDSCAPE_COLORS = {
     DARK_GRASS, MEDIUM_GRASS, LIGHT_GRASS, SAND,
     DARK_ASPHALT, MEDIUM_ASPHALT, LIGHT_ASPHALT, DARKEST_ASPHALT,
-    PALE_CONCRETE, PAVING, CLAY, DIRT,
+    PALE_CONCRETE, PAVING, SETTS, CLAY, DIRT,
     RAIL_NE_SW, RAIL_NW_SE, RAIL_NE_SW_W, RAIL_NE_SW_E,
     RAIL_NW_SE_N, RAIL_NW_SE_S,
     WATER, DARK_POTHOLE, LIGHT_POTHOLE, DIRT_ROWS_H, DIRT_ROWS_V,

@@ -7,6 +7,7 @@ from PIL import Image, ImageFilter
 
 from .. import pz_colors as C
 from ..osm import ROAD_HIERARCHY_BY_CODE
+from .geometry import same_colour
 
 
 # How often the vanilla streets have each, measured on their squares
@@ -182,10 +183,10 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
     def is_colour(arr, colours):
         mask = np.zeros(arr.shape[:2], dtype=bool)
         for c in colours:
-            mask |= np.all(arr == c, axis=2)
+            mask |= same_colour(arr, c)
         return mask
 
-    empty = np.all(vp == 0, axis=2)
+    empty = same_colour(vp, (0, 0, 0))
     asphalt = is_colour(ground, (C.MEDIUM_ASPHALT, C.DARKEST_ASPHALT))
     driveable = is_colour(ground, (C.MEDIUM_ASPHALT, C.DARK_ASPHALT,
                                   C.DARKEST_ASPHALT))
@@ -340,7 +341,7 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
         return None
 
     for edge, (sx, sy), lamp in straight:
-        kerb_mask = np.all(vp == edge, axis=2) | diag_kerbs[edge]
+        kerb_mask = same_colour(vp, edge) | diag_kerbs[edge]
         ys, xs = np.nonzero(kerb_mask)
         order = np.argsort(hash01(global_ids_of(ys, xs), FURNITURE_SEED), kind="stable")
         for i in order.tolist():
@@ -480,7 +481,7 @@ def _paint_street_furniture(veg: Image.Image, landscape: Image.Image,
         for edge, (sx, sy), _lamp in straight:
             tiles, along_y = BENCH_RUNS[edge]
             dx, dy = (0, 1) if along_y else (1, 0)
-            kerb_mask = np.all(vp == edge, axis=2) | diag_kerbs[edge]
+            kerb_mask = same_colour(vp, edge) | diag_kerbs[edge]
             ys, xs = np.nonzero(kerb_mask)
             order = np.argsort(hash01(global_ids_of(ys, xs), FURNITURE_SEED + 3), kind="stable")
             for i in order.tolist():

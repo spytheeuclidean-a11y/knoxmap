@@ -19,13 +19,14 @@ import random
 import numpy as np
 from PIL import Image
 
+import knoxfiles
 from generator import pz_colors as C
 from generator.structures import BLOCK, PLINTH, POST
 
 from . import catalog
 from .bitmaps import read_rgb
 from .props import ROAD, _blocked_mask, _ring
-from .structures import CELL, render_tiles_tbx
+from .structures import CELL, campanile, campanile_squares, render_tiles_tbx
 
 LAYER = "Floor"
 # The layer a shop's signboard hangs on. It is what makes a board on a post
@@ -53,6 +54,9 @@ SEARCH = 6                 # tiles out from the business to look for a run
 # block.
 FALLBACK = 3
 SIGN_APART_M = 30.0        # two boards this close are one business, mapped twice
+CAMPANILE_STOREYS = (5, 7)  # an Italian church's bell tower, belfry included
+# A church this near a bell tower OSM maps has its tower already.
+STEEPLE_MAPPED_WITHIN = 15
 MAX_STEEPLES = 4000
 MAX_SIGNS = 4000
 
@@ -130,7 +134,8 @@ def _sign_run(box_: tuple[int, int, int, int], length: int, free, ground,
 
 def place_landmarks(out_dir: str, map_name: str, bdir: str, occupied: np.ndarray,
                     rows: list, businesses: list, metres_per_tile: float = 2.0,
-                    seed: int = 0x1A4D, dome: str | None = None) -> tuple[list, dict]:
+                    seed: int = 0x1A4D, dome: str | None = None,
+                    region: str | None = None) -> tuple[list, dict]:
     """A steeple on every church and a sign at every motel and drive-in.
 
     `businesses` is [(x0, y0, x1, y1, "motel" | "drive-in")], the footprint of
@@ -141,6 +146,9 @@ def place_landmarks(out_dir: str, map_name: str, bdir: str, occupied: np.ndarray
     `dome` is a Russian church's gilt onion dome (Project Russia Tiles), put on
     top of the tower in place of the finial. It is a single tile on a concrete
     shaft: the dome pieces of RUS_Church_01 have no definitions to assemble from.
+
+    On an Italian map the steeple is a stone campanile (structures.campanile),
+    and only a church with no mapped bell tower beside it is given one.
 
     Returns (placements, counts). Squares already taken by a building, a road
     or water are left alone, and the trees under what is put down are cleared,
@@ -162,6 +170,12 @@ def place_landmarks(out_dir: str, map_name: str, bdir: str, occupied: np.ndarray
     tiles: list[tuple[int, int, int, str, str]] = []
     taken: set = set()
 
+    mapped = (knoxfiles.read(os.path.join(out_dir, f"{map_name}_structures.json"),
+                             "the bridges and monuments", default={}) or {}).get("steeples") or []
+    if region == "it":
+        for mx, my, _storeys in mapped:
+            taken.update(campanile_squares(mx, my))
+
     def free(x: int, y: int) -> bool:
         return (0 <= x < width and 0 <= y < height
                 and not blocked[y, x] and (x, y) not in taken)
@@ -169,7 +183,7 @@ def place_landmarks(out_dir: str, map_name: str, bdir: str, occupied: np.ndarray
     def put(x: int, y: int, z: int, layer: str, tile: str) -> None:
         taken.add((x, y))
         tiles.append((x, y, z, layer, tile))
-        if veg is not None:
+        if veg is not None and 0 <= x < width and 0 <= y < height:
             veg[y, x] = C.VEG_NOTHING
 
     for row in rows or []:
@@ -177,8 +191,25 @@ def place_landmarks(out_dir: str, map_name: str, bdir: str, occupied: np.ndarray
             break
         if row.get("kind") != "church":
             continue
-        square = _beside(int(row["tile_x"]), int(row["tile_y"]),
-                         int(row["width"]), int(row["height"]), free)
+        x0, y0 = int(row["tile_x"]), int(row["tile_y"])
+        wide, tall = int(row["width"]), int(row["height"])
+        if region == "it":
+            if any(x0 - STEEPLE_MAPPED_WITHIN <= mx < x0 + wide + STEEPLE_MAPPED_WITHIN
+                   and y0 - STEEPLE_MAPPED_WITHIN <= my < y0 + tall + STEEPLE_MAPPED_WITHIN
+                   for mx, my, _storeys in mapped):
+                continue
+            square = _beside(x0, y0, wide, tall,
+                             # Its far walls stand on the squares past it.
+                             lambda x, y: (x + 2 < width and y + 2 < height
+                                           and all(free(*p) for p in campanile_squares(x, y))))
+            if square is not None:
+                lo, hi = CAMPANILE_STOREYS
+                taken.update(campanile_squares(*square))
+                for tile in campanile(*square, min(hi, max(lo, int(row.get("levels", 1)) + 4))):
+                    put(*tile)
+                counts["steeples"] += 1
+            continue
+        square = _beside(x0, y0, wide, tall, free)
         if square is None:
             continue
         sx, sy = square

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import pz_colors as C
+from .geometry import same_colour
 
 
 # ESA WorldCover class -> ground colour, painted under every OSM feature.
@@ -112,7 +113,7 @@ def settle_markers(landscape, grid):
             continue
         rgb = np.array(landscape.crop((0, top, w, top + g.shape[0])))
         for code, colour in MARKER.items():
-            hit = (g == code) & np.all(rgb == colour, axis=2)
+            hit = (g == code) & same_colour(rgb, colour)
             if hit.any():
                 rgb[hit] = WORLDCOVER_PAINT[code]
                 owned[top:top + g.shape[0]] |= hit
@@ -135,7 +136,7 @@ def refine_owned(landscape, grid, owned) -> None:
         rgb = np.asarray(landscape.crop((0, top, w, top + o.shape[0])))
         same = np.zeros(o.shape, dtype=bool)
         for code, colour in WORLDCOVER_PAINT.items():
-            same |= (g == code) & np.all(rgb == colour, axis=2)
+            same |= (g == code) & same_colour(rgb, colour)
         o &= same
 
 

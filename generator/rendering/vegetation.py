@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from .. import pz_colors as C
 from ..osm import OSMFeature, classify
-from .geometry import _feature_coords_px, _is_polygon
+from .geometry import _feature_coords_px, _is_polygon, same_colour
 from .projection import Projector
 from .roads import RU_COUNTRIES
 from . import woodland
@@ -300,10 +300,10 @@ def _paint_gardens(veg: Image.Image, landscape: Image.Image,
         ground_s = np.asarray(landscape.crop((0, y0, w, y1)))
         grass_s = np.zeros(ground_s.shape[:2], dtype=bool)
         for colour in GRASS_COLOURS:
-            grass_s |= np.all(ground_s == colour, axis=2)
+            grass_s |= same_colour(ground_s, colour)
 
         veg_s = np.asarray(veg.crop((0, y0, w, y1)))
-        empty_s = np.all(veg_s == 0, axis=2)
+        empty_s = same_colour(veg_s, (0, 0, 0))
         house_s = np.asarray(houses.crop((0, y0, w, y1)), dtype=bool)
 
         lawn_s = grass_s & empty_s & ~house_s
@@ -398,9 +398,9 @@ def _get_wild_strip_free(landscape: Image.Image, veg: Image.Image,
     ground_s = np.asarray(landscape.crop((0, y0, w, y1)))
     open_s = np.zeros(ground_s.shape[:2], dtype=bool)
     for col in WILD_GROUND:
-        open_s |= np.all(ground_s == col, axis=2)
+        open_s |= same_colour(ground_s, col)
     veg_s = np.asarray(veg.crop((0, y0, w, y1)))
-    free_s = open_s & np.all(veg_s == 0, axis=2)
+    free_s = open_s & same_colour(veg_s, (0, 0, 0))
     if pad > 0:
         free_s &= ~_box_any(~open_s, pad)
     # WorldCover's class for this ground wins over the guess, so the strip is
@@ -523,8 +523,8 @@ def _paint_groves(veg: Image.Image, landscape: Image.Image,
         veg.paste(Image.fromarray(strip), (0, top))
         # Trees sit on dark grass, as the woods the mapper drew do.
         land = np.array(landscape.crop((0, top, w, bottom)).convert("RGB"))
-        lawn = inside & (np.all(land == C.MEDIUM_GRASS, axis=2)
-                         | np.all(land == C.LIGHT_GRASS, axis=2))
+        lawn = inside & (same_colour(land, C.MEDIUM_GRASS)
+                         | same_colour(land, C.LIGHT_GRASS))
         if lawn.any():
             land[lawn] = C.DARK_GRASS
             landscape.paste(Image.fromarray(land), (0, top))
@@ -589,13 +589,13 @@ def _clear_growth_on(veg: Image.Image, landscape: Image.Image,
         ground = np.asarray(landscape.crop((0, top, width, bottom)))
         road = np.zeros(ground.shape[:2], dtype=bool)
         for colour in road_colours:
-            road |= np.all(ground == colour, axis=2)
+            road |= same_colour(ground, colour)
         if not road.any():
             continue
         vegetation = np.array(veg.crop((0, top, width, bottom)))
         is_veg = np.zeros(ground.shape[:2], dtype=bool)
         for colour in veg_colours:
-            is_veg |= np.all(vegetation == colour, axis=2)
+            is_veg |= same_colour(vegetation, colour)
         clear = road & is_veg
         if not clear.any():
             continue
@@ -790,12 +790,12 @@ def _paint_parks(veg: Image.Image, landscape: Image.Image,
         ground_s = np.asarray(landscape.crop((0, y0, w, y1)))
         grass_s = np.zeros(ground_s.shape[:2], dtype=bool)
         for colour in PARK_GROUND:
-            grass_s |= np.all(ground_s == colour, axis=2)
+            grass_s |= same_colour(ground_s, colour)
 
         veg_s = np.asarray(veg.crop((0, y0, w, y1)))
         park_s = np.asarray(park_im.crop((0, y0, w, y1)), dtype=bool)
 
-        free_s = park_s & grass_s & np.all(veg_s == 0, axis=2)
+        free_s = park_s & grass_s & same_colour(veg_s, (0, 0, 0))
         free_s &= ~_box_any(~grass_s, PARK_CLEAR_OF_PAVING)
 
         belt_s = free_s & _box_any(~park_s, deep)
@@ -924,12 +924,12 @@ def _plant_big_trees(veg: Image.Image, landscape: Image.Image,
         bottom = min(h, top + BOX_STRIP_ROWS)
         veg_s = np.asarray(veg.crop((0, top, w, bottom)))
         for col in PLANTABLE:
-            tree[top:bottom] |= np.all(veg_s == col, axis=2)
+            tree[top:bottom] |= same_colour(veg_s, col)
         for col in (C.BUSHES, C.DENSE_BUSHES_GRASS, C.FLOWERS):
-            blocked[top:bottom] |= np.all(veg_s == col, axis=2)
+            blocked[top:bottom] |= same_colour(veg_s, col)
 
         ground_s = np.asarray(landscape.crop((0, top, w, bottom)))
-        blocked[top:bottom] |= np.all(ground_s == C.WATER, axis=2)
+        blocked[top:bottom] |= same_colour(ground_s, C.WATER)
 
     if not tree.any():
         return counts

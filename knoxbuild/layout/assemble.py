@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING
 from .access import door_sides, shared_paths, stair_tiles
 from .core import COMMERCIAL, COMMERCIAL_FILL, MAX_DEPTH, MIN_ROOM, Plan, RETAIL_ROOMS, Room, SPECIAL_MIXES, STAIR_RUN, _inside, _mapped_rooms, _split, mapped_room_tiles
 from .flat_planning import MIN_STUDIO_AREA, VariantCache, replan_flats
-from .openings import ApartmentAccessError, _attach_garage, _back_door, _garage_bay, _make_foyer, _rooms_joined_without, _doors, _exterior_door, _more_ways_in, _outside_runs, _room_at, _widen_vehicle_entry
+from .openings import ApartmentAccessError, _entrance_priority, _attach_garage, _back_door, _garage_bay, _make_foyer, _rooms_joined_without, _doors, _exterior_door, _more_ways_in, _outside_runs, _room_at, _widen_vehicle_entry
 from .malls import _atrium_railings, _clear_concourse, _mall_doors, _mall_plan_fits, _mall_rooms, _merge_concourse, _merge_halls, _open_shopfronts, _place_kiosks, _renumber
-from .dwellings import FLAT_FRONTAGE, HOTEL_FRONTAGE, _apartment_rooms, _assign_flat_kinds, _flats_keep_bathrooms, _join_undersized_flats, _paint, _stagger_flats, _unit_touches_corridor, inlay_mapped_rooms
+from .dwellings import FLAT_FRONTAGE, HOTEL_FRONTAGE, _apartment_rooms, _assign_flat_kinds, _flats_keep_bathrooms, _join_undersized_flats, _paint, _stagger_flats, _unit_touches_corridor, inlay_mapped_rooms, street_lobby
 from . import houses as _houses
 from .houses import _assign_house_kinds, _footprint
 from .shops import CORRIDOR_WORTH_IT, MERGE_CIRCULATION, NEEDS_CORRIDOR, _arrange_business_rooms, _assign_kinds, _assign_shop_floor, _circulation, _dining_sections, _fit_out_sections, _shop_rooms, _split_to_size
@@ -214,6 +214,15 @@ def build_building(width: int, height: int, levels: int = 1,
     # shop, a restaurant or a bank in a building that is more than one.
     shops = (tcore is None and core is not None and not surveyed.get(0) and kind in ("apartment", "civic")
              and ((retail and kind == "apartment" and levels >= 3) or (bool(uses) and levels >= 2)))
+    if (kind == "apartment" and corridor and not private_flats and not hotel and not shops
+            and not surveyed.get(0)):
+        from ..apartment_sections import tiles_in
+
+        blocked = (set(stair_tiles(stairs)) if stairs is not None else set()) | (
+            set(tiles_in(shaft)) if shaft is not None else set())
+        lobby = street_lobby(width, height, mask, core, street, set(party or ()),
+                             [e for e in sorted(entrances or (), key=_entrance_priority)
+                              if not closed_entrance(e[2]) and ground_entrance(e[2])], blocked)
     # A block of flats repeats its floor plan. Looking up at one from the
     # street the windows line up all the way, because every floor above the
     # ground is the same floor - and ours did not, because each storey was
@@ -687,7 +696,7 @@ def _build_plan(width: int, height: int, commercial: bool = False,
                apartment_access: AccessLayout | None = None,
                approach_edges: tuple | None = None,
                flat_variants: VariantCache | None = None,
-               lobby: set[tuple[int, int]] | None = None,
+               lobby: set[tuple[int, int]] | tuple[int, int, int, int] | None = None,
                flat_count: int | None = None, flat_balconies: bool = False,
                garage_bay: bool = True) -> Plan:
     """Lay out and furnish one storey of the given tile size.
@@ -769,6 +778,14 @@ def _build_plan(width: int, height: int, commercial: bool = False,
                 reserved |= shared_tiles
             plan.mask = [[(mask is None or mask[y][x]) and (x, y) not in reserved
                           for x in range(width)] for y in range(height)]
+        elif lobby:
+            # street_lobby's rectangle: one shared room with the corridor.
+            from ..apartment_sections import tiles_in
+
+            passage = set(tiles_in(lobby))
+            shared_tiles = {(x, y) for x, y in tiles_in(core) if mask is None or mask[y][x]} | passage
+            plan.mask = [[(mask is None or mask[y][x]) and (x, y) not in passage
+                          for x in range(width)] for y in range(height)]
         if oriented is not None:
             from .dwellings import FLAT_TARGET_AREA
             from .oriented import apartment_shells
@@ -778,7 +795,8 @@ def _build_plan(width: int, height: int, commercial: bool = False,
             _apartment_rooms(plan, rng, target, HOTEL_FRONTAGE if hotel else FLAT_FRONTAGE,
                              section=apartment_access is not None, entry_first=private_flats,
                              entrance=apartment_access.entries[0] if apartment_access else None,
-                             spine=spine, flat_count=flat_count)
+                             spine=spine, flat_count=flat_count,
+                             lobby=None if private_flats else lobby)
     elif shop_floor and kind in ("shop", "restaurant"):
         sections = _shop_rooms(plan, rng, street,
                                gas=any(front == "gasstore" for front, _b in (uses or ())))
@@ -1301,6 +1319,20 @@ def _roof_strips(inside: list[list[bool]], by_columns: bool) -> list[tuple[int, 
     return done
 
 
+def roof_caps(inside: list[list[bool]], x0: int, y0: int, rw: int, rh: int) -> dict[str, bool]:
+    """Which sides of a roof get a rim: all but those `inside` carries on past."""
+    def open_side(cells) -> bool:
+        return all(0 <= cy < len(inside) and 0 <= cx < len(inside[0]) and inside[cy][cx]
+                   for cx, cy in cells)
+
+    return {
+        "cappedW": not open_side([(x0 - 1, y) for y in range(y0, y0 + rh)]),
+        "cappedE": not open_side([(x0 + rw, y) for y in range(y0, y0 + rh)]),
+        "cappedN": not open_side([(x, y0 - 1) for x in range(x0, x0 + rw)]),
+        "cappedS": not open_side([(x, y0 + rh) for x in range(x0, x0 + rw)]),
+    }
+
+
 def roof_rects(grid: list[list[int]]) -> list[tuple[int, int, int, int, dict]]:
     """Flat roofs covering exactly a storey's footprint.
 
@@ -1342,18 +1374,5 @@ def roof_rects(grid: list[list[int]]) -> list[tuple[int, int, int, int, dict]]:
         if (slivers(parts), len(parts)) < (slivers(best), len(best)):
             best = parts
 
-    rects = []
-    for x0, y0, rw, rh in best:
-        def open_side(cells) -> bool:
-            return all(0 <= cx < w and 0 <= cy < h and inside[cy][cx]
-                       for cx, cy in cells)
-
-        caps = {
-            "cappedW": not open_side([(x0 - 1, y) for y in range(y0, y0 + rh)]),
-            "cappedE": not open_side([(x0 + rw, y) for y in range(y0, y0 + rh)]),
-            "cappedN": not open_side([(x, y0 - 1) for x in range(x0, x0 + rw)]),
-            "cappedS": not open_side([(x, y0 + rh) for x in range(x0, x0 + rw)]),
-        }
-        rects.append((x0, y0, rw, rh, caps))
-    return rects
+    return [(x0, y0, rw, rh, roof_caps(inside, x0, y0, rw, rh)) for x0, y0, rw, rh in best]
 

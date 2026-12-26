@@ -16,7 +16,7 @@ from shapely.geometry import Polygon
 
 from .. import pz_colors as C
 from ..osm import OSMFeature
-from .geometry import _feature_coords_px, _is_polygon
+from .geometry import _feature_coords_px, _is_polygon, same_colour
 from .projection import Projector
 from .widths import RUNWAY_SHOULDER_M, road_width_tiles
 
@@ -189,7 +189,7 @@ def paint_runway_markings(landscape: Image.Image,
     ground = np.asarray(landscape.convert("RGB"))
     on_strip = np.zeros(ground.shape[:2], dtype=bool)
     for colour in STRIP_COLOURS:
-        on_strip |= np.all(ground == colour, axis=2)
+        on_strip |= same_colour(ground, colour)
     if not on_strip.any():
         return 0
 

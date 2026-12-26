@@ -11,6 +11,7 @@ user_tiles, used_tiles, used_furniture, the <room> list, then <floor>.
 """
 from __future__ import annotations
 
+import functools
 import random
 import zlib
 from xml.sax.saxutils import quoteattr
@@ -18,7 +19,7 @@ from xml.sax.saxutils import quoteattr
 from . import catalog as C
 from .ru_interiors import floor_for, wall_for
 from .layout import (ROOM_STYLE, STAIR_RUN, Building, Plan, _erika_ready, _melos_ready,
-                     _project_russia_ready, roof_rects)
+                     _project_russia_ready, roof_caps, roof_rects)
 
 
 def _stable_seed(*parts) -> int:
@@ -34,12 +35,16 @@ def _stable_seed(*parts) -> int:
 VERSION = 4
 
 
+_quoted = functools.lru_cache(maxsize=1 << 16)(quoteattr)
+
+
 def _attrs(pairs: list[tuple[str, object]]) -> str:
     # Nearly every value is a coordinate or an index. Quoting those through
     # quoteattr, nine million calls for a town, was 40% of the time spent
     # writing buildings; numbers never need escaping.
-    return "".join(f' {k}="{v}"' if type(v) is int else f" {k}={quoteattr(str(v))}"
-                   for k, v in pairs)
+    # The rest are tile names, a few thousand of them over and over.
+    return "".join([f' {k}="{v}"' if type(v) is int else f" {k}={_quoted(str(v))}"
+                    for k, v in pairs])
 
 
 def _roomless_tbx_header(width: int, height: int, extra_entries=(),
@@ -55,9 +60,9 @@ def _roomless_tbx_header(width: int, height: int, extra_entries=(),
              ("RoofTop", top), ("GrimeWall", 0)]
     out = ['<?xml version="1.0" encoding="UTF-8"?>', f"<building{_attrs(attrs)}>"]
     for entry in list(C.TILE_ENTRIES) + list(extra_entries):
-        out.append(f' <tile_entry category={quoteattr(entry["category"])}>')
+        out.append(f' <tile_entry category={_quoted(entry["category"])}>')
         for enum_name, tile in entry["tiles"].items():
-            out.append(f'  <tile enum={quoteattr(enum_name)} tile={quoteattr(tile)}/>')
+            out.append(f'  <tile enum={_quoted(enum_name)} tile={_quoted(tile)}/>')
         out.append(" </tile_entry>")
     return out
 
@@ -182,6 +187,106 @@ def _roof_pieces(rects, peaked: bool, roof30: bool = True, shallow: bool = False
                 cap["cappedN"], cap["cappedS"] = caps["cappedN"], caps["cappedS"]
             out.append(("Peak30Quad" if hip else "Peak30NS", "Zero", cap, box))
     return out
+
+
+# The roof of an irregular building is planned as a whole (roof_plan).
+WING_MIN_ACROSS = 6         # a 45-degree roof reaches its full height from here
+WING_MAX_ACROSS = 16        # deeper than this is a hall, and halls have flat roofs
+MAX_WINGS = 4               # more ridges than this is a row of teeth
+WINGS_MIN_SHARE = 0.7       # of the footprint; less, and a ridge stands lost in a flat roof
+
+
+def _side_by_side(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bool:
+    """Whether two roofs (x, y, w, h) touch along the eaves of both: a valley
+    between them, where a gable end against an eave is a wing."""
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    if (aw >= ah) != (bw >= bh):
+        return False
+    if aw >= ah:
+        return (ay + ah == by or by + bh == ay) and max(ax, bx) < min(ax + aw, bx + bw)
+    return (ax + aw == bx or bx + bw == ax) and max(ay, by) < min(ay + ah, by + bh)
+
+
+def _maximal_rects(todo: list[list[bool]]):
+    """Every rectangle of True squares that cannot grow, as (x, y, w, h)."""
+    h, w = len(todo), len(todo[0])
+    up = [0] * w
+    for y in range(h):
+        up = [up[x] + 1 if todo[y][x] else 0 for x in range(w)]
+        below = todo[y + 1] if y + 1 < h else None
+        stack: list[tuple[int, int]] = []          # (first column, height)
+        for x in range(w + 1):
+            cur = up[x] if x < w else 0
+            start = x
+            while stack and stack[-1][1] > cur:
+                start, tall = stack.pop()
+                if below is None or not all(below[start:x]):
+                    yield start, y - tall + 1, x - start, tall
+            if cur and (not stack or stack[-1][1] < cur):
+                stack.append((start, cur))
+
+
+def _wings(inside: list[list[bool]]) -> list[tuple[int, int, int, int]]:
+    """The wings of a footprint as (x, y, w, h), biggest first, for one ridge
+    along each. Empty when the building is too deep, or has too many wings or
+    too little of itself in them, for a pitched roof."""
+    todo = [row[:] for row in inside]
+    wings: list[tuple[int, int, int, int]] = []
+    while len(wings) <= MAX_WINGS:
+        fits = [r for r in _maximal_rects(todo)
+                if min(r[2:]) >= (WING_MIN_ACROSS if wings else PEAK_MIN_TILES)
+                and not any(_side_by_side(r, other) for other in wings)]
+        if not fits:
+            break
+        x, y, w, h = max(fits, key=lambda r: (r[2] * r[3], -r[1], -r[0]))
+        wings.append((x, y, w, h))
+        for row in todo[y:y + h]:
+            row[x:x + w] = [False] * w
+    if (len(wings) > MAX_WINGS or any(min(w, h) > WING_MAX_ACROSS for _x, _y, w, h in wings)
+            or sum(w * h for _x, _y, w, h in wings) < WINGS_MIN_SHARE * sum(map(sum, inside))):
+        return []
+    return wings
+
+
+def roof_plan(footprint: list[list[int]], peaked: bool, roof30: bool = True,
+              gable_only: bool = False, hip_only: bool = False):
+    """The roofs of one storey, in the form _roof_pieces gives them.
+
+    Most buildings are roofed rectangle by rectangle. On an irregular one that
+    set ridges side by side, a saw along the front, and put a gable on every
+    step of a diagonal wall. Such a building is planned as a whole: one ridge
+    along each wing, all of one pitch and height, meeting end-on, and a low
+    flat roof over the steps. One with no such plan is flat all over."""
+    rects = roof_rects(footprint)
+    pieces = _roof_pieces(rects, peaked, roof30, gable_only=gable_only, hip_only=hip_only)
+    ridges = [box for kind, _depth, _caps, box in pieces if kind != "FlatTop"]
+    inside = [[bool(v) for v in row] for row in footprint]
+    saw = len(ridges) > MAX_WINGS or any(
+        _side_by_side(a, b) for i, a in enumerate(ridges) for b in ridges[:i])
+    hall = len(rects) >= MANY_WING_RECTS and (
+        any(min(w, h) > WING_MAX_ACROSS for _x, _y, w, h in ridges)
+        or 2 * sum(w * h for _x, _y, w, h in ridges) < sum(map(sum, inside)))
+    if not ridges or not (saw or hall):
+        return pieces
+    wings = _wings(inside)
+    if not wings and not hall and len(ridges) == 2:
+        return pieces           # a small house of two gables, better than a flat one
+    pitched = [[False] * len(row) for row in inside]
+    for x, y, w, h in wings:
+        for row in pitched[y:y + h]:
+            row[x:x + w] = [True] * w
+    # The gentle 30-degree roof only where every wing is as wide as the next.
+    widths = {min(w, h) for _x, _y, w, h in wings}
+    low = roof30 and len(widths) == 1 and min(widths) % 2 == 1 and min(widths) <= MANY_WING_PEAK30_MAX
+    out = []
+    for x, y, w, h in wings:
+        run, ends = ("WE", ("cappedW", "cappedE")) if w >= h else ("NS", ("cappedN", "cappedS"))
+        caps = roof_caps(pitched, x, y, w, h)
+        kind, depth = ("Peak30" + run, "Zero") if low else ("Peak" + run, _peak_depth(min(w, h)))
+        out.append((kind, depth, {**_NO_CAPS, **{end: caps[end] for end in ends}}, (x, y, w, h)))
+    steps = [[int(v and not p) for v, p in zip(*rows)] for rows in zip(inside, pitched)]
+    return out + _roof_pieces(roof_rects(steps), False)
 
 
 def floor_options(kind: str, of_kind: dict, mansion: bool = False) -> list[str]:
@@ -888,9 +993,9 @@ def render_tbx(plan: Plan | Building, name: str,
     out.append(f"<building{_attrs(building_attrs)}>")
 
     for entry in entries:
-        out.append(f' <tile_entry category={quoteattr(entry["category"])}>')
+        out.append(f' <tile_entry category={_quoted(entry["category"])}>')
         for enum_name, tile in entry["tiles"].items():
-            out.append(f'  <tile enum={quoteattr(enum_name)} tile={quoteattr(tile)}/>')
+            out.append(f'  <tile enum={_quoted(enum_name)} tile={_quoted(tile)}/>')
         out.append(" </tile_entry>")
 
     for role in roles:
@@ -899,7 +1004,7 @@ def render_tbx(plan: Plan | Building, name: str,
         # switches, paintings and mirrors ended up standing mid-room.
         layer = C.FURNITURE_LAYERS.get(role, "Furniture")
         out.append(" <furniture>" if layer == "Furniture"
-                   else f" <furniture layer={quoteattr(layer)}>")
+                   else f" <furniture layer={_quoted(layer)}>")
         # All four facings, in the order BuildingWriter emits them. Writing only
         # W and N leaves the E/S slots empty, so any object facing that way
         # renders as nothing at all.
@@ -910,7 +1015,7 @@ def render_tbx(plan: Plan | Building, name: str,
             out.append(f'  <entry orient="{orient}">')
             for key, tile in tiles.items():
                 dx, dy = key.split(",")
-                out.append(f'   <tile x="{dx}" y="{dy}" name={quoteattr(tile)}/>')
+                out.append(f'   <tile x="{dx}" y="{dy}" name={_quoted(tile)}/>')
             out.append("  </entry>")
         out.append(" </furniture>")
 
@@ -919,7 +1024,7 @@ def render_tbx(plan: Plan | Building, name: str,
     role_idx = {r: i for i, r in enumerate(roles)}
     if names:
         out.append(" <user_tiles>")
-        out.extend(f"  <tile tile={quoteattr(t)}/>" for t in names)
+        out.extend(f"  <tile tile={_quoted(t)}/>" for t in names)
         out.append(" </user_tiles>")
 
     def user_tile_layer(level: int) -> str | None:
@@ -1165,12 +1270,11 @@ def render_tbx(plan: Plan | Building, name: str,
                     and (above is None or not (above[y][x] or (x, y) in open_above)) else 0
                     for x, v in enumerate(row)] for y, row in enumerate(storey.grid)]
         if roof and any(any(row) for row in exposed):
-            rects = roof_rects(exposed)
             sname = str(style.get("name", "")) if style else ""
             hip_only = bool(style and not garage_only
                             and ("melos_tiles_walls_" in sname or "erika_" in sname))
-            for roof_type, depth, cap, (rx, ry, rw, rh) in _roof_pieces(
-                    rects, peaked and (above is None or PITCH_LOWER_ROOFS), roof30,
+            for roof_type, depth, cap, (rx, ry, rw, rh) in roof_plan(
+                    exposed, peaked and (above is None or PITCH_LOWER_ROOFS), roof30,
                     gable_only=garage_only, hip_only=hip_only):
                 roof_attrs = [
                     ("type", "roof"),

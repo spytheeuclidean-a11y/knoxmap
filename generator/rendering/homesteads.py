@@ -22,6 +22,7 @@ from PIL import Image, ImageDraw
 
 from .. import pz_colors as C
 from .fields import _hash01
+from .geometry import same_colour
 from .noise import global_origin, global_window_ids
 
 YARD_M = 6.0                   # no field or water this near a building
@@ -57,12 +58,11 @@ def _thin_one_grade(win, thin) -> None:
     """Every tile in `thin` one grade sparser, read from the colours as they
     were: done in place, TREES went to TREES_DARK_GRASS, then on to
     SPARSE_TREES, then was cleared."""
-    import numpy as np
 
     was = win.copy()
     for colour, to in THINNER.items():
-        win[thin & np.all(was == colour, axis=2)] = to
-    win[thin & np.all(was == C.SPARSE_TREES, axis=2)] = C.VEG_NOTHING
+        win[thin & same_colour(was, colour)] = to
+    win[thin & same_colour(was, C.SPARSE_TREES)] = C.VEG_NOTHING
 
 
 # Ground a drive may be laid on: grass, dirt and fields, never a road or water.
@@ -103,7 +103,7 @@ def keep_yards_clear(landscape, grid, owned, footprints, meters_per_tile) -> np.
 def _is_woods(arr) -> np.ndarray:
     out = np.zeros(arr.shape[:2], dtype=bool)
     for colour in WOODS:
-        out |= np.all(arr == colour, axis=2)
+        out |= same_colour(arr, colour)
     return out
 
 
@@ -199,10 +199,13 @@ def clear_homesteads(veg, landscape, footprints, roads, meters_per_tile,
                 lines.append(piece)
     tree = STRtree(lines) if lines else None
     buildings = footprint_mask(footprints, (w, h))
-    water = np.all(land == C.WATER, axis=2)
+    water = same_colour(land, C.WATER)
+    # Where the woods are, kept up with the clearings: looked for again round
+    # every building of a town, it took longer than cutting them.
+    wooded = _is_woods(vegp)
     drive_ground = np.zeros((h, w), dtype=bool)
     for colour in DRIVE_GROUND:
-        drive_ground |= np.all(land == colour, axis=2)
+        drive_ground |= same_colour(land, colour)
     reach_max = clear_max_m * (1 + WOBBLE) / mpt + EDGE_M / mpt + 2
 
     polys = []
@@ -227,9 +230,10 @@ def clear_homesteads(veg, landscape, footprints, roads, meters_per_tile,
         if x1 <= x0 or y1 <= y0:
             continue
         win = vegp[y0:y1, x0:x1]
-        woods = _is_woods(win)
+        woods = wooded[y0:y1, x0:x1]
         if not woods.any():
             continue
+        woods = woods.copy()
         # From the building's global position, so the same house gets the same
         # clearing whichever chunk it is drawn in.
         gx, gy = global_origin()
@@ -250,7 +254,7 @@ def clear_homesteads(veg, landscape, footprints, roads, meters_per_tile,
         cut = inside & woods
         win[cut] = C.VEG_NOTHING
         lw = land[y0:y1, x0:x1]
-        dark = inside & ~own & np.all(lw == C.DARK_GRASS, axis=2)
+        dark = inside & ~own & same_colour(lw, C.DARK_GRASS)
         lw[dark] = C.MEDIUM_GRASS
         # The fringe: some trees a grade thinner, so the wood fades out.
         fringe = _wobbly(poly, radius, seed, extra=EDGE_M / mpt)
@@ -258,6 +262,7 @@ def clear_homesteads(veg, landscape, footprints, roads, meters_per_tile,
         ids = global_window_ids(y0, y1, x0, x1)
         thin = edge & woods & (_hash01(ids, HOME_SEED + 1) < EDGE_THIN)
         _thin_one_grade(win, thin)
+        wooded[y0:y1, x0:x1] = _is_woods(win)
         done[y0:y1, x0:x1] |= inside
         counts["clearings"] += 1
 
@@ -302,6 +307,7 @@ def clear_homesteads(veg, landscape, footprints, roads, meters_per_tile,
             vw = vegp[dy0:dy1, dx0:dx1]
             vw[verge & _is_woods(vw)] = C.VEG_NOTHING
             vw[lay] = C.VEG_NOTHING
+            wooded[dy0:dy1, dx0:dx1] = _is_woods(vw)
             done[dy0:dy1, dx0:dx1] |= verge
             counts["drives"] += 1
             break

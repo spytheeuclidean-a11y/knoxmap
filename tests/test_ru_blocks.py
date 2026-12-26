@@ -210,6 +210,8 @@ class OtherRegionsUnchanged(unittest.TestCase):
                 "dcb886ad4a5e5f7368f2dd3784a0e4851fc64b540ed81d32dca66f6506a08bb6",
                 # seats beside a sofa follow it; one in front faces it (bug hunt, furnishing)
                 "4475c782fa741af53edeb338cd0db64b9cb771cbcd4cb5159258ffdb9394ac26",
+                # the classic block's street door goes into a lobby, not a flat
+                "fa88d4b64cbfa1b5216dbd862bfb95aad33f71e18d652a7c43b9ced93878abbb",
             },
         )
 

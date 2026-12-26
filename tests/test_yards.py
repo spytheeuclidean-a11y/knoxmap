@@ -1,4 +1,5 @@
 import os
+import random
 import tempfile
 import unittest
 from unittest import mock
@@ -145,6 +146,33 @@ class FrontPaths(unittest.TestCase):
         self.assertTrue((alone[yard] == both[yard]).all(),
                         "the second house's path was painted over the first one's yard")
 
+
+
+class ChairFacing(unittest.TestCase):
+    """Which way each chair looks, from `Facing` in the game's newtiledefinitions.tiles."""
+    FACING = {"furniture_seating_outdoor_01_016": "E", "furniture_seating_outdoor_01_017": "S",
+              "furniture_seating_outdoor_01_018": "N", "furniture_seating_outdoor_01_019": "W"}
+
+    def test_both_names_for_a_chair_give_the_sprite_that_faces_that_way(self):
+        from worlded.patch_rules_roads import RULES
+        painted = {colour: tile for _label, colour, tile, *_ in RULES}
+        for face in "NESW":
+            self.assertEqual(self.FACING[yards_module.DECK_CHAIRS[face]], face)
+            self.assertEqual(self.FACING[painted[yards_module.CHAIR_COLOURS[face]]], face)
+
+    def test_a_pair_of_chairs_looks_at_each_other(self):
+        facing = {colour: face for face, colour in yards_module.CHAIR_COLOURS.items()}
+        seen = set()
+        for seed in range(40):
+            veg = np.zeros((12, 12, 3), dtype=np.uint8)
+            rng = random.Random(seed)
+            if rng.randrange(2):
+                continue                    # a line of chairs, not a pair
+            yards_module._place_orderly_seating(
+                lambda x, y: True, lambda x, y: True, veg, 4, 4, random.Random(seed),
+                allow_loungers=False)
+            seen.add(tuple(facing[tuple(veg[y, x])] for y, x in np.argwhere(veg.any(axis=2))))
+        self.assertEqual(seen, {("E", "W"), ("S", "N")})
 
 
 class BackYards(unittest.TestCase):

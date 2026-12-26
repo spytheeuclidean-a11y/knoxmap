@@ -8,7 +8,7 @@ from PIL import Image
 from shapely.geometry import box
 
 from generator import pz_colors as C
-from generator.structures import PLINTH, Plan, _tower, tower_kind
+from generator.structures import BLOCK, PLINTH, Plan, _tower, tower_kind
 from knoxbuild import landmarks
 
 
@@ -136,6 +136,58 @@ class Placement(unittest.TestCase):
             self.assertEqual(levels, list(range(len(levels))), "no storey missing")
             self.assertGreaterEqual(len(levels), 5)
             self.assertEqual(tiles[-1][4], PLINTH, "the finial")
+
+    def test_an_italian_church_gets_a_walled_campanile(self):
+        from knoxbuild.buildtiles import compose_lots, parse_tbx
+        with tempfile.TemporaryDirectory() as tmp:
+            occupied = write_map(tmp)
+            rows = [{"tile_x": 5, "tile_y": 5, "width": 10, "height": 7,
+                     "levels": 1, "kind": "church"}]
+            placements, counts = landmarks.place_landmarks(tmp, "t", tmp, occupied, rows, [], region="it")
+            self.assertEqual(counts["steeples"], 1)
+            tiles = tiles_of(tmp, placements)
+            self.assertNotIn(BLOCK, {t[4] for t in tiles})
+            floor = {(x, y) for x, y, z, layer, _t in tiles if layer == "Floor" and z == 0}
+            self.assertEqual(len(floor), 9)
+            self.assertFalse(any(occupied[y, x] for x, y in floor), "beside the church, not in it")
+            x0, y0 = min(floor)
+            # As the compiler lays it: a wall along each side of every storey, facing its own way.
+            [p] = placements
+            with open(os.path.join(tmp, os.path.basename(p.tbx_path)), encoding="utf-8") as f:
+                world = compose_lots([(parse_tbx(f.read()), p.tile_x, p.tile_y, 0)])
+            for z in range(5):
+                for i in range(3):
+                    for square, piece in (((x0 + 3, y0 + i), 0), ((x0 + i, y0 + 3), 1)):
+                        stack = world[(*square, z)]
+                        faces = [int(t.rsplit("_", 1)[1]) % 2 for t in stack if t.startswith("walls_exterior")]
+                        self.assertEqual(faces, [piece], (square, z, stack))
+            self.assertTrue(any(t.startswith("roofs_") for t in world[(x0 + 1, y0 + 1, 5)]))
+
+    def test_a_mapped_bell_tower_is_the_church_s_own_in_italy(self):
+        import json
+        from knoxbuild.structures import build_structures
+        plan = Plan()
+        _tower(plan, box(20, 6, 23, 9), {"man_made": "tower", "tower:type": "campanile"})
+        self.assertEqual(plan.steeples, [[21, 7, 6]])
+        with tempfile.TemporaryDirectory() as tmp:
+            occupied = write_map(tmp)
+            with open(os.path.join(tmp, "t_structures.json"), "w", encoding="utf-8") as f:
+                json.dump({"bridges": 0, "monuments": 1, "tiles": plan.rows(), "steeples": plan.steeples}, f)
+            rows = [{"tile_x": 5, "tile_y": 5, "width": 10, "height": 7, "levels": 1, "kind": "church"}]
+            _p, counts = landmarks.place_landmarks(tmp, "t", tmp, occupied, rows, [], region="it")
+            self.assertEqual(counts["steeples"], 0, "no second tower")
+            kinds = {}
+            for region in ("it", None):
+                placements, _ = build_structures(tmp, "t", tmp, region=region, occupied=occupied)
+                kinds[region] = {t[4] for t in tiles_of(tmp, placements)}
+            self.assertNotIn(BLOCK, kinds["it"])
+            self.assertIn(BLOCK, kinds[None], "other maps keep theirs")
+            # Mapped against the church wall: it steps aside rather than staying concrete.
+            occupied[8:12, 5:24] = True
+            placements, _ = build_structures(tmp, "t", tmp, region="it", occupied=occupied)
+            tiles = tiles_of(tmp, placements)
+            self.assertNotIn(BLOCK, {t[4] for t in tiles})
+            self.assertFalse(any(occupied[y, x] for x, y, _z, layer, _t in tiles if layer == "Floor"))
 
     def test_a_sign_stands_runs_along_the_road(self):
         with tempfile.TemporaryDirectory() as tmp:

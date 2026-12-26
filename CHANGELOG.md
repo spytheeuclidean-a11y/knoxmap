@@ -1,3 +1,56 @@
+## Unreleased
+
+- **Outdoor chairs face their table.** Cafe tables, porches, back yards and
+  chairs set out in pairs picked the wrong one of the four chair tiles.
+- **No bin, bench or bush on top of outdoor furniture.** Cafe tables on Italian
+  maps and the props round shops and flats did not look at each other's
+  squares.
+- **The street door of a block of flats opens into its corridor or a lobby.**
+  It used to go into whatever room faced the street, usually somebody's living
+  room. A lobby now runs from the street, or from the mapped entrance, to the
+  corridor; where one would leave no room for a flat, the door is at the end
+  of the corridor. Hotels use the corridor or reception. Extra doors follow
+  the same rule. **Maps with flats change.**
+- **Italian bell towers are stone campanili.** A church's steeple and a mapped
+  bell tower were stacks of concrete ramp blocks. On Italian maps they have
+  four stone walls, an arched belfry and a clay roof, and a church next to a
+  mapped bell tower no longer gets a second one. Generate the map again to
+  change a mapped tower; Build is enough for the rest.
+- **Italian squares are laid with grey stone setts**, not yellow sandstone slabs.
+- **Basement stairs are always against a wall, behind a wall and a door.**
+  Where no stairwell fitted, the flight came up as an open hole in the middle
+  of a room: about one house basement in five. Stairs can now stand along an
+  outside wall too, and the few houses with no place even then go without a
+  basement. The stairwell also keeps clear of the stairs up and of the lift
+  door, which it could wall across. **Maps with basements change.**
+- **One job at a time on a map.** Generate, Build or Compile asked for again
+  while the same window was still working on that map ran both at once, writing
+  the same files. The second is now refused, and a Stop meant for the first is
+  no longer lost.
+- **Irregular buildings get one roof plan instead of a roof on every piece.** A
+  footprint of many parts had ridges side by side like a saw, gables of
+  different heights, and a gable on each step of a diagonal wall. Each wing now
+  has one ridge along it, all of one pitch and height, and the steps are a low
+  flat roof. A building too deep for that, or with too many wings, has a flat
+  roof. Rectangular buildings, and ones whose wings already met end-on, keep
+  the roofs they had.
+  **Maps with such buildings change; Build again to see it.**
+- **A porch no longer takes the house wall behind it** when the map is compiled
+  without knoxlots' own cell workers. knoxlots already kept it (#295).
+- **Terrain and buildings are made two to three times faster**, more on bigger
+  maps, and come out the same.
+  - Maps past 12 x 12 cells have their terrain chunks drawn several at once, one
+    a CPU core as far as free memory goes. `KNOXMAP_RENDER_WORKERS` sets the
+    number; 1 draws them one after another as before.
+  - The biggest buildings are shared out between the worker processes one at a
+    time and first. Sixteen of them went to one worker, and the rest stood idle
+    until it was done.
+  - Road surfaces, room sizes, furniture, footprints, outlines and yards are
+    worked out with far less repeated work.
+- **The same map comes out the same every time.** Houses put into gaps along
+  streets, and what followed from them, were a little different on every
+  Generate, because the kinds of road were gone through in no fixed order.
+
 ## 1.8.7.9
 
 - **Setup downloads `knoxlots.exe` on Windows source checkouts.** Users who
