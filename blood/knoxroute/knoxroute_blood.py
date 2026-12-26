@@ -165,6 +165,26 @@ def paint_kerbs_bytes(
     return vb.raw if rc == 0 else None
 
 
+def woodland_bytes(
+    veg_bytes: bytes,
+    land_bytes: bytes,
+    masks_bytes: bytes,
+    colours_bytes: bytes,
+) -> tuple[bytes, bytes] | None:
+    lib = _ready()
+    if lib is None or len(veg_bytes) != len(land_bytes) or len(colours_bytes) < 24:
+        return None
+    vb = ctypes.create_string_buffer(veg_bytes, len(veg_bytes))
+    lb = ctypes.create_string_buffer(land_bytes, len(land_bytes))
+    rc = lib.kr_woodland(
+        vb, len(veg_bytes),
+        lb, len(land_bytes),
+        masks_bytes, len(masks_bytes),
+        colours_bytes, 24,
+    )
+    return (vb.raw, lb.raw) if rc == 0 else None
+
+
 def line_fields(
     x0: int, y0: int, width: int, height: int, far: float, pts: list[tuple[float, float]]
 ) -> tuple[list[float], list[float]] | None:

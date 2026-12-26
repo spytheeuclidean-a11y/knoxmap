@@ -1108,6 +1108,18 @@ def _line_fields_native(pts, x0: int, y0: int, w: int, h: int, far: float):
     import subprocess
     if os.environ.get("KNOXMAP_LINE_FIELDS") == "python" or w * h < 4096:
         return None
+    try:
+        from blood.knoxroute import knoxroute_blood as _blood
+    except ImportError:
+        _blood = None
+    if _blood is not None and _blood.available():
+        res = _blood.line_fields(x0, y0, w, h, float(far), [(float(px), float(py)) for px, py in pts])
+        if res is not None:
+            b_dist, b_way = res
+            return (
+                np.asarray(b_dist, dtype="<f8").reshape((h, w)),
+                np.asarray(b_way, dtype="<f8").reshape((h, w)),
+            )
     from . import rustsearch
     binary = rustsearch.exe()
     if binary is None:

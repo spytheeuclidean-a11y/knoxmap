@@ -1,0 +1,301 @@
+namespace octilinear
+
+// Exact port of `generator/octilinear.py` `_dist_to_line`, `_simplify_idx`, `_solve`, `_fit`, and `_blur`.
+
+@inline
+priv fn abs_f64(x: f64) -> f64 {
+    if x < 0.0 { -x } else { x }
+}
+
+@inline
+priv fn dist_to_line(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    let dx = bx - ax
+    let dy = by - ay
+    let len = std.f64.sqrt(dx * dx + dy * dy)
+    if len == 0.0 {
+        let ex = px - ax
+        let ey = py - ay
+        return std.f64.sqrt(ex * ex + ey * ey)
+    }
+    abs_f64(dx * (ay - py) - (ax - px) * dy) / len
+}
+
+/// Douglas-Peucker simplification matching `octilinear._simplify_idx`.
+/// `pts` is interleaved `[x0, y0, x1, y1, ...]` (`2 * n_pts`).
+/// Writes kept flag (`1` or `0`) into `keep` (length `n_pts`).
+@export("oct_simplify_dp")
+@overflow(wrap)
+pub fn oct_simplify_dp(pts: [f64], tol: f64, mut keep: [u8]) -> i32 {
+    let n = pts.len() / 2
+    if keep.len() < n {
+        return -1
+    }
+    for i in 0..n {
+        keep[i] = 0u8
+    }
+    if n == 0 {
+        return 0
+    }
+    if n < 3 {
+        for i in 0..n {
+            keep[i] = 1u8
+        }
+        return n.to_i32()
+    }
+    keep[0] = 1u8
+    keep[n - 1] = 1u8
+    let stack_a: Vec<u64> = [0u64]
+    let stack_b: Vec<u64> = [n - 1]
+    while !stack_a.is_empty() {
+        let a = stack_a.pop() ?? 0
+        let b = stack_b.pop() ?? 0
+        let ax = pts[2 * a]
+        let ay = pts[2 * a + 1]
+        let bx = pts[2 * b]
+        let by = pts[2 * b + 1]
+        let best_i: u64 = 0
+        let found = false
+        let best_d = tol
+        let i = a + 1
+        while i < b {
+            let d = dist_to_line(pts[2 * i], pts[2 * i + 1], ax, ay, bx, by)
+            if d > best_d {
+                best_d = d
+                best_i = i
+                found = true
+            }
+            i += 1
+        }
+        if found {
+            keep[best_i] = 1u8
+            stack_a.push(a)
+            stack_b.push(best_i)
+            stack_a.push(best_i)
+            stack_b.push(b)
+        }
+    }
+    let count: i32 = 0
+    for i in 0..n {
+        if keep[i] != 0 {
+            count += 1
+        }
+    }
+    count
+}
+
+@overflow(wrap)
+priv fn apply_normal_eq(
+    x: [f64],
+    hold: [f64],
+    seg_i: [i32],
+    seg_j: [i32],
+    normals: [f64],
+    weights: [f64],
+    mut out: [f64],
+    n_pts: u64,
+    n_segs: u64,
+) {
+    for k in 0..n_pts {
+        let h = hold[k]
+        out[2 * k] = h * x[2 * k]
+        out[2 * k + 1] = h * x[2 * k + 1]
+    }
+    for s in 0..n_segs {
+        let ii = seg_i[s].to_u64()
+        let jj = seg_j[s].to_u64()
+        let nx = normals[2 * s]
+        let ny = normals[2 * s + 1]
+        let dx = x[2 * jj] - x[2 * ii]
+        let dy = x[2 * jj + 1] - x[2 * ii + 1]
+        let v = weights[s] * (nx * dx + ny * dy)
+        let vx = v * nx
+        let vy = v * ny
+        out[2 * jj] += vx
+        out[2 * jj + 1] += vy
+        out[2 * ii] -= vx
+        out[2 * ii + 1] -= vy
+    }
+}
+
+/// Conjugate-gradient solver for `generator/octilinear.py` `_solve`.
+@export("oct_solve")
+@overflow(wrap)
+pub fn oct_solve(
+    p0: [f64],
+    seg_i: [i32],
+    seg_j: [i32],
+    normals: [f64],
+    weights: [f64],
+    hold: [f64],
+    iterations: u32,
+    mut out_x: [f64],
+) -> i32 {
+    let n_pts = p0.len() / 2
+    let n_segs = weights.len()
+    let dim = 2 * n_pts
+    if out_x.len() < dim || hold.len() < n_pts || seg_i.len() < n_segs || seg_j.len() < n_segs || normals.len() < 2 * n_segs {
+        return -1
+    }
+    let b = Vec.filled<f64>(dim, 0.0)
+    let r = Vec.filled<f64>(dim, 0.0)
+    let p = Vec.filled<f64>(dim, 0.0)
+    let ap = Vec.filled<f64>(dim, 0.0)
+
+    for k in 0..n_pts {
+        let h = hold[k]
+        let x0 = p0[2 * k]
+        let y0 = p0[2 * k + 1]
+        out_x[2 * k] = x0
+        out_x[2 * k + 1] = y0
+        b[2 * k] = h * x0
+        b[2 * k + 1] = h * y0
+    }
+    apply_normal_eq(out_x, hold, seg_i, seg_j, normals, weights, mut ap, n_pts, n_segs)
+    let rs: f64 = 0.0
+    for idx in 0..dim {
+        let rv = b[idx] - ap[idx]
+        r[idx] = rv
+        p[idx] = rv
+        rs += rv * rv
+    }
+    for _it in 0..iterations {
+        if rs < 1e-6 {
+            break
+        }
+        apply_normal_eq(p, hold, seg_i, seg_j, normals, weights, mut ap, n_pts, n_segs)
+        let pap: f64 = 0.0
+        for idx in 0..dim {
+            pap += p[idx] * ap[idx]
+        }
+        if pap == 0.0 {
+            break
+        }
+        let alpha = rs / pap
+        let rs_new: f64 = 0.0
+        for idx in 0..dim {
+            out_x[idx] += alpha * p[idx]
+            let rv = r[idx] - alpha * ap[idx]
+            r[idx] = rv
+            rs_new += rv * rv
+        }
+        if rs == 0.0 {
+            break
+        }
+        let beta = rs_new / rs
+        for idx in 0..dim {
+            p[idx] = r[idx] + beta * p[idx]
+        }
+        rs = rs_new
+    }
+    0
+}
+
+/// Two-stage fit matching `generator/octilinear.py` `_fit`.
+@export("oct_fit")
+@overflow(wrap)
+pub fn oct_fit(
+    p0: [f64],
+    seg_i: [i32],
+    seg_j: [i32],
+    normals: [f64],
+    weights: [f64],
+    pinned: [u8],
+    hold_val: f64,
+    pinned_hold: f64,
+    mut out_x: [f64],
+) -> i32 {
+    let n_pts = p0.len() / 2
+    let dim = 2 * n_pts
+    if out_x.len() < dim || pinned.len() < n_pts {
+        return -1
+    }
+    let hold1 = Vec.filled<f64>(n_pts, hold_val)
+    let hold2 = Vec.filled<f64>(n_pts, hold_val / 50.0)
+    for k in 0..n_pts {
+        if pinned[k] != 0 {
+            hold1[k] = pinned_hold
+            hold2[k] = pinned_hold
+        }
+    }
+    let mid = Vec.filled<f64>(dim, 0.0)
+    let rc1 = oct_solve(p0, seg_i, seg_j, normals, weights, hold1, 400u32, mut mid)
+    if rc1 != 0 {
+        return rc1
+    }
+    oct_solve(mid, seg_i, seg_j, normals, weights, hold2, 1500u32, mut out_x)
+}
+
+/// Three box blurs along both axes matching `generator/octilinear.py` `_blur`.
+@export("oct_blur_2d")
+@overflow(wrap)
+pub fn oct_blur_2d(src: [f64], w: u64, h: u64, radius: u64, mut dst: [f64]) -> i32 {
+    let n = w * h
+    if src.len() < n || dst.len() < n || n == 0 {
+        return -1
+    }
+    if radius == 0 {
+        for i in 0..n {
+            dst[i] = src[i]
+        }
+        return 0
+    }
+    let a = Vec.filled<f64>(n, 0.0)
+    let b = Vec.filled<f64>(n, 0.0)
+    for i in 0..n {
+        a[i] = src[i]
+    }
+    let denom = (2 * radius + 1).to_f64()
+    let wi = w.to_i64()
+    let hi = h.to_i64()
+    let ri = radius.to_i64()
+
+    // 3 horizontal passes
+    for _pass in 0..3 {
+        for y in 0..h {
+            let row = y * w
+            for x in 0..w {
+                let xi = x.to_i64()
+                let sum: f64 = 0.0
+                let k = -ri
+                while k <= ri {
+                    let cx = xi + k
+                    let clamped = if cx < 0 { 0u64 } else if cx >= wi { w - 1 } else { cx.to_u64() }
+                    sum += a[row + clamped]
+                    k += 1
+                }
+                b[row + x] = sum / denom
+            }
+        }
+        for i in 0..n {
+            a[i] = b[i]
+        }
+    }
+    // 3 vertical passes
+    for _pass in 0..3 {
+        for x in 0..w {
+            for y in 0..h {
+                let yi = y.to_i64()
+                let sum: f64 = 0.0
+                let k = -ri
+                while k <= ri {
+                    let cy = yi + k
+                    let clamped = if cy < 0 { 0u64 } else if cy >= hi { h - 1 } else { cy.to_u64() }
+                    sum += a[clamped * w + x]
+                    k += 1
+                }
+                b[y * w + x] = sum / denom
+            }
+        }
+        for i in 0..n {
+            a[i] = b[i]
+        }
+    }
+    for i in 0..n {
+        dst[i] = a[i]
+    }
+    0
+}
+
+pub fn main() -> u8 {
+    0
+}

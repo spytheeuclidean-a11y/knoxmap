@@ -34,6 +34,11 @@ import os
 
 import numpy as np
 
+try:
+    from blood.octilinear import octilinear_blood as _oct_blood
+except ImportError:  # pragma: no cover - optional Blood acceleration
+    _oct_blood = None
+
 ROAD_CATEGORIES = {"road_major", "road_medium", "road_minor", "road_service",
                    "pedestrian"}
 # Wiggles smaller than this, in tiles, are smoothed away first.
@@ -73,6 +78,10 @@ def _key(lat: float, lon: float) -> tuple[int, int]:
 
 def _simplify_idx(pts: list[tuple[float, float]], tol: float) -> list[int]:
     """Douglas-Peucker; the indices kept, both ends included."""
+    if _oct_blood is not None and _oct_blood.available() and len(pts) >= 3:
+        res = _oct_blood.simplify_idx(pts, tol)
+        if res is not None:
+            return res
     if len(pts) < 3:
         return list(range(len(pts)))
     keep = [False] * len(pts)
@@ -192,6 +201,10 @@ def _fit(p0: np.ndarray, segs: np.ndarray, normals: np.ndarray,
          weights: np.ndarray, pinned: np.ndarray | None = None) -> np.ndarray:
     """The points, straightened: once held firmly where they are, then again
     held only loosely to that, which is what takes the last of the slant out."""
+    if _oct_blood is not None and _oct_blood.available() and len(p0) > 0:
+        res = _oct_blood.fit(p0, segs, normals, weights, pinned, HOLD, PINNED_HOLD)
+        if res is not None:
+            return res
     def holds(value: float) -> np.ndarray:
         out = np.full((len(p0), 1), value)
         if pinned is not None:
