@@ -106,7 +106,6 @@ def fit(p0, segs, normals, weights, pinned=None, hold=0.02, pinned_hold=50.0):
     if lib is None:
         return None
     n_pts = len(p0)
-    n_segs = len(segs)
     p0_c = np.ascontiguousarray(p0, dtype=np.float64).ravel()
     si_c = np.ascontiguousarray(segs[:, 0], dtype=np.int32)
     sj_c = np.ascontiguousarray(segs[:, 1], dtype=np.int32)
