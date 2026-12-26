@@ -63,19 +63,31 @@ priv fn dilate_cols_chunk(horiz: [u8], mut out: [u8], width: u64, height: u64, r
 pub fn dilate_box(mask: [u8], width: u64, height: u64, radius: u64) -> Vec<u8> needs { std.tasks.Tasks } {
     let n = width * height
     if radius == 0 {
-        // SIMD normalize: 32 bytes per iteration
+        // Parallel SIMD normalize: 32 bytes per iteration per core
         let out = Vec.filled<u8>(n, 0u8)
-        let i: u64 = 0
-        while i + 32 <= n {
-            let v = std.simd.u8x32.load_slice(mask, i)
-            let m = std.simd.u8x32.in_range(v, 1u8, 255u8)
-            let r = std.simd.boolx32.select_u8(m, 1u8, 0u8)
-            std.simd.u8x32.store_slice(r, mut out, i)
-            i += 32
+        let chunk_bytes: u64 = if n >= 262144 {
+            let w_threads = std.num.max(std.tasks.Tasks.width(), 1u64)
+            let raw = n / (w_threads * 2)
+            // Align chunk size to 32 bytes for clean SIMD loops
+            std.num.max((raw / 32) * 32, 32768u64)
+        } else {
+            n
         }
-        while i < n {
-            out[i] = if mask[i] != 0 { 1u8 } else { 0u8 }
-            i += 1
+        std.tasks.par_for_chunks_mut(mut out, chunk_bytes) { ci, mut slice =>
+            let base = ci * chunk_bytes
+            let len = slice.len()
+            let i: u64 = 0
+            while i + 32 <= len {
+                let v = std.simd.u8x32.load_slice(mask, base + i)
+                let m = std.simd.u8x32.in_range(v, 1u8, 255u8)
+                let r = std.simd.boolx32.select_u8(m, 1u8, 0u8)
+                std.simd.u8x32.store_slice(r, mut slice, i)
+                i += 32
+            }
+            while i < len {
+                slice[i] = if mask[base + i] != 0 { 1u8 } else { 0u8 }
+                i += 1
+            }
         }
         return out
     }

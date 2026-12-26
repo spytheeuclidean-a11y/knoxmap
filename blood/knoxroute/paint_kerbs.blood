@@ -114,36 +114,58 @@ priv fn paint_kerbs_core(
     let road = Vec.filled<u8>(n, 0u8)
     let sides = Vec.filled<u8>(n, 0u8)
 
-    let go: u64 = 0
-    for i in 0..n {
-        if palette_contains(asphalt, pack_rgb_at(ground, go)) {
-            road[i] = 1u8
+    let road_chunk: u64 = if n >= 262144 {
+        let w_threads = std.num.max(std.tasks.Tasks.width(), 1u64)
+        std.num.max(n / (w_threads * 2), 16384u64)
+    } else {
+        n
+    }
+    std.tasks.par_for_chunks_mut(mut road, road_chunk) { ci, mut rslice =>
+        let base = ci * road_chunk
+        let go = base * 3
+        for i in 0..rslice.len() {
+            if palette_contains(asphalt, pack_rgb_at(ground, go)) {
+                rslice[i] = 1u8
+            }
+            go += 3
         }
-        go += 3
     }
 
-    let go2: u64 = 0
-    for y in 0..h {
-        let row = y * w
-        for x in 0..w {
-            let i = row + x
-            if pack_rgb_at(ground, go2) == pave_key {
-                let bits: u8 = 0
-                if x > 0 && road[i - 1] != 0 {
-                    bits = bits | bit_w
+    let rows_per_chunk_s: u64 = if h >= 128 && n >= 262144 {
+        let w_threads = std.num.max(std.tasks.Tasks.width(), 1u64)
+        std.num.max(h / (w_threads * 2), 16u64)
+    } else {
+        h
+    }
+    let sides_chunk = rows_per_chunk_s * w
+    std.tasks.par_for_chunks_mut(mut sides, sides_chunk) { ci, mut sslice =>
+        let r0 = ci * rows_per_chunk_s
+        let rc = sslice.len() / w
+        for dy in 0..rc {
+            let y = r0 + dy
+            let row = y * w
+            let srow = dy * w
+            let go2 = row * 3
+            for x in 0..w {
+                if pack_rgb_at(ground, go2) == pave_key {
+                    let i = row + x
+                    let bits: u8 = 0
+                    if x > 0 && road[i - 1] != 0 {
+                        bits = bits | bit_w
+                    }
+                    if y > 0 && road[i - w] != 0 {
+                        bits = bits | bit_n
+                    }
+                    if y + 1 < h && road[i + w] != 0 {
+                        bits = bits | bit_s
+                    }
+                    if x + 1 < w && road[i + 1] != 0 {
+                        bits = bits | bit_e
+                    }
+                    sslice[srow + x] = bits
                 }
-                if y > 0 && road[i - w] != 0 {
-                    bits = bits | bit_n
-                }
-                if y + 1 < h && road[i + w] != 0 {
-                    bits = bits | bit_s
-                }
-                if x + 1 < w && road[i + 1] != 0 {
-                    bits = bits | bit_e
-                }
-                sides[i] = bits
+                go2 += 3
             }
-            go2 += 3
         }
     }
 

@@ -1,0 +1,174 @@
+namespace knoxroute
+
+/// In-process C ABI entry for `box_any` (zero pipe overhead when called via Python ctypes).
+/// Uses SIMD normalize for `radius == 0`, O(W*H) separable box dilation otherwise.
+@export("kr_box_any")
+@overflow(wrap)
+pub fn kr_box_any(mask: [u8], mut out: [u8], width: u64, height: u64, radius: u64) -> i32 {
+    let n = width * height
+    if mask.len() < n || out.len() < n {
+        return -1
+    }
+    if radius == 0 {
+        let i: u64 = 0
+        while i + 32 <= n {
+            let v = std.simd.u8x32.load_slice(mask, i)
+            let m = std.simd.u8x32.in_range(v, 1u8, 255u8)
+            let r = std.simd.boolx32.select_u8(m, 1u8, 0u8)
+            std.simd.u8x32.store_slice(r, mut out, i)
+            i += 32
+        }
+        while i < n {
+            out[i] = if mask[i] != 0 { 1u8 } else { 0u8 }
+            i += 1
+        }
+        return 0
+    }
+    let horiz = Vec.filled<u8>(n, 0u8)
+    let init_end = std.num.min(radius + 1, width)
+    for y in 0..height {
+        let row_off = y * width
+        let count: u64 = 0
+        for x in 0..init_end {
+            if mask[row_off + x] != 0 {
+                count += 1
+            }
+        }
+        for x in 0..width {
+            horiz[row_off + x] = if count > 0 { 1u8 } else { 0u8 }
+            if x >= radius && mask[row_off + x - radius] != 0 {
+                count -= 1
+            }
+            let add_idx = x + radius + 1
+            if add_idx < width && mask[row_off + add_idx] != 0 {
+                count += 1
+            }
+        }
+    }
+    let col_counts = Vec.filled<u64>(width, 0u64)
+    let init_rows = std.num.min(radius + 1, height)
+    for y in 0..init_rows {
+        let row_off = y * width
+        for x in 0..width {
+            col_counts[x] += horiz[row_off + x].to_u64()
+        }
+    }
+    for y in 0..height {
+        let out_off = y * width
+        for x in 0..width {
+            out[out_off + x] = if col_counts[x] > 0 { 1u8 } else { 0u8 }
+        }
+        if y >= radius {
+            let sub_off = (y - radius) * width
+            for x in 0..width {
+                col_counts[x] -= horiz[sub_off + x].to_u64()
+            }
+        }
+        let add_y = y + radius + 1
+        if add_y < height {
+            let add_off = add_y * width
+            for x in 0..width {
+                col_counts[x] += horiz[add_off + x].to_u64()
+            }
+        }
+    }
+    0
+}
+
+/// In-process C ABI entry for `clear_road_veg`.
+@export("kr_clear_road_veg")
+@overflow(wrap)
+pub fn kr_clear_road_veg(
+    mut veg: [u8],
+    land: [u8],
+    road_pal: [u32],
+    veg_pal: [u32],
+    nothing_r: u8,
+    nothing_g: u8,
+    nothing_b: u8,
+) -> i32 {
+    if veg.len() != land.len() {
+        return -1
+    }
+    let n = veg.len() / 3
+    let off: u64 = 0
+    for _i in 0..n {
+        if palette_contains(road_pal, pack_rgb_at(land, off)) {
+            if palette_contains(veg_pal, pack_rgb_at(veg, off)) {
+                veg[off] = nothing_r
+                veg[off + 1] = nothing_g
+                veg[off + 2] = nothing_b
+            }
+        }
+        off += 3
+    }
+    0
+}
+
+/// In-process C ABI entry for `woodland`.
+@export("kr_woodland")
+@overflow(wrap)
+pub fn kr_woodland(
+    mut veg: [u8],
+    mut land: [u8],
+    masks: [u8],
+    colours: [u8],
+) -> i32 {
+    let n = veg.len() / 3
+    if land.len() != veg.len() || masks.len() < 3 * n || colours.len() < 24 {
+        return -1
+    }
+    let wr = colours[0]
+    let wg = colours[1]
+    let wb = colours[2]
+    let mr = colours[3]
+    let mg = colours[4]
+    let mb = colours[5]
+    let lr = colours[6]
+    let lg = colours[7]
+    let lb = colours[8]
+    let dr = colours[9]
+    let dg = colours[10]
+    let db = colours[11]
+    let sr = colours[12]
+    let sg = colours[13]
+    let sb = colours[14]
+    let er = colours[15]
+    let eg = colours[16]
+    let eb = colours[17]
+    let ir = colours[18]
+    let ig = colours[19]
+    let ib = colours[20]
+    let nr = colours[21]
+    let ng = colours[22]
+    let nb = colours[23]
+    let n2 = n + n
+    let off: u64 = 0
+    for i in 0..n {
+        if masks[n2 + i] != 0 {
+            veg[off] = sr
+            veg[off + 1] = sg
+            veg[off + 2] = sb
+        }
+        if masks[i] != 0 && !(land[off] == wr && land[off + 1] == wg && land[off + 2] == wb) {
+            let is_in = masks[n + i] != 0
+            let tr = if is_in { ir } else { er }
+            let tg = if is_in { ig } else { eg }
+            let tb = if is_in { ib } else { eb }
+            if !(tr == nr && tg == ng && tb == nb) {
+                veg[off] = tr
+                veg[off + 1] = tg
+                veg[off + 2] = tb
+                let is_med = land[off] == mr && land[off + 1] == mg && land[off + 2] == mb
+                let is_lit = land[off] == lr && land[off + 1] == lg && land[off + 2] == lb
+                if is_med || is_lit {
+                    land[off] = dr
+                    land[off + 1] = dg
+                    land[off + 2] = db
+                }
+            }
+        }
+        off += 3
+    }
+    0
+}

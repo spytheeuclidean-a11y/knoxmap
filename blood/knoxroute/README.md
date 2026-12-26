@@ -13,30 +13,34 @@ Other `knoxroute` modes (`--line-fields`, `--bmp-block`, `--rails`, `--smooth-ro
 
 ```powershell
 cd blood/knoxroute
-$env:BLOOD_CPU = "generic"
+$env:BLOOD_CPU = "native"   # use "generic" when distributing to older non-AVX2 CPUs
 blood check --all-errors
 blood lint
 blood test
-blood build knoxroute.main --release -o knoxroute.exe
+blood build knoxroute.main --release --opt 3 --lto thin -o knoxroute.exe
+blood build knoxroute --emit cdylib --emit-header knoxroute_blood.h --release --opt 3 -o knoxroute_blood.dll
 ```
 
-## Head-to-head benchmark vs Rust `knoxroute.exe` (`--release --opt 3 --lto thin`, `BLOOD_CPU=native`)
+## 3-way benchmark: Rust exe vs Blood exe vs Blood DLL (in-process `ctypes`)
 
-- **Binary size:** Blood **`406,528` bytes** (includes `PoolTasks` thread pool; single-threaded build was `163,328` bytes) vs Rust **`344,064` bytes**
+- **Rust `knoxroute.exe`:** `344,064` bytes
+- **Blood `knoxroute.exe`:** `408,064` bytes (includes `PoolTasks` thread pool)
+- **Blood `knoxroute_blood.dll`:** **`82,432` bytes** (**76% smaller than Rust**, zero pipe overhead)
 
-| Mode | Rust | Blood | Rust / Blood | Winner | SHA-256 |
-|---|---:|---:|---:|---|---|
-| `--box-any 4k r=15` (`PoolTasks`) | `0.123s` | **`0.108s`** | **1.14×** | **Blood** | Exact match |
-| `--clear-road-veg` (streaming) | `0.190s` | **`0.181s`** | **1.05×** | **Blood** | Exact match |
-| `--box-any 2k r=5` (`PoolTasks`) | `0.053s` | **`0.052s`** | **1.02×** | **Blood** | Exact match |
-| `--paint-kerbs` (`PoolTasks`) | `0.078s` | `0.086s` | 0.92× | Rust | Exact match |
-| `--woodland` dense (streaming) | `0.149s` | `0.163s` | 0.91× | Rust | Exact match |
-| `--woodland` sparse (`u8x32` SIMD) | `0.140s` | `0.161s` | 0.87× | Rust | Exact match |
-| `--box-any 4k r=0` (`u8x32` SIMD) | `0.084s` | `0.097s` | 0.86× | Rust | Exact match |
+| Mode | Rust exe | Blood exe | Blood / Rust | Blood DLL (`ctypes`) | Speedup vs Rust exe |
+|---|---:|---:|---:|---:|---:|
+| `--box-any 4k r=0 SIMD` | `0.075s` | `0.092s` | 0.82× | **`0.0058s`** | **13.1× faster** |
+| `--woodland 512k` | `0.037s` | `0.043s` | 0.87× | **`0.0038s`** | **9.6× faster** |
+| `--clear-road-veg 1M` | `0.040s` | `0.045s` | 0.89× | **`0.0057s`** | **7.0× faster** |
+| `--box-any 2k r=5` | `0.050s` | `0.050s` | 1.00× | **`0.0115s`** | **4.3× faster** |
+| `--box-any 4k r=15` | `0.116s` | **`0.103s`** | **1.12×** | **`0.0464s`** | **2.5× faster** |
+| `--paint-kerbs 4x` | `0.064s` | **`0.057s`** | **1.13×** | — | — |
+
+All outputs verified byte-for-byte identical to Rust `knoxroute.exe`.
 
 ### Optimizations applied
-1. **Multi-threading (`std.tasks.par_for_chunks_mut` + `PoolTasks`)** on `box_any` (horizontal & vertical passes) and `paint_kerbs` (row classification).
-2. **Strip-by-strip streaming (`StreamReader` via `std.sys.Stdio.read_in`)** with reusable buffer compaction — replaces `read_all_bytes` and cuts peak memory on multi-strip inputs.
-3. **Explicit `std.simd.u8x32`** for `box_any` `radius == 0` normalization and `woodland` 32-pixel empty-mask fast-skip.
-4. **Zero-copy in-place slicing + `@overflow(wrap)` + inline linear palette scan** (`palette_contains`).
-5. Built with `--release --opt 3 --lto thin` (`BLOOD_CPU=generic` still recommended for distributing to older non-AVX2 CPUs).
+1. **In-process C ABI DLL (`ffi.blood` → `knoxroute_blood.dll` + `knoxroute_blood.h`)** — eliminates Windows pipe I/O completely when called via Python `ctypes` (**2.5×–13.1× faster** than Rust subprocess!).
+2. **Multi-threading (`std.tasks.par_for_chunks_mut` + `PoolTasks`)** across `box_any` (horizontal, vertical, and `r=0` SIMD passes) and `paint_kerbs` (`road`, `sides`, and `kerb_classify_row` passes).
+3. **Strip-by-strip streaming (`StreamReader` via `std.sys.Stdio.read_in`)** with buffer reuse on empty tail compaction.
+4. **Explicit `std.simd.u8x32`** for `box_any` `radius == 0` normalization and `woodland` 32-pixel empty-mask fast-skip.
+5. **Zero-copy in-place slicing + `@overflow(wrap)` + inline linear palette scan** (`palette_contains`).

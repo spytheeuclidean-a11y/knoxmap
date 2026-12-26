@@ -21,15 +21,13 @@ pub fn StreamReader.ensure(mut r: StreamReader, n: u64) needs { std.sys.Stdio } 
         return
     }
     // Compact unread bytes to the front when we have already consumed enough.
-    if r.pos > 0 && r.pos * 2 >= r.buf.len() {
-        let rem = r.buf.len() - r.pos
-        if rem > 0 {
-            let new_buf = std.bytes.Bytes.with_capacity(std.num.max(rem + n, 65536u64))
-            new_buf.push_bytes(r.buf.view_of()[r.pos..r.buf.len()])
-            r.buf = move new_buf
-        } else {
-            r.buf.clear()
-        }
+    if r.pos > 0 && r.pos >= r.buf.len() {
+        r.buf.clear()
+        r.pos = 0
+    } else if r.pos > 0 && r.pos * 2 >= r.buf.len() {
+        let tmp = r.buf.view_of()[r.pos..r.buf.len()].to_vec()
+        r.buf.clear()
+        r.buf.push_bytes(tmp)
         r.pos = 0
     }
     loop {
