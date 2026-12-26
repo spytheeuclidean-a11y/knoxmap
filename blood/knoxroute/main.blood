@@ -1,12 +1,12 @@
 namespace knoxroute
 
 pub fn run_mode(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.os.Libc, std.tasks.Tasks } {
-    if args.is_empty() {
-        std.sys.Stdio.eprintln("usage: knoxroute --woodland | --clear-road-veg | --box-any | --paint-kerbs")
-        return 2
-    }
-    let mode = args[0]
     try {
+        if args.is_empty() {
+            run_road_search()?
+            return 0
+        }
+        let mode = args[0]
         if mode == "--woodland" {
             run_woodland()?
         } else if mode == "--clear-road-veg" {
@@ -26,7 +26,7 @@ pub fn run_mode(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.os.
         } else if mode == "--bmp-block" {
             run_bmp_block()?
         } else {
-            std.sys.Stdio.eprintln("knoxroute (blood): unsupported mode '$mode' (implemented: --woodland, --clear-road-veg, --box-any, --paint-kerbs, --footprints, --rails, --line-fields, --smooth-roads, --bmp-block)")
+            std.sys.Stdio.eprintln("knoxroute (blood): unknown mode '$mode'")
             return 2
         }
         0

@@ -30,6 +30,7 @@
     "blood/knoxroute/package.blood",
     "blood/knoxroute/paint_kerbs.blood",
     "blood/knoxroute/rails.blood",
+    "blood/knoxroute/road_search.blood",
     "blood/knoxroute/woodland.blood",
     "blood/octilinear/.gitignore",
     "blood/octilinear/README.md",
