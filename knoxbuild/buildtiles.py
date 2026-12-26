@@ -519,13 +519,22 @@ def _yields(tile: str) -> bool:
     return tile.startswith(YIELDING_PREFIXES) and not _structure(tile)
 
 
+# What of an earlier building's outside wall stays when a roomless lot - a porch, deck
+# or carport - lays a floor on its square. rust/knoxlots worker/building.rs compose does
+# the same; the two have to agree.
+WALL_CHANNELS = {"walls", "walls_west", "walls_north", "walls_se",
+                 "wall_trim_west", "wall_trim_north", "wall_grime_west", "wall_grime_north",
+                 "openings", "curtains_nw"}
+
+
 def compose_lots(lots, on_footprint=None) -> dict[tuple[int, int, int], list[str]]:
     """Compose (building, x, y, base level) placements in project order.
 
     Rooms replace earlier lot squares. Outside rooms, only populated layers replace
     matching earlier layers; empty squares preserve the underlying lot - except that an
     earlier wall, fence, gate, railing or hedge is not replaced by a later lot's prop,
-    and a square holding one drops the lamps, trees, bushes and flowers on it.
+    and a square holding one drops the lamps, trees, bushes and flowers on it. A floor
+    outside rooms takes the square but for an earlier wall, which stands on it.
     """
     world = {}
     for lot, (b, tx, ty, base) in enumerate(lots):
@@ -544,7 +553,10 @@ def compose_lots(lots, on_footprint=None) -> dict[tuple[int, int, int], list[str
                     channels = {layer for layer, _ in new}
                     old = world.get(pos, [])
                     if "floor" in channels:     # a floor tile (a flat roof is one) takes the square
-                        old = []
+                        old = [item for item in new if item[0] == "floor"] + \
+                              [item for item in old if item[0] in WALL_CHANNELS]
+                        new = [item for item in new if item[0] != "floor"]
+                        channels.discard("floor")
                     elif any(layer == "floor" for layer, _ in old):
                         # A neighbouring lot's outside wall must not paint exterior
                         # siding over an earlier lot's interior room wall. A
