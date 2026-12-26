@@ -369,6 +369,23 @@ class OneProcessPerMap(unittest.TestCase):
                 C.claim(self.project, "mine", "compiled")
         self.assertIn("already being built", str(said.exception))
 
+    def test_a_second_job_in_this_process_is_refused_until_the_first_lets_go(self):
+        C.claim(self.project, "first", "generated")
+        with self.assertRaises(RuntimeError) as said:
+            C.claim(self.project, "second", "generated")
+        self.assertIn("already being generated", str(said.exception))
+        C.release(self.project, "second")
+        self.assertIsNotNone(C.held_here(self.project), "not the second's to let go")
+        C.release(self.project, "first")
+        C.claim(self.project, "second", "generated")
+        C.release(self.project, "second")
+
+    def test_a_crashed_runs_lock_with_our_own_pid_is_taken_over(self):
+        (self.project / C.LOCK_FILE).write_text(json.dumps(
+            {"pid": os.getpid(), "run": "crashed", "doing": "built"}), encoding="utf-8")
+        C.claim(self.project, "mine", "built")
+        C.release(self.project, "mine")
+
     def test_letting_go_leaves_another_runs_lock_alone(self):
         C.claim(self.project, "mine", "built")
         C.release(self.project, "someone else")

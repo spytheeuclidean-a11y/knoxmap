@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from flask import Flask
-from web import generation, zones
+from web import compiling, generation, zones
 
 
 EMPTY = {"type": "FeatureCollection", "features": []}
@@ -28,6 +28,7 @@ class PendingSketch(unittest.TestCase):
             p = patch(target, **options)
             p.start(); self.addCleanup(p.stop)
         app = Flask(__name__)
+        app.register_blueprint(compiling.bp)
         app.register_blueprint(generation.bp)
         app.register_blueprint(zones.bp)
         self.client = app.test_client()
@@ -72,6 +73,24 @@ class PendingSketch(unittest.TestCase):
         response = self.client.post('/api/generate', json=self.initial)
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertNotIn('stopped', response.get_json())
+
+    def test_a_second_job_on_a_busy_map_is_refused_and_leaves_its_stop_alone(self):
+        from tools import compile_map
+        from web import jobs
+        (self.map / 'test.pzw').write_text('<world/>')
+        compile_map.claim(self.map, 'first', 'generated')
+        self.addCleanup(compile_map.release, self.map, 'first')
+        jobs._STOPPING.add('test')          # pressed for the job that is running
+        self.addCleanup(jobs._STOPPING.discard, 'test')
+        for path, body in (('/api/generate', self.initial),
+                           ('/api/buildings', {'mapName': 'test'}),
+                           ('/api/compile', {'mapName': 'test', 'backend': 'rust'})):
+            with self.subTest(path=path):
+                response = self.client.post(path, json=body)
+                self.assertEqual(response.status_code, 409, response.get_json())
+                self.assertIn('already being generated', response.get_json()['error'])
+                self.assertNotIn('stopped', response.get_json())
+                self.assertIn('test', jobs._STOPPING)
 
     def test_a_build_that_returns_failure_is_not_stamped_done(self):
         from knoxbuild import mapstate

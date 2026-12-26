@@ -104,6 +104,14 @@ jobs:
         run: cargo build --release --locked --manifest-path rust/knoxroute/Cargo.toml
       - name: Overpass rotation, cooldown and tile cache (offline)
         run: python tools/run_tests.py
+      # Built after the suite, and not cached: the basement tests compile with knoxlots once
+      # they find it, and that needs the map tools, which are not here.
+      - name: Python and Rust map compilers agree
+        env:
+          KNOXMAP_REQUIRE_NATIVE_TESTS: "1"
+        run: |
+          cargo build --release --locked --manifest-path rust/knoxlots/Cargo.toml
+          python tools/run_tests.py test_native
 
   selftest:
     name: Selftest pipeline

@@ -12,7 +12,7 @@ import knoxlog
 import knoxstop
 from knoxbuild import mapstate
 
-from web.common import _json_body, _map_dir, _worlded_exe, log
+from web.common import _json_body, _map_dir, _worlded_exe, failed, log
 from web.jobs import _COMPILE, _PROGRESS_LOCK, _done_stopping, _stopper
 
 bp = Blueprint("compiling", __name__)
@@ -96,7 +96,7 @@ def api_compile():
     # re-run would skip the batches already on disk anyway, but it walks every
     # one of them to find that out, and on a big map that is minutes before it
     # reaches the handful that matter.
-    from tools.compile_map import failed_cells
+    from tools.compile_map import failed_cells, held_here
     only = [f["cells"] for f in failed_cells(map_dir)] if data.get("onlyFailed") else None
     if data.get("onlyFailed") and not only:
         return jsonify({"error": "Nothing is recorded as failed."}), 400
@@ -108,6 +108,10 @@ def api_compile():
     with _PROGRESS_LOCK:
         if _COMPILE.get(name, {}).get("state") == "running":
             return jsonify({"started": False, "state": "running"})
+        # Before the Stop list is cleared below: a Stop on it is for that job.
+        busy = held_here(map_dir)
+        if busy:
+            return failed(busy, 409)
         _COMPILE[name] = {"state": "running", "error": None}
         _done_stopping(name)      # a Stop that came after the last job ended is not for this one
 

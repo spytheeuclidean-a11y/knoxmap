@@ -23,6 +23,12 @@
   outside wall too, and the few houses with no place even then go without a
   basement. The stairwell also keeps clear of the stairs up and of the lift
   door, which it could wall across. **Maps with basements change.**
+- **One job at a time on a map.** Generate, Build or Compile asked for again
+  while the same window was still working on that map ran both at once, writing
+  the same files. The second is now refused, and a Stop meant for the first is
+  no longer lost.
+- **A porch no longer takes the house wall behind it** when the map is compiled
+  without knoxlots' own cell workers. knoxlots already kept it (#295).
 
 ## 1.8.7.9
 
