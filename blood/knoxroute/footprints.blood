@@ -1,0 +1,936 @@
+namespace knoxroute
+
+@derive(Eq, Show)
+pub enum PlaceStatus {
+    Ok {
+        fx0: i32
+        fy0: i32
+        fw: u64
+        fh: u64
+        ox: i32
+        oy: i32
+        full_rect: bool
+        mask: Vec<u8>
+    }
+    Road
+    Outside
+    Taken
+}
+
+pub struct FootprintState {
+    pub map_w: u64
+    pub map_h: u64
+    pub has_avoid: bool
+    pub avoid: Vec<u8>
+    pub occupied: Vec<u8>
+    pub has_lots: bool
+    pub lots: Vec<u8>
+}
+
+pub fn FootprintState.new(
+    map_w: u64,
+    map_h: u64,
+    has_avoid: bool,
+    move avoid: Vec<u8>,
+    move occupied: Vec<u8>,
+    has_lots: bool,
+    move lots: Vec<u8>,
+) -> FootprintState {
+    FootprintState { map_w, map_h, has_avoid, avoid, occupied, has_lots, lots }
+}
+
+@inline
+priv fn min_i32(a: i32, b: i32) -> i32 {
+    if a < b { a } else { b }
+}
+
+@inline
+priv fn max_i32(a: i32, b: i32) -> i32 {
+    if a > b { a } else { b }
+}
+
+@inline
+priv fn abs_i32(a: i32) -> i32 {
+    if a < 0 { -a } else { a }
+}
+
+@inline
+priv fn FootprintState.in_bounds(st: FootprintState, x0: i32, y0: i32, w: i32, h: i32) -> bool {
+    let mw = st.map_w.to_i32()
+    let mh = st.map_h.to_i32()
+    min_i32(mw, x0 + w) > max_i32(0, x0) && min_i32(mh, y0 + h) > max_i32(0, y0)
+}
+
+@overflow(wrap)
+priv fn FootprintState.road_share(
+    st: FootprintState,
+    mask: [u8],
+    w: u64,
+    h: u64,
+    mask_sum: u64,
+    x0: i32,
+    y0: i32,
+    full_rect: bool,
+) -> f64 {
+    if mask_sum == 0 || !st.has_avoid {
+        return 0.0
+    }
+    let mw_i = st.map_w.to_i32()
+    let mh_i = st.map_h.to_i32()
+    let cx0 = max_i32(0, x0)
+    let cy0 = max_i32(0, y0)
+    let cx1 = min_i32(mw_i, x0 + w.to_i32())
+    let cy1 = min_i32(mh_i, y0 + h.to_i32())
+    if cx1 <= cx0 || cy1 <= cy0 {
+        return 0.0
+    }
+    let road_cnt: u64 = 0
+    let mw = st.map_w
+    let road_weight: u8 = 2
+    if full_rect {
+        let y = cy0
+        while y < cy1 {
+            let row = y.to_u64() * mw
+            let x = cx0
+            while x < cx1 {
+                if st.avoid[row + x.to_u64()] >= road_weight {
+                    road_cnt += 1
+                }
+                x += 1
+            }
+            y += 1
+        }
+    } else {
+        let y = cy0
+        while y < cy1 {
+            let my = (y - y0).to_u64()
+            let mrow = my * w
+            let arow = y.to_u64() * mw
+            let x = cx0
+            while x < cx1 {
+                let mx = (x - x0).to_u64()
+                if mask[mrow + mx] != 0 && st.avoid[arow + x.to_u64()] >= road_weight {
+                    road_cnt += 1
+                }
+                x += 1
+            }
+            y += 1
+        }
+    }
+    road_cnt.to_f64() / mask_sum.to_f64()
+}
+
+@overflow(wrap)
+priv fn FootprintState.occ_count(
+    st: FootprintState,
+    mask: [u8],
+    w: u64,
+    h: u64,
+    x0: i32,
+    y0: i32,
+    full_rect: bool,
+) -> i32 {
+    let mw_i = st.map_w.to_i32()
+    let mh_i = st.map_h.to_i32()
+    let cx0 = max_i32(0, x0)
+    let cy0 = max_i32(0, y0)
+    let cx1 = min_i32(mw_i, x0 + w.to_i32())
+    let cy1 = min_i32(mh_i, y0 + h.to_i32())
+    if cx1 <= cx0 || cy1 <= cy0 {
+        return 0
+    }
+    let cnt: i32 = 0
+    let mw = st.map_w
+    if full_rect {
+        let y = cy0
+        while y < cy1 {
+            let row = y.to_u64() * mw
+            let x = cx0
+            while x < cx1 {
+                if st.occupied[row + x.to_u64()] != 0 {
+                    cnt += 1
+                }
+                x += 1
+            }
+            y += 1
+        }
+    } else {
+        let y = cy0
+        while y < cy1 {
+            let my = (y - y0).to_u64()
+            let mrow = my * w
+            let orow = y.to_u64() * mw
+            let x = cx0
+            while x < cx1 {
+                let mx = (x - x0).to_u64()
+                if mask[mrow + mx] != 0 && st.occupied[orow + x.to_u64()] != 0 {
+                    cnt += 1
+                }
+                x += 1
+            }
+            y += 1
+        }
+    }
+    cnt
+}
+
+@overflow(wrap)
+priv fn window_sums(
+    grid: [u8],
+    map_w: u64,
+    map_h: u64,
+    is_bool: bool,
+    mask: [u8],
+    w: u64,
+    h: u64,
+    x0: i32,
+    y0: i32,
+    radius: i32,
+    full_rect: bool,
+) -> Vec<i32> {
+    let r = radius.to_u64()
+    let side = 2 * r + 1
+    let win_h = h + 2 * r
+    let win_w = w + 2 * r
+    let gx0 = x0 - radius
+    let gy0 = y0 - radius
+    let gx1 = gx0 + win_w.to_i32()
+    let gy1 = gy0 + win_h.to_i32()
+    let cx0 = max_i32(0, gx0)
+    let cy0 = max_i32(0, gy0)
+    let cx1 = min_i32(map_w.to_i32(), gx1)
+    let cy1 = min_i32(map_h.to_i32(), gy1)
+
+    if full_rect {
+        let pw = win_w + 1
+        let ph = win_h + 1
+        let ps = Vec.filled<i32>(ph * pw, 0)
+        if cx1 > cx0 && cy1 > cy0 {
+            let y = cy0
+            while y < cy1 {
+                let wy = 1 + (y - gy0).to_u64()
+                let grow = y.to_u64() * map_w
+                let prow = wy * pw
+                let x = cx0
+                while x < cx1 {
+                    let wx = 1 + (x - gx0).to_u64()
+                    let v = grid[grow + x.to_u64()]
+                    ps[prow + wx] = if is_bool {
+                        if v != 0 { 1 } else { 0 }
+                    } else {
+                        v.to_i32()
+                    }
+                    x += 1
+                }
+                y += 1
+            }
+        }
+        for y in 1..ph {
+            let row_sum: i32 = 0
+            for x in 1..pw {
+                row_sum += ps[y * pw + x]
+                ps[y * pw + x] = ps[(y - 1) * pw + x] + row_sum
+            }
+        }
+        let out = Vec.filled<i32>(side * side, 0)
+        for iy in 0..side {
+            for ix in 0..side {
+                out[iy * side + ix] = ps[(iy + h) * pw + (ix + w)]
+                    - ps[iy * pw + (ix + w)]
+                    - ps[(iy + h) * pw + ix]
+                    + ps[iy * pw + ix]
+            }
+        }
+        return out
+    }
+
+    let win = Vec.filled<i32>(win_h * win_w, 0)
+    if cx1 > cx0 && cy1 > cy0 {
+        let y = cy0
+        while y < cy1 {
+            let wy = (y - gy0).to_u64()
+            let grow = y.to_u64() * map_w
+            let wrow = wy * win_w
+            let x = cx0
+            while x < cx1 {
+                let wx = (x - gx0).to_u64()
+                let v = grid[grow + x.to_u64()]
+                win[wrow + wx] = if is_bool {
+                    if v != 0 { 1 } else { 0 }
+                } else {
+                    v.to_i32()
+                }
+                x += 1
+            }
+            y += 1
+        }
+    }
+    let act_y: Vec<u64> = []
+    let act_x: Vec<u64> = []
+    for my in 0..h {
+        let mrow = my * w
+        for mx in 0..w {
+            if mask[mrow + mx] != 0 {
+                act_y.push(my)
+                act_x.push(mx)
+            }
+        }
+    }
+    let out = Vec.filled<i32>(side * side, 0)
+    for iy in 0..side {
+        for ix in 0..side {
+            let sum: i32 = 0
+            for k in 0..act_y.len() {
+                sum += win[(iy + act_y[k]) * win_w + (ix + act_x[k])]
+            }
+            out[iy * side + ix] = sum
+        }
+    }
+    out
+}
+
+@overflow(wrap)
+priv fn FootprintState.clear_of(
+    st: FootprintState,
+    mask: [u8],
+    w: u64,
+    h: u64,
+    mask_sum: u64,
+    x0: i32,
+    y0: i32,
+    full_rect: bool,
+) -> (i32, i32) {
+    if !st.has_avoid || !st.in_bounds(x0, y0, w.to_i32(), h.to_i32()) {
+        return (x0, y0)
+    }
+    let mw = st.map_w
+    let cx0 = max_i32(0, x0)
+    let cy0 = max_i32(0, y0)
+    let cx1 = min_i32(mw.to_i32(), x0 + w.to_i32())
+    let cy1 = min_i32(st.map_h.to_i32(), y0 + h.to_i32())
+
+    let here_avoid: i32 = 0
+    let here_occ: i32 = 0
+    if full_rect {
+        let y = cy0
+        while y < cy1 {
+            let row = y.to_u64() * mw
+            let x = cx0
+            while x < cx1 {
+                here_avoid += st.avoid[row + x.to_u64()].to_i32()
+                if st.occupied[row + x.to_u64()] != 0 {
+                    here_occ += 1
+                }
+                x += 1
+            }
+            y += 1
+        }
+    } else {
+        let y = cy0
+        while y < cy1 {
+            let my = (y - y0).to_u64()
+            let mrow = my * w
+            let row = y.to_u64() * mw
+            let x = cx0
+            while x < cx1 {
+                let mx = (x - x0).to_u64()
+                if mask[mrow + mx] != 0 {
+                    here_avoid += st.avoid[row + x.to_u64()].to_i32()
+                    if st.occupied[row + x.to_u64()] != 0 {
+                        here_occ += 1
+                    }
+                }
+                x += 1
+            }
+            y += 1
+        }
+    }
+    if here_avoid == 0 {
+        return (x0, y0)
+    }
+
+    let nudge: i32 = 5
+    let wide_nudge: i32 = 12
+    let side: u64 = 11
+    let avoid_sums = window_sums(st.avoid, st.map_w, st.map_h, false, mask, w, h, x0, y0, nudge, full_rect)
+    let occ_sums = window_sums(st.occupied, st.map_w, st.map_h, true, mask, w, h, x0, y0, nudge, full_rect)
+
+    let has_clear = false
+    let clear_ox: i32 = 0
+    let clear_oy: i32 = 0
+    let clear_score: f64 = 1.0 / 0.0
+    let best_ox: i32 = 0
+    let best_oy: i32 = 0
+    let best_score = (here_avoid * 4 + here_occ).to_f64()
+
+    let ox = -nudge
+    while ox <= nudge {
+        let ix = (ox + nudge).to_u64()
+        let oy = -nudge
+        while oy <= nudge {
+            if st.in_bounds(x0 + ox, y0 + oy, w.to_i32(), h.to_i32()) {
+                let iy = (oy + nudge).to_u64()
+                let ca = avoid_sums[iy * side + ix]
+                let co = occ_sums[iy * side + ix]
+                let moved = (abs_i32(ox) + abs_i32(oy)).to_f64() * 0.5
+                if ca == 0 && (co.to_f64() + moved) < clear_score {
+                    has_clear = true
+                    clear_ox = ox
+                    clear_oy = oy
+                    clear_score = co.to_f64() + moved
+                }
+                let score = (ca * 4 + co).to_f64() + moved
+                if score < best_score {
+                    best_ox = ox
+                    best_oy = oy
+                    best_score = score
+                }
+            }
+            oy += 1
+        }
+        ox += 1
+    }
+
+    let chosen_ox = if has_clear { clear_ox } else { best_ox }
+    let chosen_oy = if has_clear { clear_oy } else { best_oy }
+    let road_max = 0.10
+    if st.road_share(mask, w, h, mask_sum, x0 + chosen_ox, y0 + chosen_oy, full_rect) > road_max {
+        let found = false
+        let found_co: i32 = 0
+        let found_ox: i32 = 0
+        let found_oy: i32 = 0
+        let r = nudge + 1
+        while r <= wide_nudge && !found {
+            let ox2 = -r
+            while ox2 <= r {
+                let oy2 = -r
+                while oy2 <= r {
+                    if max_i32(abs_i32(ox2), abs_i32(oy2)) == r && st.in_bounds(x0 + ox2, y0 + oy2, w.to_i32(), h.to_i32()) {
+                        let ax0 = x0 + ox2
+                        let ay0 = y0 + oy2
+                        if st.road_share(mask, w, h, mask_sum, ax0, ay0, full_rect) <= road_max {
+                            let co = st.occ_count(mask, w, h, ax0, ay0, full_rect)
+                            if !found || co < found_co {
+                                found = true
+                                found_co = co
+                                found_ox = ox2
+                                found_oy = oy2
+                            }
+                        }
+                    }
+                    oy2 += 1
+                }
+                ox2 += 1
+            }
+            if found {
+                chosen_ox = found_ox
+                chosen_oy = found_oy
+            }
+            r += 1
+        }
+    }
+    (x0 + chosen_ox, y0 + chosen_oy)
+}
+
+pub struct HugResult {
+    pub mask: Vec<u8>
+    pub w: u64
+    pub h: u64
+    pub x0: i32
+    pub y0: i32
+    pub count: u64
+}
+
+/// Keep only the biggest 4-connected component of `mask`, trimmed to its tight bounding box.
+@overflow(wrap)
+pub fn hug_mask(mask: [u8], w: u64, h: u64, x0: i32, y0: i32, count: u64) -> HugResult {
+    if w == 0 || h == 0 || count == 0 {
+        return HugResult { mask: [], w: 0, h: 0, x0, y0, count: 0 }
+    }
+    if count == w * h {
+        let out = Vec.with_capacity<u8>(w * h)
+        for i in 0..(w * h) {
+            out.push(mask[i])
+        }
+        return HugResult { mask: out, w, h, x0, y0, count }
+    }
+
+    let seen = Vec.filled<u8>(h * w, 0u8)
+    let best_y: Vec<u64> = []
+    let best_x: Vec<u64> = []
+    let stack_y: Vec<u64> = []
+    let stack_x: Vec<u64> = []
+    let piece_y: Vec<u64> = []
+    let piece_x: Vec<u64> = []
+
+    for y in 0..h {
+        for x in 0..w {
+            let idx = y * w + x
+            if mask[idx] == 0 || seen[idx] != 0 {
+                continue
+            }
+            piece_y.clear()
+            piece_x.clear()
+            stack_y.clear()
+            stack_x.clear()
+            stack_y.push(y)
+            stack_x.push(x)
+            seen[idx] = 1u8
+            while !stack_y.is_empty() {
+                let cy = stack_y.pop() ?? 0
+                let cx = stack_x.pop() ?? 0
+                piece_y.push(cy)
+                piece_x.push(cx)
+                if cy + 1 < h {
+                    let ni = (cy + 1) * w + cx
+                    if mask[ni] != 0 && seen[ni] == 0 {
+                        seen[ni] = 1u8
+                        stack_y.push(cy + 1)
+                        stack_x.push(cx)
+                    }
+                }
+                if cy > 0 {
+                    let ni = (cy - 1) * w + cx
+                    if mask[ni] != 0 && seen[ni] == 0 {
+                        seen[ni] = 1u8
+                        stack_y.push(cy - 1)
+                        stack_x.push(cx)
+                    }
+                }
+                if cx + 1 < w {
+                    let ni = cy * w + (cx + 1)
+                    if mask[ni] != 0 && seen[ni] == 0 {
+                        seen[ni] = 1u8
+                        stack_y.push(cy)
+                        stack_x.push(cx + 1)
+                    }
+                }
+                if cx > 0 {
+                    let ni = cy * w + (cx - 1)
+                    if mask[ni] != 0 && seen[ni] == 0 {
+                        seen[ni] = 1u8
+                        stack_y.push(cy)
+                        stack_x.push(cx - 1)
+                    }
+                }
+            }
+            if piece_y.len() > best_y.len() {
+                std.mem.swap(mut best_y, mut piece_y)
+                std.mem.swap(mut best_x, mut piece_x)
+            }
+        }
+    }
+
+    if best_y.is_empty() {
+        return HugResult { mask: [], w: 0, h: 0, x0, y0, count: 0 }
+    }
+    let min_y = h
+    let max_y: u64 = 0
+    let min_x = w
+    let max_x: u64 = 0
+    for k in 0..best_y.len() {
+        let by = best_y[k]
+        let bx = best_x[k]
+        if by < min_y { min_y = by }
+        if by > max_y { max_y = by }
+        if bx < min_x { min_x = bx }
+        if bx > max_x { max_x = bx }
+    }
+    let nw = max_x - min_x + 1
+    let nh = max_y - min_y + 1
+    let out = Vec.filled<u8>(nh * nw, 0u8)
+    for k in 0..best_y.len() {
+        out[(best_y[k] - min_y) * nw + (best_x[k] - min_x)] = 1u8
+    }
+    HugResult { mask: out, w: nw, h: nh, x0: x0 + min_x.to_i32(), y0: y0 + min_y.to_i32(), count: best_y.len() }
+}
+
+/// Largest-mask axis-aligned box containing no `blocked` tile: `(by0, by1, bx0, bx1)`.
+@overflow(wrap)
+pub fn clear_box(mask: [u8], blocked: [u8], w: u64, h: u64) -> (u64, u64, u64, u64) {
+    let cb: Vec<u64> = [0u64]
+    for x in 1..w {
+        let diff = false
+        for y in 0..h {
+            if blocked[y * w + x] != blocked[y * w + (x - 1)] {
+                diff = true
+                break
+            }
+        }
+        if diff {
+            cb.push(x)
+        }
+    }
+    cb.push(w)
+
+    let rb: Vec<u64> = [0u64]
+    for y in 1..h {
+        let diff = false
+        for x in 0..w {
+            if blocked[y * w + x] != blocked[(y - 1) * w + x] {
+                diff = true
+                break
+            }
+        }
+        if diff {
+            rb.push(y)
+        }
+    }
+    rb.push(h)
+
+    let sh = rb.len() - 1
+    let sw = cb.len() - 1
+    let pw = w + 1
+    let held = Vec.filled<i32>((h + 1) * pw, 0)
+    for y in 0..h {
+        let row_sum: i32 = 0
+        for x in 0..w {
+            if mask[y * w + x] != 0 {
+                row_sum += 1
+            }
+            held[(y + 1) * pw + (x + 1)] = held[y * pw + (x + 1)] + row_sum
+        }
+    }
+
+    let best_tiles: i32 = 0
+    let best_top: u64 = 0
+    let best_bot: u64 = 0
+    let best_l: u64 = 0
+    let best_r: u64 = 0
+    let heights = Vec.filled<u64>(sw, 0u64)
+    let stack_s: Vec<u64> = Vec.with_capacity<u64>(sw + 1)
+    let stack_h: Vec<u64> = Vec.with_capacity<u64>(sw + 1)
+
+    for y in 0..sh {
+        let ry = rb[y]
+        for x in 0..sw {
+            if blocked[ry * w + cb[x]] != 0 {
+                heights[x] = 0
+            } else {
+                heights[x] += 1
+            }
+        }
+        stack_s.clear()
+        stack_h.clear()
+        for x in 0..(sw + 1) {
+            let tall: u64 = if x < sw { heights[x] } else { 0 }
+            let start = x
+            while !stack_s.is_empty() {
+                let top_idx = stack_h.len() - 1
+                let high = stack_h[top_idx]
+                if high >= tall {
+                    let s = stack_s.pop() ?? 0
+                    let _h = stack_h.pop() ?? 0
+                    start = s
+                    let top = y + 1 - high
+                    let r_bot = rb[y + 1]
+                    let r_top = rb[top]
+                    let c_r = cb[x]
+                    let c_l = cb[start]
+                    let tiles = held[r_bot * pw + c_r]
+                        - held[r_top * pw + c_r]
+                        - held[r_bot * pw + c_l]
+                        + held[r_top * pw + c_l]
+                    if tiles > best_tiles {
+                        best_tiles = tiles
+                        best_top = r_top
+                        best_bot = r_bot
+                        best_l = c_l
+                        best_r = c_r
+                    }
+                } else {
+                    break
+                }
+            }
+            stack_s.push(start)
+            stack_h.push(tall)
+        }
+    }
+    (best_top, best_bot, best_l, best_r)
+}
+
+@overflow(wrap)
+pub fn FootprintState.place_mask(
+    mut st: FootprintState,
+    x0_in: i32,
+    y0_in: i32,
+    w: u64,
+    h: u64,
+    min_side: f64,
+    full_rect_in: bool,
+    mask_in: [u8],
+) -> PlaceStatus {
+    let min_tiles: u64 = 16
+    let road_max = 0.10
+    let road_weight: u8 = 2
+
+    let mask_sum_in: u64 = if full_rect_in {
+        w * h
+    } else {
+        let s: u64 = 0
+        for v in mask_in {
+            if v != 0 {
+                s += 1
+            }
+        }
+        s
+    }
+
+    let pos = if st.has_avoid {
+        st.clear_of(mask_in, w, h, mask_sum_in, x0_in, y0_in, full_rect_in)
+    } else {
+        (x0_in, y0_in)
+    }
+    let x0 = pos.0
+    let y0 = pos.1
+    let ox = x0 - x0_in
+    let oy = y0 - y0_in
+
+    if st.has_avoid && st.road_share(mask_in, w, h, mask_sum_in, x0, y0, full_rect_in) > road_max {
+        return .Road
+    }
+
+    let mw = st.map_w
+    let cx0 = max_i32(0, x0)
+    let cy0 = max_i32(0, y0)
+    let cx1 = min_i32(mw.to_i32(), x0 + w.to_i32())
+    let cy1 = min_i32(st.map_h.to_i32(), y0 + h.to_i32())
+    if cx1 <= cx0 || cy1 <= cy0 {
+        return .Outside
+    }
+
+    let cw = (cx1 - cx0).to_u64()
+    let ch = (cy1 - cy0).to_u64()
+    let mask = Vec.filled<u8>(ch * cw, 0u8)
+    let count: u64 = 0
+    for y in 0..ch {
+        let gy = cy0.to_u64() + y
+        let my = (cy0 - y0).to_u64() + y
+        let row = gy * mw
+        let drow = y * cw
+        for x in 0..cw {
+            let gx = cx0.to_u64() + x
+            let mx = (cx0 - x0).to_u64() + x
+            let alive = if full_rect_in { true } else { mask_in[my * w + mx] != 0 }
+            if !alive {
+                continue
+            }
+            if st.has_avoid && st.avoid[row + gx] >= road_weight {
+                continue
+            }
+            if st.occupied[row + gx] != 0 {
+                continue
+            }
+            mask[drow + x] = 1u8
+            count += 1
+        }
+    }
+    if count < min_tiles {
+        return .Taken
+    }
+
+    let hr = hug_mask(mask, cw, ch, cx0, cy0, count)
+    if hr.count < min_tiles {
+        return .Taken
+    }
+
+    if st.has_lots {
+        let any_blocked = false
+        let blocked = Vec.filled<u8>(hr.h * hr.w, 0u8)
+        for y in 0..hr.h {
+            let gy = hr.y0.to_u64() + y
+            let lrow = gy * mw
+            let brow = y * hr.w
+            for x in 0..hr.w {
+                if st.lots[lrow + hr.x0.to_u64() + x] != 0 {
+                    blocked[brow + x] = 1u8
+                    any_blocked = true
+                }
+            }
+        }
+        if any_blocked {
+            let box = clear_box(hr.mask, blocked, hr.w, hr.h)
+            let by0 = box.0
+            let by1 = box.1
+            let bx0 = box.2
+            let bx1 = box.3
+            let bw = bx1 - bx0
+            let bh = by1 - by0
+            let sub = Vec.filled<u8>(bh * bw, 0u8)
+            let sub_count: u64 = 0
+            for y in 0..bh {
+                let srow = (by0 + y) * hr.w
+                let drow = y * bw
+                for x in 0..bw {
+                    if hr.mask[srow + bx0 + x] != 0 {
+                        sub[drow + x] = 1u8
+                        sub_count += 1
+                    }
+                }
+            }
+            hr = hug_mask(sub, bw, bh, hr.x0 + bx0.to_i32(), hr.y0 + by0.to_i32(), sub_count)
+            let mside = if hr.h < hr.w { hr.h } else { hr.w }
+            let need_side = if min_side > 3.0 { min_side } else { 3.0 }
+            if hr.count < min_tiles || mside.to_f64() < need_side {
+                return .Taken
+            }
+        }
+    }
+
+    // Claim tiles in `occupied` and rectangle in `lots`.
+    for y in 0..hr.h {
+        let gy = hr.y0.to_u64() + y
+        let orow = gy * mw
+        let mrow = y * hr.w
+        for x in 0..hr.w {
+            if hr.mask[mrow + x] != 0 {
+                st.occupied[orow + hr.x0.to_u64() + x] = 1u8
+            }
+        }
+    }
+    if st.has_lots {
+        for y in 0..hr.h {
+            let gy = hr.y0.to_u64() + y
+            let lrow = gy * mw
+            for x in 0..hr.w {
+                st.lots[lrow + hr.x0.to_u64() + x] = 1u8
+            }
+        }
+    }
+
+    let full_out = hr.count == hr.w * hr.h
+    .Ok {
+        fx0: hr.x0,
+        fy0: hr.y0,
+        fw: hr.w,
+        fh: hr.h,
+        ox,
+        oy,
+        full_rect: full_out,
+        mask: if full_out { [] } else { hr.mask },
+    }
+}
+
+priv fn read_u8_stream(mut r: StreamReader) -> u8 needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
+    let s = r.reserve_range(1)?
+    r.buf.view_of()[s]
+}
+
+priv fn read_f64_stream(mut r: StreamReader) -> f64 needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
+    let s = r.reserve_range(8)?
+    let v = r.buf.view_of()
+    let b0 = v[s].to_u64()
+    let b1 = v[s + 1].to_u64()
+    let b2 = v[s + 2].to_u64()
+    let b3 = v[s + 3].to_u64()
+    let b4 = v[s + 4].to_u64()
+    let b5 = v[s + 5].to_u64()
+    let b6 = v[s + 6].to_u64()
+    let b7 = v[s + 7].to_u64()
+    let bits = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24) | (b4 << 32) | (b5 << 40) | (b6 << 48) | (b7 << 56)
+    std.f64.from_bits(bits)
+}
+
+pub fn run_footprints() needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
+    let r = StreamReader.new()
+    r.expect_magic("KFP1")?
+    let map_w = r.read_i32_le()?
+    let map_h = r.read_i32_le()?
+    let flags = read_u8_stream(mut r)?
+    if map_w <= 0 || map_h <= 0 {
+        fail ProtoError { msg: "invalid footprints map dimensions" }
+    }
+    let mw = map_w.to_u64()
+    let mh = map_h.to_u64()
+    let n = mw * mh
+    if n > 400000000 {
+        fail ProtoError { msg: "footprints map too large" }
+    }
+
+    let has_avoid = (flags & 1u8) != 0
+    let has_lots = (flags & 2u8) != 0
+    let has_init_occ = (flags & 4u8) != 0
+    let has_init_lots = (flags & 8u8) != 0
+
+    let avoid = if has_avoid {
+        let s = r.reserve_range(n)?
+        r.buf.view_of()[s..s + n].to_vec()
+    } else {
+        []
+    }
+    let occupied = if has_init_occ {
+        let s = r.reserve_range(n)?
+        r.buf.view_of()[s..s + n].to_vec()
+    } else {
+        Vec.filled<u8>(n, 0u8)
+    }
+    let lots = if has_lots {
+        if has_init_lots {
+            let s = r.reserve_range(n)?
+            r.buf.view_of()[s..s + n].to_vec()
+        } else {
+            Vec.filled<u8>(n, 0u8)
+        }
+    } else {
+        []
+    }
+
+    let st = FootprintState.new(mw, mh, has_avoid, move avoid, move occupied, has_lots, move lots)
+    let magic: [u8] = "KFP1"
+    write_bytes(magic)?
+
+    let out = std.bytes.Bytes.new()
+    loop {
+        let cmd_s = r.reserve_range(1) catch {
+            ProtoError { .. } => break,
+            std.sys.IoError { .. } => break,
+        }
+        let cmd = r.buf.view_of()[cmd_s]
+        if cmd == 0u8 {
+            break
+        }
+        if cmd != 1u8 {
+            fail ProtoError { msg: "unknown footprints command: $cmd" }
+        }
+        let x0 = r.read_i32_le()?
+        let y0 = r.read_i32_le()?
+        let w = r.read_i32_le()?
+        let h = r.read_i32_le()?
+        let min_side = read_f64_stream(mut r)?
+        let is_full = read_u8_stream(mut r)? != 0
+        if w < 0 || h < 0 {
+            fail ProtoError { msg: "negative footprint mask dimensions" }
+        }
+        let wu = w.to_u64()
+        let hu = h.to_u64()
+        let mn = wu * hu
+        let mask_in: Vec<u8> = if is_full {
+            []
+        } else {
+            let s = r.reserve_range(mn)?
+            r.buf.view_of()[s..s + mn].to_vec()
+        }
+        let res = st.place_mask(x0, y0, wu, hu, min_side, is_full, mask_in)
+        out.clear()
+        match res {
+            .Ok { fx0, fy0, fw, fh, ox, oy, full_rect, mask } => {
+                out.push_byte(0u8)
+                out.push_u32_le(fx0.to_u32())
+                out.push_u32_le(fy0.to_u32())
+                out.push_u32_le(fw.to_u32())
+                out.push_u32_le(fh.to_u32())
+                out.push_u32_le(ox.to_u32())
+                out.push_u32_le(oy.to_u32())
+                out.push_byte(if full_rect { 1u8 } else { 0u8 })
+                if !full_rect {
+                    out.push_bytes(mask)
+                }
+            }
+            .Road => out.push_byte(1u8),
+            .Outside => out.push_byte(2u8),
+            .Taken => out.push_byte(3u8),
+        }
+        write_bytes(out.view_of())?
+        continue
+    }
+}

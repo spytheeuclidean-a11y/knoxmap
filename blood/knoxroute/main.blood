@@ -15,8 +15,10 @@ pub fn run_mode(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.tasks.Tasks } {
             run_box_any()?
         } else if mode == "--paint-kerbs" {
             run_paint_kerbs()?
+        } else if mode == "--footprints" {
+            run_footprints()?
         } else {
-            std.sys.Stdio.eprintln("knoxroute (blood): unsupported mode '$mode' (implemented: --woodland, --clear-road-veg, --box-any, --paint-kerbs)")
+            std.sys.Stdio.eprintln("knoxroute (blood): unsupported mode '$mode' (implemented: --woodland, --clear-road-veg, --box-any, --paint-kerbs, --footprints)")
             return 2
         }
         0

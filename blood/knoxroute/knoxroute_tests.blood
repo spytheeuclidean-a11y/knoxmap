@@ -87,3 +87,51 @@ test "box_any: wire protocol round-trip via Stdio.Capture" {
         assert out == [75, 66, 88, 49, 1, 1, 1, 1, 1, 1, 1, 1, 1]
     }
 }
+
+test "footprints: place clean rect and reject overlap" {
+    let st = FootprintState.new(40, 40, false, [], Vec.filled<u8>(1600, 0u8), true, Vec.filled<u8>(1600, 0u8))
+    let r1 = st.place_mask(10, 10, 8, 6, 3.0, true, [])
+    assert r1 is .Ok { fx0: 10, fy0: 10, fw: 8, fh: 6, ox: 0, oy: 0, full_rect: true, .. }
+    let r2 = st.place_mask(10, 10, 8, 6, 3.0, true, [])
+    assert r2 is .Taken
+}
+
+test "footprints: nudge off road" {
+    let avoid = Vec.filled<u8>(3600, 0u8)
+    for y in 20..24 {
+        for x in 0..60 {
+            avoid[y * 60 + x] = 2u8
+        }
+    }
+    let st = FootprintState.new(60, 60, true, move avoid, Vec.filled<u8>(3600, 0u8), false, [])
+    let r = st.place_mask(20, 18, 8, 6, 3.0, true, [])
+    assert r is .Ok { fx0: 20, fy0: 14, fw: 8, fh: 6, ox: 0, oy: -4, .. }
+}
+
+test "footprints: hug keeps largest component" {
+    let mask = Vec.filled<u8>(48, 0u8)
+    for y in 0..2 {
+        for x in 0..2 {
+            mask[y * 8 + x] = 1u8
+        }
+    }
+    for y in 1..6 {
+        for x in 4..8 {
+            mask[y * 8 + x] = 1u8
+        }
+    }
+    let hr = hug_mask(mask, 8, 6, 10, 20, 24)
+    assert hr.w == 4 && hr.h == 5 && hr.x0 == 14 && hr.y0 == 21 && hr.count == 20
+}
+
+test "footprints: clear_box trims lot overlap" {
+    let mask = Vec.filled<u8>(100, 1u8)
+    let blocked = Vec.filled<u8>(100, 0u8)
+    for y in 0..4 {
+        for x in 0..4 {
+            blocked[y * 10 + x] = 1u8
+        }
+    }
+    let b = clear_box(mask, blocked, 10, 10)
+    assert (b.1 - b.0) * (b.3 - b.2) == 60
+}
