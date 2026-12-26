@@ -1,3 +1,15 @@
+## 1.8.7.9.1
+
+> **Unstable pre-release from `development`** — uses its own pre-release update channel (`updater.py`) so regular stable releases (`1.8.7.9`) never pull from `development`.
+
+- **Experimental Blood `v0.0.23` native ports (#305).**
+  - `blood/knoxroute/`: All 10 `rust/knoxroute` modules ported (`KRTE` A* road search, `--woodland`, `--clear-road-veg`, `--box-any`, `--paint-kerbs`, `--smooth-roads`, `--line-fields`, `--footprints`, `--rails`, `--bmp-block`) plus an in-process C ABI DLL (`knoxroute_blood.dll`) wired into `generator/rendering/native_pixels.py`, `generator/rendering/woodland.py`, and `generator/roadgraph/snap.py` with automatic fallback to Rust/Python when absent.
+  - `blood/validate_tbx/`: Standalone Blood `.tbx` validator wired into `tools/validate_tbx.py` (auto-delegates when built; `KNOXMAP_VALIDATE_TBX=python` forces Python).
+  - `blood/octilinear/`: In-process C ABI DLL (`octilinear_blood.dll`) wired into `generator/octilinear.py` (`_simplify_idx`, `_fit`) with Python fallback.
+  - Added `.github/workflows/blood.yml` (Windows, Linux, macOS; `BLOOD_CPU=generic`).
+- **Separate pre-release updater channel.** Stable 4-part builds strictly reject GitHub pre-releases; 5-part unstable builds (`1.8.7.9.1`) skip `latest` and pull only from pre-releases. `.github/workflows/release.yml` marks 5-part tags `--prerelease --latest=false` titled `<version> (unstable)`.
+- Includes all changes previously under `## Unreleased` (outdoor chairs, Italian bell towers & grey setts, basement stair placement, one job per map, wing-based roofs, porch walls, parallel terrain/building speedups, deterministic street gaps).
+
 ## Unreleased
 
 - **Outdoor chairs face their table.** Cafe tables, porches, back yards and
