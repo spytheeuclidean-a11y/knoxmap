@@ -382,6 +382,20 @@ pub fn kr_line_fields(
     mut dist: [f64],
     mut way: [f64],
 ) -> i32 {
+    line_fields_core(x0, y0, w, h, far, pts, mut dist, mut way)
+}
+
+@overflow(wrap)
+pub fn line_fields_core(
+    x0: i32,
+    y0: i32,
+    w: u64,
+    h: u64,
+    far: f64,
+    pts: [f64],
+    mut dist: [f64],
+    mut way: [f64],
+) -> i32 {
     let n = w * h
     if dist.len() < n || way.len() < n {
         return -1
@@ -576,6 +590,23 @@ priv fn mark_two_tile_notches(fg: [u8], bg: [u8], w: u64, h: u64, mut out: [u8])
 @export("kr_smooth_roads")
 @overflow(wrap)
 pub fn kr_smooth_roads(
+    mut ground: [u8],
+    w: u64,
+    h: u64,
+    asphalt: [u32],
+    pave_r: u8,
+    pave_g: u8,
+    pave_b: u8,
+    mg_r: u8,
+    mg_g: u8,
+    mg_b: u8,
+    verge_pal: [u32],
+) -> i32 {
+    smooth_roads_core(mut ground, w, h, asphalt, pave_r, pave_g, pave_b, mg_r, mg_g, mg_b, verge_pal)
+}
+
+@overflow(wrap)
+pub fn smooth_roads_core(
     mut ground: [u8],
     w: u64,
     h: u64,
