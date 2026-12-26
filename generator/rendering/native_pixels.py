@@ -122,9 +122,18 @@ def smooth_road_edges(
     medium_grass_rgb: tuple[int, int, int],
     verge_colours,
 ) -> bool:
-    """Smooth 1-tile notches and bumps on road/pavement edges in Rust."""
-    binary = exe()
+    """Smooth 1-tile notches and bumps on road/pavement edges in Blood DLL or Rust."""
     width, height = landscape.size
+    if width * height >= MIN_CLEAR_PIXELS and 0 < width <= 32768 and height and landscape.mode == "RGB":
+        if _blood is not None and _blood.available():
+            out = _blood.smooth_roads_bytes(
+                landscape.tobytes(), width, height,
+                asphalt, pave_rgb, medium_grass_rgb, verge_colours,
+            )
+            if out is not None:
+                landscape.paste(Image.frombytes("RGB", (width, height), out), (0, 0))
+                return True
+    binary = exe()
     if binary is None or width * height < MIN_CLEAR_PIXELS:
         return False
     if not 0 < width <= 32768 or not height or landscape.mode != "RGB":

@@ -2,5 +2,5 @@ Package {
     name: "knoxroute"
     entry: "knoxroute.main"
     toolchain: "0.0.23"
-    ffi: Ffi { symbols: ["kr_box_any", "kr_clear_road_veg", "kr_woodland", "kr_paint_kerbs", "kr_line_fields"] }
+    ffi: Ffi { symbols: ["kr_box_any", "kr_clear_road_veg", "kr_woodland", "kr_paint_kerbs", "kr_line_fields", "kr_smooth_roads"] }
 }

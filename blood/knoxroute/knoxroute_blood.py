@@ -76,6 +76,15 @@ def _load():
                 ctypes.POINTER(ctypes.c_double), ctypes.c_size_t,
             ]
             lib.kr_line_fields.restype = ctypes.c_int32
+            lib.kr_smooth_roads.argtypes = [
+                ctypes.c_char_p, ctypes.c_size_t,
+                ctypes.c_uint64, ctypes.c_uint64,
+                ctypes.POINTER(ctypes.c_uint32), ctypes.c_size_t,
+                ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint8,
+                ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint8,
+                ctypes.POINTER(ctypes.c_uint32), ctypes.c_size_t,
+            ]
+            lib.kr_smooth_roads.restype = ctypes.c_int32
             _LIB = lib
         except OSError:
             _LIB = None
@@ -183,6 +192,32 @@ def woodland_bytes(
         colours_bytes, 24,
     )
     return (vb.raw, lb.raw) if rc == 0 else None
+
+
+def smooth_roads_bytes(
+    ground_bytes: bytes,
+    width: int,
+    height: int,
+    asphalt,
+    pave_rgb: tuple[int, int, int],
+    medium_grass_rgb: tuple[int, int, int],
+    verge_colours,
+) -> bytes | None:
+    lib = _ready()
+    if lib is None or width <= 0 or height <= 0:
+        return None
+    a_arr, a_len = _pack_pal(asphalt)
+    v_arr, v_len = _pack_pal(verge_colours)
+    gb = ctypes.create_string_buffer(ground_bytes, len(ground_bytes))
+    rc = lib.kr_smooth_roads(
+        gb, len(ground_bytes),
+        width, height,
+        a_arr, a_len,
+        int(pave_rgb[0]), int(pave_rgb[1]), int(pave_rgb[2]),
+        int(medium_grass_rgb[0]), int(medium_grass_rgb[1]), int(medium_grass_rgb[2]),
+        v_arr, v_len,
+    )
+    return gb.raw if rc == 0 else None
 
 
 def line_fields(

@@ -26,6 +26,7 @@ extern int32_t kr_box_any(const uint8_t *mask_ptr, size_t mask_len, uint8_t *out
 extern int32_t kr_clear_road_veg(uint8_t *veg_ptr, size_t veg_len, const uint8_t *land_ptr, size_t land_len, const uint32_t *road_pal_ptr, size_t road_pal_len, const uint32_t *veg_pal_ptr, size_t veg_pal_len, uint8_t nothing_r, uint8_t nothing_g, uint8_t nothing_b);
 extern int32_t kr_line_fields(int32_t x0, int32_t y0, uint64_t w, uint64_t h, double far, const double *pts_ptr, size_t pts_len, double *dist_ptr, size_t dist_len, double *way_ptr, size_t way_len);
 extern int32_t kr_paint_kerbs(const uint8_t *ground_ptr, size_t ground_len, uint8_t *veg_ptr, size_t veg_len, uint64_t w, uint64_t h, uint64_t out_y0, uint64_t out_h, const uint32_t *asphalt_ptr, size_t asphalt_len, uint32_t pave_key, const uint8_t *kerb_colours_ptr, size_t kerb_colours_len);
+extern int32_t kr_smooth_roads(uint8_t *ground_ptr, size_t ground_len, uint64_t w, uint64_t h, const uint32_t *asphalt_ptr, size_t asphalt_len, uint8_t pave_r, uint8_t pave_g, uint8_t pave_b, uint8_t mg_r, uint8_t mg_g, uint8_t mg_b, const uint32_t *verge_pal_ptr, size_t verge_pal_len);
 extern int32_t kr_woodland(uint8_t *veg_ptr, size_t veg_len, uint8_t *land_ptr, size_t land_len, const uint8_t *masks_ptr, size_t masks_len, const uint8_t *colours_ptr, size_t colours_len);
 
 /* Embedding runtime: a foreign thread registers its exit hook (its arena is adopted
