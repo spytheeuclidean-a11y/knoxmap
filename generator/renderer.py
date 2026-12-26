@@ -43,7 +43,7 @@ from .rendering.buildings import (ADDRESS_APART_M, ADDRESS_AVOIDS_ROADS,
                                   BUILDING_TAGS, MAX_ADDRESS_HOUSES,
                                   _buildings_geojson, _houses_from_addresses,
                                   _off_the_road)  # noqa: F401
-from .rendering.infill import _back_sheds, _drop_on_roads, _infill_frontage, _report_lines
+from .rendering.infill import _back_sheds, _drop_on_roads, _ground, _infill_frontage, _report_lines
 from .rendering.furniture import (CRACK_SHARE, DRAIN_EVERY,
                                   EDGE_LINE_MIN_WIDTH, GRIME_SHARE,
                                   HYDRANT_EVERY, LAMP_EVERY, LITTER_SHARE,
@@ -51,6 +51,7 @@ from .rendering.furniture import (CRACK_SHARE, DRAIN_EVERY,
                                   SPEED_SIGN_EVERY, _mod_tiles_ready,
                                   _paint_street_furniture, kerb_mailboxes)  # noqa: F401
 from .rendering.geometry import (_draw_line, _draw_roads, _draw_polygon, _feature_coords_px,
+                                 _paint_roads, _road_surfaces,
                                  _is_polygon, _paint_multipolygon,
                                  _pixel_width)  # noqa: F401
 from .rendering.gridangle import (ALIGN_MIN_STRENGTH, DISTRICT_CELL_M,
@@ -633,10 +634,12 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
         # Buildings for the gaps in a row, from the ones beside them
         # (generator/rendering/infill.py). After the addresses, so a numbered
         # house that was just put down is a neighbour like any other.
+        ground = _ground(buckets, vegetation_feats, proj)
         if fill_frontage:
             infilled = _infill_frontage(
                 buckets, vegetation_feats, building_feats,
-                proj, clip, extend_ends=(int(fill_frontage) != 2), report=infill_report)
+                proj, clip, extend_ends=(int(fill_frontage) != 2), report=infill_report,
+                ground=ground)
             if infill_report:
                 print("street infill (what was made, and why gaps stayed empty):")
                 print(chr(10).join(_report_lines(infill_report)))
@@ -646,7 +649,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
         # A shed or garage behind some of the houses, whether or not the gaps are
         # filled: a yard has one either way.
         sheds = _back_sheds(buckets, vegetation_feats, building_feats, proj, clip,
-                            country=country)
+                            country=country, ground=ground)
         if sheds:
             building_feats = building_feats + sheds
             buckets["building"] = buckets.get("building", []) + sheds
@@ -671,38 +674,58 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
                 for hole in part.interiors:
                     l_draw.polygon(list(hole.coords), fill=C.DARK_GRASS)
 
+    # What the roads cover is worked out ahead on threads, every class at once,
+    # and painted when its turn comes: one after another it was a third of the
+    # time a town's ground took.
+    shapes = ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2))
+    crisp = road_layout == 5
+
+    def surfaces(strokes):
+        return shapes.submit(_road_surfaces, strokes, crisp)
+
+    def pavements(is_sidewalk: bool) -> list:
+        strokes = []
+        for road in ("road_service", "road_minor", "road_medium", "road_major"):
+            for feat in buckets.get(road, []):
+                if _is_polygon(feat):
+                    continue
+                w_road = road_width_tiles(feat, road, meters_per_tile)
+                v_m = _verge_width_m(feat, road)
+                verge_side = max(1, int(v_m / meters_per_tile + 0.49)) if v_m > 0 else 0
+                if not is_sidewalk:
+                    if verge_side <= 0:
+                        continue
+                    w_stroke = w_road + 2 * verge_side
+                else:
+                    s_m = _sidewalk_width_m(feat, road)
+                    if s_m <= v_m:
+                        continue
+                    pave_side = max(1, round((s_m - v_m) / meters_per_tile))
+                    r_v = (w_road + 2 * verge_side - 1) / 2.0
+                    r_s = r_v + pave_side
+                    if int(r_s * 1.41421356) - int((r_v * 1.41421356) + 0.999999) + 1 < 4:
+                        pave_side += 1
+                    w_stroke = w_road + 2 * (verge_side + pave_side)
+                strokes.append((w_stroke, ground_rings(feat)))
+        return strokes
+
+    paved = [(C.PALE_CONCRETE, surfaces(pavements(True))),
+             (C.DARK_GRASS, surfaces(pavements(False)))]
+    roads = {cat: surfaces([(road_width_tiles(feat, cat, meters_per_tile), ground_rings(feat))
+                            for feat in buckets.get(cat, []) if not _is_polygon(feat)])
+             for cat in LANDSCAPE_ORDER if cat in ROAD_WIDTHS_M}
+    # The classes over the right of way, for the passes that furnish the streets.
+    hierarchy = shapes.submit(_road_hierarchy_image, buckets, proj)
+    shapes.shutdown(wait=False)
+
     for cat in LANDSCAPE_ORDER:
         if cat == "railway":
             # Pavements, as one pass over every road class and after the land
             # use: painted first, a park or a lawn mapped up to the kerb erased
             # the pavement and the tarmac met the grass. One pass so a side
             # street's pavement cannot cut across the high street it joins.
-            for fill, is_sidewalk in ((C.PALE_CONCRETE, True),
-                                      (C.DARK_GRASS, False)):
-                strokes = []
-                for road in ("road_service", "road_minor", "road_medium", "road_major"):
-                    for feat in buckets.get(road, []):
-                        if _is_polygon(feat):
-                            continue
-                        w_road = road_width_tiles(feat, road, meters_per_tile)
-                        v_m = _verge_width_m(feat, road)
-                        verge_side = max(1, int(v_m / meters_per_tile + 0.49)) if v_m > 0 else 0
-                        if not is_sidewalk:
-                            if verge_side <= 0:
-                                continue
-                            w_stroke = w_road + 2 * verge_side
-                        else:
-                            s_m = _sidewalk_width_m(feat, road)
-                            if s_m <= v_m:
-                                continue
-                            pave_side = max(1, round((s_m - v_m) / meters_per_tile))
-                            r_v = (w_road + 2 * verge_side - 1) / 2.0
-                            r_s = r_v + pave_side
-                            if int(r_s * 1.41421356) - int((r_v * 1.41421356) + 0.999999) + 1 < 4:
-                                pave_side += 1
-                            w_stroke = w_road + 2 * (verge_side + pave_side)
-                        strokes.append((w_stroke, ground_rings(feat)))
-                _draw_roads(landscape, strokes, fill, crisp=(road_layout == 5))
+            for fill, covered in paved:
+                _paint_roads(landscape, covered.result(), fill)
         fill = LANDSCAPE_FILL.get(cat)
         if fill is None:
             continue
@@ -719,9 +742,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
                          for feat in buckets.get(cat, []) if not _is_polygon(feat)],
                         C.PALE_CONCRETE, crisp=(road_layout == 5))
         if cat in ROAD_WIDTHS_M:
-            strokes = [(road_width_tiles(feat, cat, meters_per_tile), ground_rings(feat))
-                       for feat in buckets.get(cat, []) if not _is_polygon(feat)]
-            _draw_roads(landscape, strokes, fill, crisp=(road_layout == 5))
+            _paint_roads(landscape, roads[cat].result(), fill)
             if cat == "railway":
                 # A track carrying no trains keeps its bed and loses its steel:
                 # the ballast is overgrown rather than bare, and paint_rails
@@ -926,21 +947,18 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
     t_veg = time.perf_counter()
     if render_progress:
         render_progress(0.78, "Drawing details")
-    # The hierarchy uses the road geometry, while details paint the existing
-    # bitmaps. Street furniture needs both results.
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        hierarchy = pool.submit(_road_hierarchy_image, buckets, proj)
-        _clear_road_vegetation(vegetation, landscape)
-        _paint_road_details(vegetation, landscape, buckets, proj,
-                            smooth_edges=(road_layout != 5), country=country)
-        # The threshold bars go on last of all: they are pale concrete inside
-        # the strip, and the kerb pass draws a kerb where concrete meets asphalt.
-        try:
-            from .rendering.airfield import paint_runway_markings
-            paint_runway_markings(landscape, buckets, proj)
-        except Exception as exc:        # noqa: BLE001 - never lose a map to it
-            _log.warning("runway markings skipped: %s: %s", type(exc).__name__, exc)
-        hierarchy_image = hierarchy.result()
+    _clear_road_vegetation(vegetation, landscape)
+    _paint_road_details(vegetation, landscape, buckets, proj,
+                        smooth_edges=(road_layout != 5), country=country)
+    # The threshold bars go on last of all: they are pale concrete inside
+    # the strip, and the kerb pass draws a kerb where concrete meets asphalt.
+    try:
+        from .rendering.airfield import paint_runway_markings
+        paint_runway_markings(landscape, buckets, proj)
+    except Exception as exc:        # noqa: BLE001 - never lose a map to it
+        _log.warning("runway markings skipped: %s: %s", type(exc).__name__, exc)
+    # Street furniture needs the finished details and the classes under them.
+    hierarchy_image = hierarchy.result()
     # Where the buildings are, so a hydrant, a bin or a mailbox only stands
     # where it has something to serve.
     _paint_street_furniture(vegetation, landscape, hierarchy_image, building_mask,

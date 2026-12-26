@@ -628,8 +628,9 @@ def build_fences(out_dir: str, map_name: str, proj, occupied, areas,
             if at not in closed_gates:
                 if at in clear or other in clear or at in openings:
                     continue
-                if ((road_lines is None or at in road_gaps or in_carriageway(x1, y1, x2, y2))
-                        and crossing(*at, *other)):
+                if (crossing(*at, *other)
+                        and (road_lines is None or at in road_gaps
+                             or in_carriageway(x1, y1, x2, y2))):
                     continue
                 # Russian maps: no fence stands in the middle of paving - car parks and yard
                 # roads included, which the road rule above leaves alone.

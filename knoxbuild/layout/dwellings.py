@@ -592,15 +592,13 @@ def _stagger_flats(plan: Plan, rng: random.Random) -> None:
 def _neighbours(plan: Plan) -> dict[int, dict[int, int]]:
     """Room index -> {neighbour index: length of shared wall in tiles}."""
     adj: dict[int, dict[int, int]] = {i: {} for i in range(1, len(plan.rooms) + 1)}
-    for y in range(plan.height):
-        for x in range(plan.width):
-            a = plan.grid[y][x]
+    nothing = [0] * plan.width
+    for y, row in enumerate(plan.grid):
+        below = plan.grid[y + 1] if y + 1 < plan.height else nothing
+        for a, right, under in zip(row, row[1:] + [0], below):
             if not a:
                 continue
-            for bx, by in ((x + 1, y), (x, y + 1)):
-                if bx >= plan.width or by >= plan.height:
-                    continue
-                b = plan.grid[by][bx]
+            for b in (right, under):
                 if b and b != a:
                     adj[a][b] = adj[a].get(b, 0) + 1
                     adj[b][a] = adj[b].get(a, 0) + 1
@@ -918,6 +916,16 @@ def _kept_piece(room: Room, mask: list[list[bool]]) -> set[tuple[int, int]]:
     return (_pieces(room, mask) or [set()])[0]
 
 
+def _tiles_by_room(plan: Plan) -> dict[int, list[tuple[int, int]]]:
+    """Room index -> its tiles, row by row."""
+    out: dict[int, list[tuple[int, int]]] = {}
+    for y, row in enumerate(plan.grid):
+        for x, idx in enumerate(row):
+            if idx:
+                out.setdefault(idx, []).append((x, y))
+    return out
+
+
 def _mend_fragments(plan: Plan) -> set[int]:
     """Split rooms that were cut in two, and fold slivers into a neighbour.
 
@@ -928,9 +936,11 @@ def _mend_fragments(plan: Plan) -> set[int]:
     be a room are given to whatever they border, preferring the same flat.
     """
     merged = set()
+    # Every room's tiles from one look at the grid: looking again for each
+    # room was an eighth of the time a big block of flats took.
+    tiles = _tiles_by_room(plan)
     for idx in range(1, len(plan.rooms) + 1):
-        cells = {(x, y) for y in range(plan.height) for x in range(plan.width)
-                 if plan.grid[y][x] == idx}
+        cells = set(tiles.get(idx, ()))
         pieces = []
         while cells:
             seed = cells.pop()
@@ -965,12 +975,12 @@ def _mend_fragments(plan: Plan) -> set[int]:
     def too_small(cells) -> bool:
         return _too_small(cells, plan.drawn)
 
+    tiles = _tiles_by_room(plan)
     for idx in range(1, len(plan.rooms) + 1):
         room = plan.rooms[idx - 1]
         if room.is_core or room.is_shaft or room.surveyed:
             continue
-        cells = [(x, y) for y in range(plan.height) for x in range(plan.width)
-                 if plan.grid[y][x] == idx]
+        cells = tiles.get(idx, [])
         if plan.private_flats and room.fixed and room.kind in ("hall", "bathroom", "kitchen", "storage"):
             xs, ys = {x for x, _y in cells}, {y for _x, y in cells}
             if min(len(xs), len(ys)) >= 2 and len(cells) == len(xs) * len(ys):
@@ -995,6 +1005,7 @@ def _mend_fragments(plan: Plan) -> set[int]:
             merged.add(recipient)
         for x, y in cells:
             plan.grid[y][x] = home
+        tiles[home] = sorted(tiles[home] + cells, key=lambda t: (t[1], t[0]))
 
     _renumber(plan)
     return merged

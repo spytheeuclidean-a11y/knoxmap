@@ -19,6 +19,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from .. import pz_colors as C
+from .geometry import same_colour
 from .noise import global_origin, hash01
 
 # How big a plot is, metres, drawn per field (OSM) or per row and column of
@@ -63,7 +64,7 @@ def _paint_plots(land, veg, field, pid, furrow_h, tile_ids, salt: int):
     corn = kind < CORN_SHARE
     fallow = kind >= CORN_SHARE + BARE_SHARE
     ploughed = inside & ~fallow
-    empty = np.all(veg == 0, axis=2)
+    empty = same_colour(veg, (0, 0, 0))
     land[ploughed & furrow_h] = C.DIRT_ROWS_H
     land[ploughed & ~furrow_h] = C.DIRT_ROWS_V
     second = _hash01(pid, salt + 1) < 0.5
@@ -97,7 +98,7 @@ def _polygon_field(landscape, veg, proj, ring, index: int, blocked=None) -> int:
     box = (x0, y0, x1, y1)
     land = np.array(landscape.crop(box))
     vegp = np.array(veg.crop(box))
-    field = (np.asarray(mask) > 0) & np.all(land == C.LIGHT_GRASS, axis=2)
+    field = (np.asarray(mask) > 0) & same_colour(land, C.LIGHT_GRASS)
     if blocked is not None:
         field &= ~blocked[y0:y1, x0:x1]
     if not field.any():

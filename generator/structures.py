@@ -281,7 +281,7 @@ def plan_bridges(buckets: dict, proj, meters_per_tile: float, way_width, plan: P
     ways = []
     # Ramps run on past the map's edge into what was downloaded around it.
     frame = box(-60, -60, proj.width + 60, proj.height + 60)
-    for cat in LIFTS:
+    for cat in sorted(LIFTS):          # one order, so one map, every run
         for feat in buckets.get(cat, []):
             line = _line_px(feat, proj)
             if line is None or feat.geometry[0] == feat.geometry[-1] and len(feat.geometry) > 3:

@@ -2720,12 +2720,15 @@ def dress_room(plan, idx: int, room, rng: random.Random, door_edges: set,
     more sinks, stoves and counters."""
     L = _layout()
     home = plan.kind in L.HOME_KINDS
-    mine = [f for f in plan.furniture if L._room_at(plan, f[1], f[2]) == idx]
+    mine = L._pieces_in(plan, idx)
     topped = {(x, y) for role, x, y, _o in mine
               if L._needs_surface(role) and not L._is_wall_piece(role)}
     walls = set(door_edges) | set(plan.wall_pieces)
+    # Only what hangs near enough to have a tile on this room's walls.
+    reach = L._reach() + 1
+    x0, y0, x1, y1 = room.x0 - reach, room.y0 - reach, room.x1 + reach, room.y1 + reach
     for role, x, y, o in plan.furniture:
-        if L._is_wall_piece(role):
+        if x0 <= x <= x1 and y0 <= y <= y1 and L._is_wall_piece(role):
             walls |= {L._wall_edge(cx, cy, o) for cx, cy in L._cells_for(role, x, y, o)}
     cells = [(x, y) for y in range(room.y0, room.y1 + 1)
              for x in range(room.x0, room.x1 + 1) if plan.grid[y][x] == idx]
@@ -2778,15 +2781,15 @@ def dress_room(plan, idx: int, room, rng: random.Random, door_edges: set,
         nearest to `near` if given."""
         if item not in C.FURNITURE:
             return False
-        taken = {c for role, x, y, o in plan.furniture
-                 if L._blocks(role) and L._room_at(plan, x, y) == idx
+        here = L._pieces_in(plan, idx)
+        taken = {c for role, x, y, o in here
+                 if L._blocks(role)
                  for c in L._cells_for(role, x, y, o)}
         # Nor in front of anything opened from the front: a cooler's door, a
         # fridge, a wardrobe - or of a toilet, sat on from there.
         taken |= {(cx + STEP[OPPOSITE[o]][0], cy + STEP[OPPOSITE[o]][1])
-                  for role, x, y, o in plan.furniture
-                  if L._room_at(plan, x, y) == idx and (L._needs_front(role) or role == "toilet"
-                                                          or role.startswith("shop_shelf"))
+                  for role, x, y, o in here
+                  if L._needs_front(role) or role == "toilet" or role.startswith("shop_shelf")
                   for cx, cy in L._cells_for(role, x, y, o)}
         spots = [(x, y, side) for x, y, side in on_walls()
                  if side in C.FURNITURE[item] and (x, y) not in taken

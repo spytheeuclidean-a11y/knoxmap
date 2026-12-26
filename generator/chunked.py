@@ -5,7 +5,11 @@ Maps past ``CHUNK_MIN_CELLS`` split along exact 300-tile cell boundaries into
 Each chunk renders through ``renderer.render`` using a ``_SubProjector`` pinned
 to the global UTM/rotation frame, crops its halo, and streams pixels directly
 into pre-allocated 24-bit/8-bit BMP files on disk so peak RAM stays bounded by
-one chunk regardless of total map size.
+the chunks being drawn regardless of total map size.
+
+Chunks are drawn in worker processes, several at once: everything a chunk rolls
+dice for comes from global tile positions, so it is the same chunk wherever and
+whenever it is drawn. They are stitched in order.
 """
 from __future__ import annotations
 
@@ -18,6 +22,7 @@ import shutil
 import struct
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 import numpy as np
 from PIL import Image
@@ -34,6 +39,9 @@ from .rendering.projection import Projector, shape_px
 _log = logging.getLogger(__name__)
 
 CHUNK_CELLS = 8
+PARALLEL_FROM_CELLS = 48        # fewer than this are drawn before workers start
+# What one worker needs at its peak, with its share of the native helpers.
+WORKER_GB = 1.2
 CHUNK_MIN_CELLS = 144  # > 12x12 cells (3600x3600 tiles)
 HALO_TILES = 64
 MAX_PREVIEW_DIM = 2048
@@ -60,6 +68,10 @@ class _SubProjector:
 
     def to_px(self, lat: float, lon: float) -> tuple[float, float]:
         gx, gy = self._parent.to_px(lat, lon)
+        return gx - self.offset_x, gy - self.offset_y
+
+    def to_px_many(self, lats, lons):
+        gx, gy = self._parent.to_px_many(lats, lons)
         return gx - self.offset_x, gy - self.offset_y
 
     def to_latlon(self, px: float, py: float) -> tuple[float, float]:
@@ -247,6 +259,127 @@ def _feature_px_bbox(feat: OSMFeature, proj: Projector) -> tuple[float, float, f
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def render_workers() -> int:
+    """How many chunks to draw at once: one a physical core, as far as the
+    memory that is free goes. KNOXMAP_RENDER_WORKERS says otherwise (1: none)."""
+    asked = os.environ.get("KNOXMAP_RENDER_WORKERS", "")
+    if asked.isdigit() and int(asked) > 0:
+        return int(asked)
+    import knoxlog
+
+    cores = max(1, (os.cpu_count() or 2) // 2)
+    memory = knoxlog.memory_status()
+    if memory is None:
+        return min(cores, 2)
+    return max(1, min(cores, 12, int(memory[1] / 1e9 / WORKER_GB)))
+
+
+_STOP = None        # in a worker: the event that says the map was stopped
+
+
+def _start_worker(stop) -> None:
+    global _STOP
+    _STOP = stop
+
+
+class _Notes(logging.Handler):
+    """Keeps what a worker logs, for the app's own log: a worker has none."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.lines: list[tuple[int, str]] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append((record.levelno, record.getMessage()))
+
+
+def _draw_in_worker(job: dict) -> tuple:
+    notes = _Notes()
+    package = logging.getLogger(__package__)
+    package.addHandler(notes)
+    try:
+        return (*_draw_chunk(job, _STOP.is_set), notes.lines)
+    finally:
+        package.removeHandler(notes)
+
+
+def _draw_chunk(job: dict, should_stop) -> tuple:
+    """One chunk without its halo: (ground, vegetation, hierarchy, spawn map,
+    structures). ``job`` is `render_chunked`'s: the window with its halo, the
+    part of it to keep, the features near it and what to render them with."""
+    from . import renderer as R
+
+    hx0, hy0, hw, hh = job["window"]
+    x0, y0, x1, y1 = job["keep"]
+    proj = _SubProjector(job["proj"], hx0, hy0, hw, hh)
+    out: dict = {}
+    with global_tile_offset(hx0, hy0, extent=(job["proj"].width, job["proj"].height)):
+        R.render(
+            job["features"], proj.south, proj.west, proj.north, proj.east,
+            should_stop=should_stop,
+            _proj_override=proj, _skip_road_layout=True, _skip_infill=True,
+            _rail_offset=(hx0, hy0), _write_geojson=False, _chunk_out=out,
+            **job["options"],
+        )
+    box = (x0 - hx0, y0 - hy0, x1 - hx0, y1 - hy0)
+    small = tuple(v // C.SPAWN_MAP_SCALE for v in box)
+    small = (*small[:2], small[0] + (x1 - x0) // C.SPAWN_MAP_SCALE,
+             small[1] + (y1 - y0) // C.SPAWN_MAP_SCALE)
+    return tuple(
+        np.ascontiguousarray(np.asarray(out[name].crop(crop).convert(mode)))
+        for name, crop, mode in (("landscape", box, "RGB"), ("vegetation", box, "RGB"),
+                                 ("hierarchy", box, "L"), ("spawn_map", small, "L"))
+    ) + (out.get("structures"),)
+
+
+def _drawn_chunks(jobs, count: int, workers: int, should_stop):
+    """Yield ``(job, chunk)`` for each of ``count`` ``jobs``, in order.
+
+    In ``workers`` processes when there are several; the rest are drawn here,
+    one after another, when processes cannot be started or give out.
+    """
+    jobs = iter(jobs)
+    waiting: list = []            # (job, future), oldest first
+    workers = min(workers, count)
+    if workers > 1:
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor, wait
+        from concurrent.futures.process import BrokenProcessPool
+        from pickle import PicklingError
+
+        context = multiprocessing.get_context("spawn")
+        stop = context.Event()
+        pool = ProcessPoolExecutor(workers, mp_context=context,
+                                   initializer=_start_worker, initargs=(stop,))
+        try:
+            while True:
+                # One more than are being drawn: a finished chunk is held in
+                # memory until the ones before it are stitched.
+                while len(waiting) <= workers and (job := next(jobs, None)) is not None:
+                    waiting.append((job, None))
+                    waiting[-1] = (job, pool.submit(_draw_in_worker, job))
+                if not waiting:
+                    return
+                job, future = waiting[0]
+                while not wait([future], timeout=0.25).done:
+                    knoxstop.check(should_stop, "the terrain")
+                *chunk, notes = future.result()
+                for level, line in notes:
+                    _log.log(level, "%s", line)
+                waiting.pop(0)
+                yield job, chunk
+        except (BrokenProcessPool, OSError, PicklingError, AttributeError, TypeError) as exc:
+            _log.warning("chunks cannot be drawn in worker processes (%s: %s); "
+                         "drawing them one at a time", type(exc).__name__, exc)
+        finally:
+            stop.set()
+            pool.shutdown(wait=False, cancel_futures=True)
+    for job in [job for job, _future in waiting]:
+        yield job, _draw_chunk(job, should_stop)
+    for job in jobs:
+        yield job, _draw_chunk(job, should_stop)
+
+
 def render_chunked(
     features: list[OSMFeature],
     south: float, west: float, north: float, east: float,
@@ -293,6 +426,7 @@ def render_chunked(
     halo_tiles = -(-int(halo_tiles) // C.SPAWN_MAP_SCALE) * C.SPAWN_MAP_SCALE
     full_proj = Projector.build(south, west, north, east, meters_per_tile, rotation)
     cells_x, cells_y = full_proj.cell_grid()
+    workers = render_workers() if cells_x * cells_y >= PARALLEL_FROM_CELLS else 1
     fp = forest_params or ForestParams(stand_m=forest_stand_m, edge_m=forest_edge_m)
 
     feats = [copy.copy(f) for f in features]
@@ -314,7 +448,7 @@ def render_chunked(
     sheds_infilled = 0
     if not terrain_only:
         from .rendering.buildings import _houses_from_addresses
-        from .rendering.infill import (GAP_FILL_IDS, _back_sheds, _drop_on_roads,
+        from .rendering.infill import (GAP_FILL_IDS, _back_sheds, _drop_on_roads, _ground,
                                        _infill_frontage, _report_lines)
 
         buckets_g, b_feats_g, *_ = R._collect_global_features(
@@ -336,12 +470,14 @@ def render_chunked(
             feats.extend(addressed)
             b_feats_g = b_feats_g + addressed
             buckets_g["building"] = buckets_g.get("building", []) + addressed
+        if fill_frontage and render_progress:
+            render_progress(0.45, "Placing infill buildings")
+        ground = _ground(buckets_g, veg_g, full_proj)
         if fill_frontage:
-            if render_progress:
-                render_progress(0.45, "Placing infill buildings")
             infilled = _infill_frontage(
                 buckets_g, veg_g, b_feats_g,
                 full_proj, clip, extend_ends=(int(fill_frontage) != 2), report=infill_report,
+                ground=ground,
             )
             if infill_report:
                 print("street infill (what was made, and why gaps stayed empty):")
@@ -353,7 +489,7 @@ def render_chunked(
                 buckets_g["building"] = buckets_g.get("building", []) + infilled
         if render_progress:
             render_progress(0.65, "Placing back sheds")
-        sheds = _back_sheds(buckets_g, veg_g, b_feats_g, full_proj, clip)
+        sheds = _back_sheds(buckets_g, veg_g, b_feats_g, full_proj, clip, ground=ground)
         if sheds:
             sheds_infilled = len(sheds)
             feats.extend(sheds)
@@ -501,96 +637,56 @@ def render_chunked(
         _BmpWriter(spawn_path, spawn_w, spawn_h, 1, resume=can_resume) as w_spawn,
         ThreadPoolExecutor(max_workers=1, thread_name_prefix="chunk_stitch") as stitch_pool,
     ):
-        pending_stitch = None
-        idx = 0
-        for cy0, cy1 in y_ranges:
-            for cx0, cx1 in x_ranges:
-                idx += 1
-                if (cx0, cy0) in done_chunks:
-                    if progress:
-                        progress(idx, total_chunks)
-                    continue
-                knoxstop.check(should_stop, "the terrain")
-                if progress:
-                    progress(idx - 1, total_chunks)
+        options = {
+            "meters_per_tile": meters_per_tile, "output_dir": output_dir, "map_name": "chunk",
+            "spawn_density": spawn_density, "tree_density": tree_density,
+            "forest_density": forest_density, "forest_params": fp, "rotation": rotation,
+            "shape": shape, "straight_roads": road_layout,
+            "include_proposed_roads": include_proposed_roads,
+            "fill_frontage": fill_frontage, "terrain_only": terrain_only,
+            "landcover_for": landcover_for, "climate": climate, "country": country,
+            "winter_look": winter_look, "elevation": elevation,
+            "elevation_span": elevation_span, "_rail_override": rail_sections_global,
+        }
+        todo = [(idx, cx0, cy0, cx1, cy1) for idx, (cy0, cy1, cx0, cx1) in enumerate(
+            ((*ys, *xs) for ys in y_ranges for xs in x_ranges), start=1)
+            if (cx0, cy0) not in done_chunks]
 
+        def jobs():
+            """What each chunk is drawn from, made as it is asked for."""
+            for idx, cx0, cy0, cx1, cy1 in todo:
                 x0, y0 = cx0 * C.CELL_SIZE, cy0 * C.CELL_SIZE
                 x1, y1 = cx1 * C.CELL_SIZE, cy1 * C.CELL_SIZE
                 hx0, hy0 = max(0, x0 - halo_tiles), max(0, y0 - halo_tiles)
                 hx1, hy1 = min(w, x1 + halo_tiles), min(h, y1 + halo_tiles)
+                yield {
+                    "chunk": (idx, cx0, cy0), "keep": (x0, y0, x1, y1),
+                    "window": (hx0, hy0, hx1 - hx0, hy1 - hy0), "proj": full_proj,
+                    "options": options,
+                    "features": [
+                        f for f, bb in zip(feats, bboxes)
+                        if bb is None or (
+                            bb[2] >= hx0 - pad and bb[0] <= hx1 + pad
+                            and bb[3] >= hy0 - pad and bb[1] <= hy1 + pad
+                        )
+                    ],
+                }
 
-                sub_proj = _SubProjector(full_proj, hx0, hy0, hx1 - hx0, hy1 - hy0)
-                chunk_feats = [
-                    f for f, bb in zip(feats, bboxes)
-                    if bb is None or (
-                        bb[2] >= hx0 - pad and bb[0] <= hx1 + pad
-                        and bb[3] >= hy0 - pad and bb[1] <= hy1 + pad
-                    )
-                ]
-                chunk_out: dict = {}
-                with global_tile_offset(hx0, hy0, extent=(w, h)):
-                    R.render(
-                        chunk_feats,
-                        sub_proj.south, sub_proj.west, sub_proj.north, sub_proj.east,
-                        meters_per_tile=meters_per_tile,
-                        output_dir=output_dir,
-                        map_name="chunk",
-                        spawn_density=spawn_density,
-                        tree_density=tree_density,
-                        forest_density=forest_density,
-                        forest_params=fp,
-                        rotation=rotation,
-                        shape=shape,
-                        straight_roads=road_layout,
-                        include_proposed_roads=include_proposed_roads,
-                        fill_frontage=fill_frontage,
-                        terrain_only=terrain_only,
-                        landcover_for=landcover_for,
-                        climate=climate,
-                        country=country,
-                        winter_look=winter_look,
-                        elevation=elevation,
-                        elevation_span=elevation_span,
-                        should_stop=should_stop,
-                        _proj_override=sub_proj,
-                        _skip_road_layout=True,
-                        _skip_infill=True,
-                        _rail_override=rail_sections_global,
-                        _rail_offset=(hx0, hy0),
-                        _write_geojson=False,
-                        _chunk_out=chunk_out,
-                    )
-
-                cx_off, cy_off = x0 - hx0, y0 - hy0
-                cw, ch = x1 - x0, y1 - y0
-                crop_box = (cx_off, cy_off, cx_off + cw, cy_off + ch)
-                land_arr = np.ascontiguousarray(
-                    np.asarray(chunk_out["landscape"].crop(crop_box).convert("RGB"))
-                )
-                veg_arr = np.ascontiguousarray(
-                    np.asarray(chunk_out["vegetation"].crop(crop_box).convert("RGB"))
-                )
-                hier_arr = np.ascontiguousarray(
-                    np.asarray(chunk_out["hierarchy"].crop(crop_box).convert("L"))
-                )
-                scx, scy = cx_off // C.SPAWN_MAP_SCALE, cy_off // C.SPAWN_MAP_SCALE
-                sw, sh = (x1 - x0) // C.SPAWN_MAP_SCALE, (y1 - y0) // C.SPAWN_MAP_SCALE
-                sp_arr = np.ascontiguousarray(
-                    np.asarray(
-                        chunk_out["spawn_map"]
-                        .crop((scx, scy, scx + sw, scy + sh))
-                        .convert("L")
-                    )
-                )
-                st = chunk_out.get("structures")
-                chunk_out.clear()
-
+        pending_stitch = None
+        drawn = total_chunks - len(todo)
+        knoxstop.check(should_stop, "the terrain")
+        if progress:
+            progress(drawn, total_chunks)
+        with closing(_drawn_chunks(jobs(), len(todo), workers, should_stop)) as chunks:
+            for job, chunk in chunks:
                 if pending_stitch is not None:
                     pending_stitch.result()
                 pending_stitch = stitch_pool.submit(
-                    _stitch_chunk, idx, cx0, cy0, x0, y0, x1, y1, hx0, hy0,
-                    land_arr, veg_arr, hier_arr, sp_arr, st,
-                )
+                    _stitch_chunk, *job["chunk"], *job["keep"], *job["window"][:2], *chunk)
+                drawn += 1
+                knoxstop.check(should_stop, "the terrain")
+                if progress and drawn < total_chunks:      # the last is told once stitched
+                    progress(drawn, total_chunks)
 
         if pending_stitch is not None:
             pending_stitch.result()

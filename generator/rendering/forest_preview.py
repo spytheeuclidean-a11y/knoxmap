@@ -19,6 +19,7 @@ from PIL import Image, ImageDraw
 
 from .. import pz_colors as C
 from .forest_params import ForestParams
+from .geometry import same_colour
 
 SIZE = 300
 SCALE = 2
@@ -108,7 +109,7 @@ def preview_layers(tree_density: float, forest_density: float,
     land_img = Image.fromarray(land0.copy(), "RGB")
     veg_img = Image.new("RGB", (SIZE, SIZE), C.VEG_NOTHING)
     proj = _projector()
-    owned = ~np.all(land0 == C.MEDIUM_ASPHALT, axis=2)
+    owned = ~same_colour(land0, C.MEDIUM_ASPHALT)
     forest, _ = plant_landcover(veg_img, land_img, grid, owned, proj,
                                 density=tree_density * params.shrubland)
     # The woodland pass, as the renderer runs it before the shaping: every

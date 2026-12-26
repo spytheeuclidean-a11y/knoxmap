@@ -332,6 +332,8 @@ def find_stair_spot(ground, under: np.ndarray, kinds: tuple[str, ...] | None,
     def at(a, b):
         return grid[b][a] if 0 <= a < w and 0 <= b < h else 0
 
+    floor: dict[int, set] = {}      # each room's squares, once asked for
+
     def walled_in(x, y, d, lane, along):
         """(squares, door, square before the door) of a room for the flight,
         along a wall of its room if `along`, or None."""
@@ -348,8 +350,13 @@ def find_stair_spot(ground, under: np.ndarray, kinds: tuple[str, ...] | None,
             sides = [[(a, lo) for a, _ in _top(x, y, d)], [(a, hi) for a, _ in _top(x, y, d)]]
         if along and not any(all(at(*p) != r for p in side) for side in sides):
             return None
+        got = way_in(sq, d, lane, r)
+        if got is None:
+            return None
         # What is left of the room still hangs together.
-        rest = {(a, b) for b in range(h) for a in range(w) if grid[b][a] == r} - set(sq)
+        if r not in floor:
+            floor[r] = {(a, b) for b in range(h) for a in range(w) if grid[b][a] == r}
+        rest = floor[r] - set(sq)
         if not rest:
             return None
         start = min(rest)
@@ -360,10 +367,11 @@ def find_stair_spot(ground, under: np.ndarray, kinds: tuple[str, ...] | None,
                 if n in rest and n not in seen:
                     seen.add(n)
                     todo.append(n)
-        if seen != rest:
-            return None
-        # The way in, beside the step-off square: off the end of the flight
-        # first, then its side.
+        return got if seen == rest else None
+
+    def way_in(sq, d, lane, r):
+        """The way in, beside the step-off square: off the end of the flight
+        first, then its side."""
         landing = [sq[0]] + ([sq[4]] if lane else [])
         ends = [(0, -1), (1, 0), (-1, 0)] if d == "N" else [(-1, 0), (0, 1), (0, -1)]
         for la, lb in landing:

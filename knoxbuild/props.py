@@ -693,20 +693,22 @@ def _road_ends(main: np.ndarray, margin: int = 2,
     # where the road actually stops (long run one way, <= 6 tiles the other).
     import math
     surface = tarmac if tarmac is not None else main
-    dirs = [(math.cos(k * math.pi / 16.0), math.sin(k * math.pi / 16.0))
-            for k in range(16)]
+    # Forty tiles out along each of sixteen directions, all of them at once.
+    steps = np.arange(1, 41)
+    out_x = np.array([[math.cos(k * math.pi / 16.0)] for k in range(16)]) * steps
+    out_y = np.array([[math.sin(k * math.pi / 16.0)] for k in range(16)]) * steps
+
+    def road_tiles(along_x, along_y):
+        tx, ty = np.rint(along_x).astype(int), np.rint(along_y).astype(int)
+        on = (tx >= 0) & (tx < width) & (ty >= 0) & (ty < height)
+        return (on & surface[np.where(on, ty, 0), np.where(on, tx, 0)].astype(bool)).sum(axis=1)
+
     out = []
     for x, y in zip(xs.tolist(), ys.tolist()):
-        for dx, dy in dirs:
-            ahead = sum(1 for d in range(1, 41)
-                        if 0 <= round(x + dx * d) < width and 0 <= round(y + dy * d) < height
-                        and surface[round(y + dy * d), round(x + dx * d)])
-            behind = sum(1 for d in range(1, 41)
-                         if 0 <= round(x - dx * d) < width and 0 <= round(y - dy * d) < height
-                         and surface[round(y - dy * d), round(x - dx * d)])
-            if max(ahead, behind) >= 30 and min(ahead, behind) <= 2:
-                out.append((x, y))
-                break
+        ahead = road_tiles(x + out_x, y + out_y)
+        behind = road_tiles(x - out_x, y - out_y)
+        if ((np.maximum(ahead, behind) >= 30) & (np.minimum(ahead, behind) <= 2)).any():
+            out.append((x, y))
     return out
 
 

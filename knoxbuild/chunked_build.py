@@ -155,7 +155,7 @@ def build_chunked(
     progress=None,
 ) -> int:
     """Build buildings in 4 cell-aligned quadrants and stitch outputs at the end."""
-    from .build import build
+    from .build import Workers, build
 
     def say(text: str, fraction: float | None = None) -> None:
         if progress:
@@ -231,6 +231,7 @@ def build_chunked(
         part_settings = {b[0]: replace(settings, max_buildings=n)
                          for b, n in zip(boxes, shares)}
 
+    workers = Workers()
     try:
         for qi, qx0, qy0, qw, qh, hx0, hy0, hw, hh in boxes:
             knoxstop.check(should_stop, "the buildings")
@@ -297,7 +298,7 @@ def build_chunked(
                 _taken=[(x0 - hx0, y0 - hy0, m) for x0, y0, m in taken
                         if x0 < hx0 + hw and y0 < hy0 + hh
                         and x0 + m.shape[1] > hx0 and y0 + m.shape[0] > hy0],
-                _fence_core=(ix0, iy0, ix0 + qw, iy0 + qh),
+                _fence_core=(ix0, iy0, ix0 + qw, iy0 + qh), _workers=workers,
             )
             if rc != 0:
                 return rc
@@ -391,6 +392,7 @@ def build_chunked(
             total_split += int(stitch.get("split_large", 0))
             total_skipped_large += int(stitch.get("skipped_large", 0))
 
+        workers.close()
         say("Stitching quadrants together", 0.88)
         set_origin(map_origin)
         gun_cache = guns.write(
@@ -457,4 +459,5 @@ def build_chunked(
         say("Done", 1.0)
         return 0
     finally:
+        workers.close(wait=False)
         shutil.rmtree(quad_root, ignore_errors=True)
