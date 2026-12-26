@@ -6,8 +6,8 @@ pub struct ProtoError {
 }
 
 pub struct BinReader {
-    data: Vec<u8>
-    pos: u64
+    pub data: Vec<u8>
+    pub pos: u64
 }
 
 pub fn BinReader.from_stdin() -> BinReader needs { std.sys.Stdio } fails { std.sys.IoError } {
@@ -20,16 +20,13 @@ pub fn BinReader.from_bytes(move data: Vec<u8>) -> BinReader {
     BinReader { data, pos: 0 }
 }
 
-pub fn BinReader.take(mut r: BinReader, n: u64) -> Vec<u8> fails { ProtoError } {
+pub fn BinReader.reserve_range(mut r: BinReader, n: u64) -> u64 fails { ProtoError } {
     if r.pos + n > r.data.len() {
         fail ProtoError { msg: "short read ($n bytes)" }
     }
-    let out = Vec.with_capacity<u8>(n)
-    for i in 0..n {
-        out.push(r.data[r.pos + i])
-    }
+    let start = r.pos
     r.pos += n
-    out
+    start
 }
 
 pub fn BinReader.expect_magic(mut r: BinReader, magic: str) fails { ProtoError } {
@@ -58,20 +55,33 @@ pub fn BinReader.read_i32_le(mut r: BinReader) -> i32 fails { ProtoError } {
     u.to_i32()
 }
 
+@inline
+@overflow(wrap)
 pub fn pack_rgb_at(buf: [u8], off: u64) -> u32 {
     (buf[off].to_u32() << 16) | (buf[off + 1].to_u32() << 8) | buf[off + 2].to_u32()
 }
 
-pub fn read_palette(mut r: BinReader, label: str) -> Set<u32> fails { ProtoError } {
+@inline
+@overflow(wrap)
+pub fn palette_contains(pal: [u32], val: u32) -> bool {
+    for i in 0..pal.len() {
+        if pal[i] == val {
+            return true
+        }
+    }
+    false
+}
+
+pub fn read_palette_vec(mut r: BinReader, label: str) -> Vec<u32> fails { ProtoError } {
     let count = r.read_i32_le()?
     if count < 0 || count > 4096 {
         fail ProtoError { msg: "invalid $label palette size" }
     }
     let n = count.to_u64()
-    let raw = r.take(3 * n)?
-    let out: Set<u32> = Set.new()
+    let start = r.reserve_range(3 * n)?
+    let out = Vec.with_capacity<u32>(n)
     for i in 0..n {
-        out.insert(pack_rgb_at(raw, 3 * i))
+        out.push(pack_rgb_at(r.data, start + 3 * i))
     }
     out
 }

@@ -20,18 +20,21 @@ blood test
 blood build knoxroute.main --release -o knoxroute.exe
 ```
 
-## Head-to-head benchmark vs Rust `knoxroute.exe` (`BLOOD_CPU=generic`)
+## Head-to-head benchmark vs Rust `knoxroute.exe` (`BLOOD_CPU=generic`, `--release --opt 3`, best of 3)
 
-- **Binary size:** Blood **`181,760` bytes** vs Rust **`344,064` bytes** (**47% smaller**)
+- **Binary size:** Blood **`173,568` bytes** vs Rust **`344,064` bytes** (**50% smaller**)
 
-| Mode | Output bytes | Rust | Blood | Speed (Blood/Rust) | SHA-256 |
-|---|---:|---:|---:|---:|---|
-| `--box-any` (2048×2048, r=5) | 4,194,308 | `0.103s` | `0.117s` | **0.88×** | Exact match |
-| `--paint-kerbs` (4×1024×512) | 6,291,472 | `0.100s` | `0.138s` | **0.72×** | Exact match |
-| `--woodland` (10×1024×512) | 31,457,320 | `0.317s` | `0.460s` | **0.69×** | Exact match |
-| `--clear-road-veg` (5×1024×1024) | 15,728,660 | `0.171s` | `0.284s` | **0.60×** | Exact match |
+| Mode | Output bytes | Rust | Blood (before) | Blood (optimized) | Rust / Blood | SHA-256 |
+|---|---:|---:|---:|---:|---:|---|
+| `--box-any` (2048×2048, r=5) | 4,194,308 | `0.068s` | `0.117s` | **`0.076s`** | **0.89×** (8 ms) | Exact match |
+| `--paint-kerbs` (4×1024×512) | 6,291,472 | `0.070s` | `0.138s` | **`0.079s`** | **0.89×** (9 ms) | Exact match |
+| `--woodland` (10×1024×512) | 31,457,320 | `0.174s` | `0.460s` | **`0.227s`** | **0.77×** (53 ms) | Exact match |
+| `--clear-road-veg` (5×1024×1024) | 15,728,660 | `0.126s` | `0.284s` | **`0.163s`** | **0.77×** (37 ms) | Exact match |
 
-### Why Blood is currently 12–40% behind Rust here (easy optimization notes)
-1. `BinReader.take()` copies stdin byte-by-byte into a fresh `Vec<u8>` instead of borrowing slices from stdin.
-2. Blood keeps integer overflow checks enabled in `--release` (Rust disables them in release).
-3. `clear_road_veg` uses `Set<u32>` hash lookups per pixel; a linear scan over 2–6 element palettes avoids hashing.
+### Optimizations applied
+1. Zero-copy in-place slicing on `BinReader.data` (no per-strip `Vec<u8>` copy or output `Bytes` staging).
+2. `@overflow(wrap)` on all 4 hot inner loops (`paint_woodland_inplace`, `clear_road_veg_inplace`, `dilate_box`, `paint_kerbs_core`).
+3. Replaced `Set<u32>` hash lookups with inline linear scan (`palette_contains`) over tiny road/veg palettes.
+4. Built with `--release --opt 3` (`BLOOD_CPU=generic`).
+
+Remaining 8–53 ms gap vs Rust is primarily `read_all_bytes` buffering all strips before writing strip 1 (Rust streams strip-by-strip).

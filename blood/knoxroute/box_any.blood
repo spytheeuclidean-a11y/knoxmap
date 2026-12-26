@@ -1,5 +1,6 @@
 namespace knoxroute
 
+@overflow(wrap)
 pub fn dilate_box(mask: [u8], width: u64, height: u64, radius: u64) -> Vec<u8> {
     let n = width * height
     if radius == 0 {
@@ -78,10 +79,9 @@ pub fn run_box_any() needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError
     if n > 100000000 {
         fail ProtoError { msg: "box-any mask too large" }
     }
-    let mask = r.take(n)?
-    let dilated = dilate_box(mask, w, h, radius.to_u64())
-    let out = std.bytes.Bytes.with_capacity(4 + dilated.len())
-    out.push_str("KBX1")
-    out.push_bytes(dilated)
-    write_bytes(out.view_of())?
+    let mask_off = r.reserve_range(n)?
+    let dilated = dilate_box(r.data.items.slice(mask_off, mask_off + n), w, h, radius.to_u64())
+    let magic: [u8] = "KBX1"
+    write_bytes(magic)?
+    write_bytes(dilated)?
 }
