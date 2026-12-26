@@ -263,8 +263,13 @@ PORCH_REGIONS = {
 }
 DECK_GRILL = "appliances_cooking_01_035"
 DECK_TABLE = "furniture_tables_high_01_014"
-DECK_CHAIRS = ("furniture_seating_outdoor_01_019", "furniture_seating_outdoor_01_018",
-               "furniture_seating_outdoor_01_016", "furniture_seating_outdoor_01_017")
+# By the way the seat faces, as the game's tile definitions say (`Facing`).
+DECK_CHAIRS = {"W": "furniture_seating_outdoor_01_019", "N": "furniture_seating_outdoor_01_018",
+               "E": "furniture_seating_outdoor_01_016", "S": "furniture_seating_outdoor_01_017"}
+# The same chairs as vegetation colours. pz_colors names each by the side of the
+# table it stands on, so the seat faces the other way.
+CHAIR_COLOURS = {"E": C.CHAIR_W, "S": C.CHAIR_N, "W": C.CHAIR_E, "N": C.CHAIR_S}
+FACING = {(0, 1): "S", (0, -1): "N", (1, 0): "E", (-1, 0): "W"}
 DECK_PLANT = "vegetation_indoor_01_010"
 
 
@@ -504,14 +509,14 @@ def _place_orderly_seating(can_fn, clear_neighbors_fn, veg: np.ndarray,
         if rng.random() < 0.5:
             pts = ((tx, ty), (tx + 1, ty), (tx + 2, ty))
             if all(can_fn(*p) for p in pts) and clear_neighbors_fn(tx, ty) and clear_neighbors_fn(tx + 2, ty):
-                veg[ty, tx] = C.CHAIR_E
-                veg[ty, tx + 2] = C.CHAIR_W
+                veg[ty, tx] = CHAIR_COLOURS["E"]
+                veg[ty, tx + 2] = CHAIR_COLOURS["W"]
                 return True
         else:
             pts = ((tx, ty), (tx, ty + 1), (tx, ty + 2))
             if all(can_fn(*p) for p in pts) and clear_neighbors_fn(tx, ty) and clear_neighbors_fn(tx, ty + 2):
-                veg[ty, tx] = C.CHAIR_S
-                veg[ty + 2, tx] = C.CHAIR_N
+                veg[ty, tx] = CHAIR_COLOURS["S"]
+                veg[ty + 2, tx] = CHAIR_COLOURS["N"]
                 return True
         return False
     if mode == 1:
@@ -520,13 +525,13 @@ def _place_orderly_seating(can_fn, clear_neighbors_fn, veg: np.ndarray,
             slots = [0, 2, 4] if can_fn(tx + 4, ty) and clear_neighbors_fn(tx + 4, ty) else [0, 2]
             if all(can_fn(tx + s, ty) and clear_neighbors_fn(tx + s, ty) for s in slots) and can_fn(tx + 1, ty):
                 for s in slots:
-                    veg[ty, tx + s] = C.CHAIR_S
+                    veg[ty, tx + s] = CHAIR_COLOURS["S"]
                 return True
         else:
             slots = [0, 2, 4] if can_fn(tx, ty + 4) and clear_neighbors_fn(tx, ty + 4) else [0, 2]
             if all(can_fn(tx, ty + s) and clear_neighbors_fn(tx, ty + s) for s in slots) and can_fn(tx, ty + 1):
                 for s in slots:
-                    veg[ty + s, tx] = C.CHAIR_E
+                    veg[ty + s, tx] = CHAIR_COLOURS["E"]
                 return True
         return False
     # Two parallel deck-chair loungers separated by a 1-tile aisle.
@@ -552,12 +557,22 @@ _IT_ALLEY_KINDS = frozenset({
 })
 
 
+def _furnished(lights: list | None, structures: list | None) -> set[tuple[int, int]]:
+    """Squares with furniture written as building tiles, which the vegetation
+    bitmap knows nothing about: a bin painted there stands inside the chair."""
+    return ({(x, y) for x, y, _z, layer, _tile in lights or () if layer == "Furniture"}
+            | {(s[0] + t[0], s[1] + t[1]) for s in structures or ()
+               for t in s[4] if t[3] == "Furniture"})
+
+
 def _dress_italian_alleys(rows: list[dict], door_lists: dict, ground,
                           occupied_at: bytearray, paved_at: bytearray,
                           w: int, h: int, lights: list,
-                          fronts: set | None = None) -> int:
+                          fronts: set | None = None,
+                          veg: np.ndarray | None = None) -> int:
     """Place café bistro tables and varied potted plants along paved Italian
-    courtyards and alley walls, leaving doors, roads and walls clear."""
+    courtyards and alley walls, leaving doors, roads, walls and whatever
+    stands there already (street bins, lamps, benches) clear."""
     taken = set(fronts or ())
     placed = 0
     for row in rows:
@@ -573,6 +588,8 @@ def _dress_italian_alleys(rows: list[dict], door_lists: dict, ground,
                 return False
             idx = y * w + x
             if occupied_at[idx] or (x, y) in taken or (x, y) in doors:
+                return False
+            if veg is not None and tuple(veg[y, x]) != C.VEG_NOTHING:
                 return False
             if any(abs(x - dx_) <= 1 and abs(y - dy_) <= 1 for dx_, dy_ in doors):
                 return False
@@ -593,8 +610,8 @@ def _dress_italian_alleys(rows: list[dict], door_lists: dict, ground,
             c2 = (tx + ax, ty + ay)
             if ok(tx, ty) and ok(*c1) and ok(*c2):
                 lights.append((tx, ty, 0, "Furniture", DECK_TABLE))
-                lights.append((c1[0], c1[1], 0, "Furniture", DECK_CHAIRS[1 if ax else 2]))
-                lights.append((c2[0], c2[1], 0, "Furniture", DECK_CHAIRS[3 if ax else 0]))
+                lights.append((c1[0], c1[1], 0, "Furniture", DECK_CHAIRS[FACING[ax, ay]]))
+                lights.append((c2[0], c2[1], 0, "Furniture", DECK_CHAIRS[FACING[-ax, -ay]]))
                 taken.update({(tx, ty), c1, c2})
                 bistros += 1
                 placed += 3
@@ -1400,7 +1417,7 @@ def _add_front_porch(sx: int, sy: int, dx: int, dy: int, px: int, py: int,
     # Seats against the house, on whichever side of the door is longer.
     side = max(([u for u in range(lo, 0)], [u for u in range(1, hi + 1)]), key=len)
     if depth > 1 and side:
-        chair = DECK_CHAIRS[2 if dy > 0 else 0 if dy < 0 else 1 if dx > 0 else 3]
+        chair = DECK_CHAIRS[FACING[dx, dy]]
         group = [chair]
         if kind == "deck" and len(side) >= 3:
             group = [chair, PORCH_TABLE, chair]
@@ -1417,7 +1434,7 @@ def _add_front_porch(sx: int, sy: int, dx: int, dy: int, px: int, py: int,
         # A lean-to painted tile by tile: a roof object would floor the square
         # and take the house wall with it. Row 1 is the eave.
         kit = _porch_roof(tbx_path)
-        facing = {(0, 1): "S", (0, -1): "N", (1, 0): "E", (-1, 0): "W"}[dx, dy]
+        facing = FACING[dx, dy]
         slopes = kit["slopes"]["tiles"]
         for tx, ty, _u, v in cells:
             tiles.append((tx - gx0, ty - gy0, 1, "Roof", slopes[f"Slope30{facing}{depth - v}"]))
@@ -1507,15 +1524,10 @@ def _add_back_deck(u0: int, width: int, depth: int, at, free, paint,
         tx_, ty_ = by_du_dv[(right_du, 1)]
         lights.append((tx_, ty_, 0, "Furniture", DECK_TABLE))
         # Chair at dv=0 faces toward dv=1 (bdx, bdy); chair at dv=2 faces back (-bdx, -bdy).
-        if dy:
-            near_face, far_face = ("S", "N") if bdy > 0 else ("N", "S")
-        else:
-            near_face, far_face = ("E", "W") if bdx > 0 else ("W", "E")
-        face_idx = {"W": 0, "N": 1, "E": 2, "S": 3}
-        for c_dv, face in ((0, near_face), (2, far_face)):
+        for c_dv, face in ((0, FACING[bdx, bdy]), (2, FACING[-bdx, -bdy])):
             if (right_du, c_dv) in by_du_dv:
                 cx, cy = by_du_dv[(right_du, c_dv)]
-                lights.append((cx, cy, 0, "Furniture", DECK_CHAIRS[face_idx[face]]))
+                lights.append((cx, cy, 0, "Furniture", DECK_CHAIRS[face]))
     if right_du is not None and (right_du, dd - 1) in by_du_dv:
         px_, py_ = by_du_dv[(right_du, dd - 1)]
         lights.append((px_, py_, 0, "Furniture", DECK_PLANT))
@@ -2271,20 +2283,22 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                         patio_tiles.extend(_pave_patio(
                             ground, veg, crossable, claimed, (at(u, v),), patio_colour))
 
-            # Furniture: not every yard sets the same table.
+            # Furniture: not every yard sets the same table. `at` runs v away from
+            # the house, whichever way that is, so the chairs turn with it.
+            outward, inward = CHAIR_COLOURS[FACING[bdx, bdy]], CHAIR_COLOURS[FACING[-bdx, -bdy]]
             if archetype == "family":
                 place(left, 1, C.GRILL)
                 if dy:
                     place_pair((mid, 1, C.TABLE_X0), (mid + 1, 1, C.TABLE_X1))
-                    place(mid, 0, C.CHAIR_N); place(mid + 1, 2, C.CHAIR_S)
+                    place(mid, 0, outward); place(mid + 1, 2, inward)
                 else:
                     # The deck chair's halves run along u (north to south here),
                     # as in the other branch; along v they stood side by side.
                     place_pair((mid, 1, C.TABLE_Y0), (mid + 1, 1, C.TABLE_Y1))
-                    place(mid - 1, 1, C.CHAIR_W); place(mid + 1, 2, C.CHAIR_E)
+                    place(mid - 1, 1, CHAIR_COLOURS["S"]); place(mid + 1, 2, inward)
             elif archetype == "grill":
                 place(left, 1, C.GRILL)
-                place(mid, 1, C.CHAIR_N if dy else C.CHAIR_W)
+                place(mid, 1, outward)
             elif archetype == "laundry":
                 place(1, depth - 2, C.BIN)
             else:
@@ -2528,7 +2542,8 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
 
     if region == "it" and lights is not None:
         it_props = _dress_italian_alleys(
-            rows, door_lists, ground, occupied_at, paved_at, w, h, lights, fronts,
+            rows, door_lists, ground, occupied_at, paved_at, w, h, lights,
+            (fronts or set()) | _furnished(lights, structures), veg,
         )
         if it_props:
             print(f"italian alley props  : {it_props}")
@@ -2536,7 +2551,8 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
     if veg is not None:
         _dress_non_home_surroundings(
             rows, door_lists, out_dir, ground, veg, w, h,
-            occ, road_at, paved_at, free, fronts,
+            occ, road_at, paved_at, free,
+            (fronts or set()) | _furnished(lights, structures),
         )
         _dress_open_yards(
             rows, door_lists, ground, veg, w, h,
@@ -2554,6 +2570,10 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
              & ~np.frombuffer(claimed_bytes, dtype=bool).reshape(h, w))
     where = credit_ground.paint(ground, veg, clear, rows)
     print(f"credit lettering     : " + (f"at tile {where[0]},{where[1]}" if where else "no clear patch"))
+    if region == "it":
+        # Yellow sandstone slabs from wall to wall is no Italian square. The base
+        # keeps them, so a map built another way later gets its own back.
+        ground[same_colour(ground, C.PAVING)] = C.SETTS
     import knoxfiles
     knoxfiles.save(Image.fromarray(ground), bmp, format="BMP")
     if veg is not None:

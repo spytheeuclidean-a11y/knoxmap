@@ -142,8 +142,8 @@ class Unchanged(unittest.TestCase):
                 self.assertEqual(sheds(country), before[country], country)
 
 
-STREETS = {("gb", False): "15495caa0e53bde2", ("gb", True): "8de00f5bf2b02f39",
-           (None, False): "7ea7a562d02446d4", (None, True): "37dfabe558cc59fc"}
+STREETS = {("gb", False): "4c2306ebb0e82591", ("gb", True): "a1716cf9397b37f9",
+           (None, False): "7e93fc3285a615bd", (None, True): "768b9fd633b7bd95"}
 
 
 if __name__ == "__main__":

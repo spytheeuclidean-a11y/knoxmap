@@ -46,7 +46,14 @@ def audit(building, kind):
             if pair and all(pair) and pair[0] != pair[1]:
                 adj[pair[0]].add(pair[1])
                 adj[pair[1]].add(pair[0])
+        # The street door of a block of flats opens into the corridor or the
+        # lobby, not into somebody's living room.
+        from .layout.openings import _shared_rooms
+        shared = _shared_rooms(s)
         for door in s.doors:
+            a, b = (_room_at(s, *tile) for tile in door_sides(door))
+            if lvl == 0 and shared and (not a) != (not b) and (a or b) not in shared:
+                problems["street door into a flat"] += 1
             pair = door_pair(s, door)
             if not pair or not all(pair) or pair[0] == pair[1]:
                 continue

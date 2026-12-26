@@ -258,6 +258,22 @@ class ItalianStoreysAndExteriors(unittest.TestCase):
         self.assertEqual(_road_markings(feat, "road_medium", country="IT"), [("white", 0.0)])
         self.assertEqual(_road_markings(feat, "road_medium", country="US"), [("yellow", 0.0)])
 
+    def test_an_italian_square_is_laid_with_setts(self):
+        import os
+        import tempfile
+
+        import numpy as np
+        from PIL import Image
+
+        from generator import pz_colors as PZC
+        for region, want in (("it", PZC.SETTS), (None, PZC.PAVING)):
+            with tempfile.TemporaryDirectory() as out:
+                os.makedirs(os.path.join(out, "buildings"))
+                Image.new("RGB", (20, 20), PZC.PAVING).save(os.path.join(out, "m.bmp"))
+                yards.paint_paths(out, "m", [], np.zeros((20, 20), dtype=bool), region=region)
+                with Image.open(os.path.join(out, "m.bmp")) as im:
+                    self.assertEqual({c for _n, c in im.getcolors()}, {want}, region)
+
     def test_italian_alleys_place_bistro_sets_and_planters(self):
         import numpy as np
         from generator import pz_colors as PZC
@@ -279,6 +295,51 @@ class ItalianStoreysAndExteriors(unittest.TestCase):
         for x, y, *_ in lights:
             self.assertFalse(occupied[y * w + x])
             self.assertGreater(abs(x - 6) + abs(y - 12), 1)
+
+        # Both chairs of every set look at their table, along either wall.
+        step = {"N": (0, -1), "S": (0, 1), "W": (-1, 0), "E": (1, 0)}
+        tables = {(x, y) for x, y, *_, tile in lights if tile == yards.DECK_TABLE}
+        chairs = [(x, y, face) for x, y, *_, tile in lights
+                  for face, name in yards.DECK_CHAIRS.items() if name == tile]
+        self.assertEqual(len(chairs), 2 * len(tables))
+        for x, y, face in chairs:
+            self.assertIn((x + step[face][0], y + step[face][1]), tables, (x, y, face))
+
+    def test_cafe_sets_and_street_props_never_share_a_square(self):
+        import os
+        import tempfile
+
+        import numpy as np
+        from PIL import Image
+
+        from generator import pz_colors as PZC
+        size, sets, bins = 48, 0, 0
+        grid = "\n".join(",".join(["1"] * 12) for _ in range(12))
+        for at in range(12, 24):
+            with tempfile.TemporaryDirectory() as out:
+                os.makedirs(os.path.join(out, "buildings"))
+                ground = np.full((size, size, 3), PZC.PAVING_STONE, dtype=np.uint8)
+                veg = np.full((size, size, 3), PZC.VEG_NOTHING, dtype=np.uint8)
+                veg[at + 13, ::3] = PZC.BIN            # street bins the terrain put there
+                Image.fromarray(ground).save(os.path.join(out, "m.bmp"))
+                Image.fromarray(veg).save(os.path.join(out, "m_veg.bmp"))
+                with open(os.path.join(out, "buildings", "bar.tbx"), "w", encoding="utf-8") as f:
+                    f.write(f"<building><floor><rooms>\n{grid}\n</rooms>"
+                            '<object type="door" x="12" y="6" dir="W"/></floor></building>')
+                occupied = np.zeros((size, size), dtype=bool)
+                occupied[at:at + 12, at:at + 12] = True
+                rows = [{"kind": "restaurant", "file": "bar.tbx", "tile_x": at, "tile_y": at,
+                         "width": 12, "height": 12}]
+                lights = []
+                yards.paint_paths(out, "m", rows, occupied, lights=lights, region="it")
+                after = np.asarray(Image.open(os.path.join(out, "m_veg.bmp")))
+            furniture = [t for t in lights if t[3] == "Furniture"]
+            sets += sum(t[4] == yards.DECK_TABLE for t in furniture)
+            bins += int((after == PZC.BIN).all(axis=2).sum())
+            for x, y, *_ in furniture:
+                self.assertEqual(tuple(after[y, x]), PZC.VEG_NOTHING, (at, x, y))
+        self.assertGreater(sets, 0)
+        self.assertGreater(bins, 0)
 
 
 if __name__ == "__main__":

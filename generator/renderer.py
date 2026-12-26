@@ -996,6 +996,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
             "bridges": lifted.bridges,
             "monuments": lifted.monuments,
             "tiles": lifted.rows(),
+            "steeples": lifted.steeples,
         }
         cells_x, cells_y = proj.cell_grid()
         return RenderResult(
@@ -1067,7 +1068,7 @@ def render(features: Iterable[OSMFeature], south: float, west: float,
 
     knoxfiles.write(os.path.join(output_dir, f"{map_name}_structures.json"),
                     {"bridges": lifted.bridges, "monuments": lifted.monuments,
-                     "tiles": lifted.rows()})
+                     "tiles": lifted.rows(), "steeples": lifted.steeples})
     cells_x, cells_y = proj.cell_grid()
     if _write_geojson:
         knoxfiles.write(buildings_path, _buildings_geojson(building_feats, indoor_feats))

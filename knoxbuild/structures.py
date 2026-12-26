@@ -16,6 +16,9 @@ import knoxfiles
 from . import catalog as C
 
 CELL = 300
+CAMPANILE_SIDE = 3
+CAMPANILE_SHIFT = 3
+CAMPANILE_FLOOR = "floors_exterior_tilesandstone_01_7"
 
 
 def ru_monument_rows(rows: list) -> list:
@@ -44,8 +47,73 @@ def ru_monument_rows(rows: list) -> list:
     return out
 
 
+def campanile(cx: int, cy: int, storeys: int) -> list[tuple[int, int, int, str, str]]:
+    """An Italian bell tower round (cx, cy): four stone walls three squares
+    long, an arch in each side of the belfry and a low clay roof.
+
+    A wall stands on the west or north edge of its square, so the east and
+    south sides are on the squares just past the tower.
+    """
+    from .regional import it_house_styles
+
+    style = next(s for s in it_house_styles() if s["name"].startswith("it_pietra"))
+    wall, slopes = style["exterior"]["tiles"], style["roof"]["slopes"]["tiles"]
+    x0, y0, n = cx - 1, cy - 1, CAMPANILE_SIDE
+    rows = []
+    for z in range(storeys):
+        # The arch of BuildingEd's window cut-out 10: a hole in the wall, no window.
+        west, north = ((wall["WestWindow10"], wall["NorthWindow10"]) if z == storeys - 1
+                       else (wall["West"], wall["North"]))
+        for i in range(n):
+            mid = i == n // 2
+            for far in (0, n):
+                if far or i:          # the near corner is one piece, both ways
+                    rows.append((x0 + far, y0 + i, z, "Walls", west if mid else wall["West"]))
+                    rows.append((x0 + i, y0 + far, z, "Walls", north if mid else wall["North"]))
+        rows.append((x0, y0, z, "Walls", wall["NorthWest"]))
+        rows.append((x0 + n, y0 + n, z, "Walls", wall["SouthEast"]))
+        if z in (0, storeys - 1):     # the belfry's floor shows through its arches
+            rows += [(x0 + i, y0 + j, z, "Floor", CAMPANILE_FLOOR) for i in range(n) for j in range(n)]
+    names = (("OuterSlope30NW1", "Slope30N1", "OuterSlope30NE1"),
+             ("Slope30W1", "Peak30Quad2", "Slope30E1"),
+             ("OuterSlope30SW1", "Slope30S1", "OuterSlope30SE1"))
+    rows += [(x0 + i, y0 + j, storeys, "Roof", slopes[name])
+             for j, line in enumerate(names) for i, name in enumerate(line)]
+    return rows
+
+
+def campanile_squares(cx: int, cy: int) -> list[tuple[int, int]]:
+    return [(cx + dx, cy + dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]
+
+
+def italian_steeples(rows: list, steeples: list, occupied=None) -> list:
+    """Each mapped bell tower as a campanile in place of its concrete needle,
+    moved off the church it stands against by up to CAMPANILE_SHIFT squares.
+    One with no room even then stays as it was mapped."""
+    from generator.structures import BLOCK, PLINTH
+
+    def fits(x, y):
+        # The far walls stand on the squares past the tower.
+        return occupied is None or (
+            1 <= x < occupied.shape[1] - 2 and 1 <= y < occupied.shape[0] - 2
+            and not occupied[y - 1:y + 2, x - 1:x + 2].any())
+
+    raised, gone = [], set()
+    reach = range(-CAMPANILE_SHIFT, CAMPANILE_SHIFT + 1)
+    for cx, cy, storeys in steeples:
+        spots = [(dx * dx + dy * dy, cx + dx, cy + dy) for dx in reach for dy in reach
+                 if fits(cx + dx, cy + dy)]
+        if not spots:
+            continue
+        _far, tx, ty = min(spots)
+        gone.update(campanile_squares(cx, cy))
+        raised += [list(t) for t in campanile(tx, ty, storeys)]
+    return [r for r in rows if (r[0], r[1]) not in gone or r[4] not in (BLOCK, PLINTH)] + raised
+
+
 def build_structures(out_dir: str, map_name: str, bdir: str,
-                     ru_monuments: bool = False) -> tuple[list, dict]:
+                     ru_monuments: bool = False, region: str | None = None,
+                     occupied=None) -> tuple[list, dict]:
     from .world import Placement
 
     path = os.path.join(out_dir, f"{map_name}_structures.json")
@@ -55,6 +123,8 @@ def build_structures(out_dir: str, map_name: str, bdir: str,
     rows = data.get("tiles") or []
     if ru_monuments:
         rows = ru_monument_rows(rows)
+    if region == "it":
+        rows = italian_steeples(rows, data.get("steeples") or [], occupied)
     try:
         with open(os.path.join(out_dir, f"{map_name}_info.json"), encoding="utf-8") as f:
             info = json.load(f)

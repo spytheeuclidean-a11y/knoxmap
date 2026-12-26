@@ -1,5 +1,28 @@
 ## Unreleased
 
+- **Outdoor chairs face their table.** Cafe tables, porches, back yards and
+  chairs set out in pairs picked the wrong one of the four chair tiles.
+- **No bin, bench or bush on top of outdoor furniture.** Cafe tables on Italian
+  maps and the props round shops and flats did not look at each other's
+  squares.
+- **The street door of a block of flats opens into its corridor or a lobby.**
+  It used to go into whatever room faced the street, usually somebody's living
+  room. A lobby now runs from the street, or from the mapped entrance, to the
+  corridor; where one would leave no room for a flat, the door is at the end
+  of the corridor. Hotels use the corridor or reception. Extra doors follow
+  the same rule. **Maps with flats change.**
+- **Italian bell towers are stone campanili.** A church's steeple and a mapped
+  bell tower were stacks of concrete ramp blocks. On Italian maps they have
+  four stone walls, an arched belfry and a clay roof, and a church next to a
+  mapped bell tower no longer gets a second one. Generate the map again to
+  change a mapped tower; Build is enough for the rest.
+- **Italian squares are laid with grey stone setts**, not yellow sandstone slabs.
+- **Basement stairs are always against a wall, behind a wall and a door.**
+  Where no stairwell fitted, the flight came up as an open hole in the middle
+  of a room: about one house basement in five. Stairs can now stand along an
+  outside wall too, and the few houses with no place even then go without a
+  basement. The stairwell also keeps clear of the stairs up and of the lift
+  door, which it could wall across. **Maps with basements change.**
 - **One job at a time on a map.** Generate, Build or Compile asked for again
   while the same window was still working on that map ran both at once, writing
   the same files. The second is now refused, and a Stop meant for the first is

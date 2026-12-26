@@ -190,7 +190,8 @@ def pedestrian_context(out_dir, map_name, proj, occupied, hierarchy, road_weight
     if not os.path.isfile(path):
         return None
     ground = read_rgb(path, crop=occupied.shape)
-    pavement = same_colour(ground, colors.PALE_CONCRETE) | same_colour(ground, colors.PAVING)
+    pavement = (same_colour(ground, colors.PALE_CONCRETE) | same_colour(ground, colors.PAVING)
+                | same_colour(ground, colors.SETTS))
     asphalt = same_colour(ground, colors.MEDIUM_ASPHALT) | same_colour(ground, colors.DARKEST_ASPHALT)
     if hierarchy is None:
         street, service = asphalt, np.zeros_like(asphalt)

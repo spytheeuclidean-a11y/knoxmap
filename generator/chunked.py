@@ -394,6 +394,7 @@ def render_chunked(
     merged_bridges = 0
     merged_monuments = 0
     merged_tiles: list = []
+    merged_steeples: list = []
     seen_struct_tiles: set[tuple[int, int, int, str]] = set()
     pad = max(96, halo_tiles)
 
@@ -431,6 +432,7 @@ def render_chunked(
                 merged_bridges = int(ckpt.get("bridges", 0))
                 merged_monuments = int(ckpt.get("monuments", 0))
                 merged_tiles = list(ckpt.get("tiles", []))
+                merged_steeples = list(ckpt.get("steeples", []))
                 seen_struct_tiles = {
                     (int(r[0]), int(r[1]), int(r[2]), r[3])
                     for r in merged_tiles
@@ -468,6 +470,9 @@ def render_chunked(
         if st:
             merged_bridges += int(st.get("bridges", 0))
             merged_monuments += int(st.get("monuments", 0))
+            for sx, sy, storeys in st.get("steeples", []):
+                if x0 <= sx + hx0 < x1 and y0 <= sy + hy0 < y1:
+                    merged_steeples.append([sx + hx0, sy + hy0, storeys])
             for row in st.get("tiles", []):
                 rx, ry, rz, rlayer, rtile = row
                 gx = int(rx) + hx0
@@ -490,6 +495,7 @@ def render_chunked(
             "bridges": merged_bridges,
             "monuments": merged_monuments,
             "tiles": merged_tiles,
+            "steeples": merged_steeples,
         })
         _log.info("chunked %s: stitched chunk %d/%d (%d..%d, %d..%d)",
                   map_name, idx, total_chunks, x0, x1, y0, y1)
@@ -629,7 +635,7 @@ def render_chunked(
                     R._openings_geojson(gate_feats, buckets))
     knoxfiles.write(os.path.join(output_dir, f"{map_name}_structures.json"),
                     {"bridges": merged_bridges, "monuments": merged_monuments,
-                     "tiles": merged_tiles})
+                     "tiles": merged_tiles, "steeples": merged_steeples})
     knoxfiles.write(os.path.join(output_dir, f"{map_name}_places.json"),
                     R._places(place_feats, full_proj), ensure_ascii=False)
 

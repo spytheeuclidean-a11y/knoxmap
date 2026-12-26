@@ -117,6 +117,7 @@ class Plan:
     # (coords, width, category) decks left at the way's real angle: a bridge
     # off square over water is cut out of the ground and laid by renderer.
     decks: list = field(default_factory=list)
+    steeples: list = field(default_factory=list)   # [x, y, storeys] of mapped bell towers
     bridges: int = 0
     monuments: int = 0
 
@@ -988,7 +989,8 @@ def _tower(plan: Plan, shape, tags: dict) -> None:
         plan.put(cx, cy, height, "Floor", PLINTH)
     elif kind == "steeple":
         # A spire: the shaft, then one square that rises to a point over the
-        # roof it stands beside.
+        # roof it stands beside. Noted, for the build to raise its own kind.
+        plan.steeples.append([cx, cy, height])
         for z in range(body, height):
             plan.put(cx, cy, z, "Floor", BLOCK)
         plan.put(cx, cy, height, "Floor", PLINTH)
