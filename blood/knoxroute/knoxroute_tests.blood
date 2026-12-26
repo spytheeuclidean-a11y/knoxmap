@@ -73,7 +73,7 @@ test "box_any: dilates corner with radius 2" {
 }
 
 test "box_any: wire protocol round-trip via Stdio.Capture" {
-    provide { std.sys.Stdio.Capture, std.tasks.PoolTasks } {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.os.Libc, std.tasks.PoolTasks } {
         let inp = std.bytes.Bytes.new()
         inp.push_str("KBX1")
         inp.push_u32_le(3) // width
