@@ -279,10 +279,45 @@ def check(path: str, knoxlots: bool | None = None, flaws: bool = True) -> list[s
     return errs
 
 
+def _try_blood_validator(target_dir: str) -> int | None:
+    """Delegate directory validation to blood/validate_tbx when built (18x faster)."""
+    import json
+    import subprocess
+    import tempfile
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    exe = os.path.join(root, "blood", "validate_tbx", "validate_tbx.exe" if sys.platform == "win32" else "validate_tbx")
+    if not os.path.isfile(exe):
+        return None
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
+            json.dump({k: sorted(v) for k, v in sorted(CATEGORY_ENUMS.items())}, tf)
+            enums_path = tf.name
+        try:
+            from tools.compile_map import default_backend
+            cmd = [exe, "--catalog", enums_path]
+            if default_backend() != "rust":
+                cmd.append("--no-knoxlots")
+            cmd.append(target_dir)
+            proc = subprocess.run(cmd, check=False)
+            return proc.returncode
+        finally:
+            try:
+                os.unlink(enums_path)
+            except OSError:
+                pass
+    except OSError:
+        return None
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print(__doc__)
         return 2
+    if os.environ.get("KNOXMAP_VALIDATE_TBX") != "python":
+        rc = _try_blood_validator(argv[1])
+        if rc is not None:
+            return rc
     files = sorted(glob.glob(os.path.join(argv[1], "*.tbx")))
     if not files:
         print(f"no .tbx files in {argv[1]}")

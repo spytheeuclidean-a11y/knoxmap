@@ -1,0 +1,97 @@
+name: blood
+
+# Optional Blood (v0.0.23) native libraries & tools under blood/.
+# Builds with BLOOD_CPU=generic so binaries run on older non-AVX2 CPUs.
+on:
+  push:
+    paths: ["blood/**", ".github/workflows/blood.yml"]
+  pull_request:
+    paths: ["blood/**", ".github/workflows/blood.yml"]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  BLOOD_VERSION: "0.0.23"
+  BLOOD_CPU: "generic"
+
+jobs:
+  build:
+    name: blood (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {system: windows, os: windows-latest, dll: ".dll", prefix: "", exe: ".exe"}
+          - {system: linux,   os: ubuntu-latest,  dll: ".so",  prefix: "lib", exe: ""}
+          - {system: macos,   os: macos-latest,   dll: ".dylib", prefix: "lib", exe: ""}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LLVM (Windows)
+        if: matrix.system == 'windows'
+        run: |
+          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+            choco install llvm --no-progress -y
+            echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+          }
+
+      - name: Install LLVM (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+
+      - name: Install Blood (Windows)
+        if: matrix.system == 'windows'
+        run: |
+          $url = "https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1"
+          Invoke-WebRequest -Uri $url -OutFile install.ps1 -UseBasicParsing
+          pwsh -File install.ps1 -Version $env:BLOOD_VERSION -NoPathUpdate
+          echo "$env:LOCALAPPDATA\Programs\Blood\bin" >> $env:GITHUB_PATH
+
+      - name: Install Blood (Unix)
+        if: matrix.system != 'windows'
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check, lint, test, and build blood/validate_tbx
+        working-directory: blood/validate_tbx
+        run: |
+          blood check --all-errors
+          blood lint
+          blood test
+          blood build validate_tbx.main --release --opt 3 -o "validate_tbx${{ matrix.exe }}"
+
+      - name: Check, lint, test, and build blood/knoxroute
+        working-directory: blood/knoxroute
+        run: |
+          blood check --all-errors
+          blood lint
+          blood test
+          blood build knoxroute.main --release --opt 3 --lto thin -o "knoxroute_blood_cli${{ matrix.exe }}"
+          blood build knoxroute --emit cdylib --release --opt 3 -o "${{ matrix.prefix }}knoxroute_blood${{ matrix.dll }}"
+
+      - name: Check, lint, test, and build blood/octilinear
+        working-directory: blood/octilinear
+        run: |
+          blood check --all-errors
+          blood lint
+          blood test
+          blood build octilinear --emit cdylib --release --opt 3 -o "${{ matrix.prefix }}octilinear_blood${{ matrix.dll }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blood-${{ matrix.system }}
+          path: |
+            blood/validate_tbx/validate_tbx${{ matrix.exe }}
+            blood/knoxroute/knoxroute_blood_cli${{ matrix.exe }}
+            blood/knoxroute/${{ matrix.prefix }}knoxroute_blood${{ matrix.dll }}
+            blood/octilinear/${{ matrix.prefix }}octilinear_blood${{ matrix.dll }}
+          if-no-files-found: error

@@ -1,0 +1,727 @@
+namespace knoxroute
+
+@derive(Copy, Eq)
+priv struct RPiece {
+    sh: i32
+    count: i32
+}
+
+priv struct RMove {
+    pieces: Vec<RPiece>
+    nh: i32
+    nr: i32
+    sign: i32
+    cost: f64
+}
+
+priv struct RTables {
+    step_x: Vec<i32>
+    step_y: Vec<i32>
+    span: Vec<i32>
+    angle: Vec<f64>
+    length: Vec<f64>
+    slope: Vec<u64>
+    slope_cost: Vec<f64>
+    dir_penalty: Vec<f64>
+    share: f64
+    reverse: f64
+    bounds: Vec<f64>
+    swing: Vec<Vec<u8>>
+}
+
+priv struct RMoves {
+    sharp: Vec<Vec<RMove>>
+    curved_small: Vec<Vec<RMove>>
+    curved_wide: Vec<Vec<RMove>>
+}
+
+@derive(Copy, Eq)
+priv struct RState {
+    x: i32
+    y: i32
+    hd: i32
+    run: i32
+    last: i32
+}
+
+@derive(Copy)
+priv struct REntry {
+    f: f64
+    neg: f64
+    tick: u64
+    st: RState
+}
+
+@inline
+priv fn cmp_rf(a: f64, b: f64) -> i32 {
+    if a < b { -1 } else if b < a { 1 } else { 0 }
+}
+
+@inline
+priv fn rentry_lt(a: REntry, b: REntry) -> bool {
+    let c1 = cmp_rf(a.f, b.f)
+    if c1 != 0 { return c1 < 0 }
+    let c2 = cmp_rf(a.neg, b.neg)
+    if c2 != 0 { return c2 < 0 }
+    a.tick < b.tick
+}
+
+priv fn r_sift_up(mut h: Vec<REntry>, start: u64, pos_in: u64) {
+    let item = h[pos_in]
+    let pos = pos_in
+    while pos > start {
+        let parent = (pos - 1) >> 1
+        if rentry_lt(item, h[parent]) {
+            h[pos] = h[parent]
+            pos = parent
+        } else {
+            break
+        }
+    }
+    h[pos] = item
+}
+
+priv fn r_sift_down(mut h: Vec<REntry>, pos_in: u64) {
+    let end = h.len()
+    let start = pos_in
+    let item = h[pos_in]
+    let pos = pos_in
+    let child = 2 * pos + 1
+    while child < end {
+        let right = child + 1
+        if right < end && !rentry_lt(h[child], h[right]) {
+            child = right
+        }
+        h[pos] = h[child]
+        pos = child
+        child = 2 * pos + 1
+    }
+    h[pos] = item
+    r_sift_up(mut h, start, pos)
+}
+
+priv fn r_push(mut h: Vec<REntry>, e: REntry) {
+    h.push(e)
+    let n = h.len()
+    r_sift_up(mut h, 0, n - 1)
+}
+
+priv fn r_pop(mut h: Vec<REntry>) -> Option<REntry> {
+    if h.is_empty() {
+        return .None
+    }
+    let last = h.pop() ?? return .None
+    if h.is_empty() {
+        return .Some(last)
+    }
+    let first = h[0]
+    h[0] = last
+    r_sift_down(mut h, 0)
+    .Some(first)
+}
+
+@inline
+priv fn state_str_key(s: RState) -> str {
+    "${s.x},${s.y},${s.hd},${s.run},${s.last}"
+}
+
+@inline
+priv fn hcache_key(x: i32, y: i32, hd: i32, x0: i32, y0: i32) -> u64 {
+    let cx = (x - x0).to_u64()
+    let cy = (y - y0).to_u64()
+    (cx << 32) | (cy << 16) | ((hd + 1).to_u64())
+}
+
+@inline
+priv fn abs_f64_r(x: f64) -> f64 {
+    if x < 0.0 { -x } else { x }
+}
+
+@inline
+priv fn rem_euclid_i32(a: i32, b: i32) -> i32 {
+    let r = a % b
+    if r < 0 { r + b } else { r }
+}
+
+@inline
+priv fn bearing_deg(dx: f64, dy: f64) -> f64 {
+    let a = (std.f64.atan2(dy, dx) * 57.2957795130823208768) % 360.0
+    if a < 0.0 { a + 360.0 } else { a }
+}
+
+@inline
+priv fn adiff_deg(a: f64, b: f64) -> f64 {
+    let d = abs_f64_r(a - b) % 360.0
+    let inv = 360.0 - d
+    if d < inv { d } else { inv }
+}
+
+@inline
+priv fn notches_16(a: i32, b: i32) -> i32 {
+    let d1 = rem_euclid_i32(a - b, 16)
+    let d2 = rem_euclid_i32(b - a, 16)
+    if d1 < d2 { d1 } else { d2 }
+}
+
+priv fn abs_i32_r(x: i32) -> i32 {
+    if x < 0 { -x } else { x }
+}
+
+priv fn max_i32_r(a: i32, b: i32) -> i32 {
+    if a > b { a } else { b }
+}
+
+priv fn min_i32_r(a: i32, b: i32) -> i32 {
+    if a < b { a } else { b }
+}
+
+priv fn read_i32_rs(mut r: StreamReader) -> i32 needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
+    r.read_i32_le()?
+}
+
+priv fn read_i64_rs(mut r: StreamReader) -> i64 needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
+    let s = r.reserve_range(8)?
+    let v = r.buf.view_of()
+    let b0 = v[s].to_u64()
+    let b1 = v[s + 1].to_u64()
+    let b2 = v[s + 2].to_u64()
+    let b3 = v[s + 3].to_u64()
+    let b4 = v[s + 4].to_u64()
+    let b5 = v[s + 5].to_u64()
+    let b6 = v[s + 6].to_u64()
+    let b7 = v[s + 7].to_u64()
+    (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24) | (b4 << 32) | (b5 << 40) | (b6 << 48) | (b7 << 56)).to_i64()
+}
+
+priv fn read_f64_rs(mut r: StreamReader) -> f64 needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
+    std.f64.from_bits(read_i64_rs(mut r)?.to_u64())
+}
+
+priv fn read_moves_rs(mut r: StreamReader) -> Vec<RMove> needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
+    let n = read_i32_rs(mut r)?
+    let count: u64 = if n > 0 { n.to_u64() } else { 0 }
+    let out: Vec<RMove> = Vec.with_capacity<RMove>(count)
+    for _i in 0..count {
+        let np = read_i32_rs(mut r)?
+        let npc: u64 = if np > 0 { np.to_u64() } else { 0 }
+        let pieces: Vec<RPiece> = Vec.with_capacity<RPiece>(npc)
+        for _j in 0..npc {
+            let sh = read_i32_rs(mut r)?
+            let cnt = read_i32_rs(mut r)?
+            pieces.push(RPiece { sh, count: cnt })
+        }
+        let nh = read_i32_rs(mut r)?
+        let nr = read_i32_rs(mut r)?
+        let sign = read_i32_rs(mut r)?
+        let cost = read_f64_rs(mut r)?
+        out.push(RMove { pieces, nh, nr, sign, cost })
+    }
+    out
+}
+
+priv fn read_tables_rs(mut r: StreamReader) -> RTables needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
+    let step_x = Vec.filled<i32>(16, 0)
+    let step_y = Vec.filled<i32>(16, 0)
+    let span = Vec.filled<i32>(16, 0)
+    let angle = Vec.filled<f64>(16, 0.0)
+    let length = Vec.filled<f64>(16, 0.0)
+    let slope = Vec.filled<u64>(16, 0u64)
+    let slope_cost = Vec.filled<f64>(16, 0.0)
+    let dir_penalty = Vec.filled<f64>(16, 0.0)
+    for k in 0..16 {
+        let sx = read_i32_rs(mut r)?
+        let sy = read_i32_rs(mut r)?
+        step_x[k] = sx
+        step_y[k] = sy
+        span[k] = max_i32_r(abs_i32_r(sx), abs_i32_r(sy))
+        angle[k] = read_f64_rs(mut r)?
+        length[k] = read_f64_rs(mut r)?
+        let sl_i = read_i32_rs(mut r)?
+        let sl: u64 = if sl_i > 0 { sl_i.to_u64() } else { 0 }
+        slope[k] = sl
+        slope_cost[sl] = read_f64_rs(mut r)?
+        dir_penalty[sl] = read_f64_rs(mut r)?
+    }
+    let share = read_f64_rs(mut r)?
+    let reverse = read_f64_rs(mut r)?
+    let nb_i = read_i32_rs(mut r)?
+    let nb: u64 = if nb_i > 0 { nb_i.to_u64() } else { 0 }
+    let bounds: Vec<f64> = Vec.with_capacity<f64>(nb)
+    for _i in 0..nb {
+        bounds.push(read_f64_rs(mut r)?)
+    }
+    let swing: Vec<Vec<u8>> = Vec.with_capacity<Vec<u8>>(nb)
+    for _i in 0..nb {
+        let s = r.reserve_range(16)?
+        swing.push(r.buf.view_of()[s..s + 16].to_vec())
+    }
+    RTables { step_x, step_y, span, angle, length, slope, slope_cost, dir_penalty, share, reverse, bounds, swing }
+}
+
+priv fn compute_h(
+    t: RTables,
+    gx: i32,
+    gy: i32,
+    x0: i32,
+    y0: i32,
+    reach_short: f64,
+    reach_near: f64,
+    h_arrive: i32,
+    no_heading: i32,
+    lean: f64,
+    notch: f64,
+    mut hcache: Map<u64, f64>,
+    x: i32,
+    y: i32,
+    hd: i32,
+) -> f64 {
+    let key = hcache_key(x, y, hd, x0, y0)
+    match hcache.lookup(key) {
+        .Some(v) => return v,
+        .None => (),
+    }
+    let dx = (gx - x).to_f64()
+    let dy = (gy - y).to_f64()
+    let dist = std.f64.sqrt(dx * dx + dy * dy) - reach_short
+    if dist < 0.0 {
+        dist = 0.0
+    }
+    let out = if hd == -1 {
+        dist
+    } else {
+        let turns: i32 = 0
+        let adx = abs_f64_r(dx)
+        let ady = abs_f64_r(dy)
+        let mxy = if adx > ady { adx } else { ady }
+        if mxy > reach_near {
+            let a = bearing_deg(dx, dy)
+            let on_b = false
+            for bi in 0..t.bounds.len() {
+                if t.bounds[bi] == a {
+                    on_b = true
+                    break
+                }
+            }
+            if on_b {
+                let best_t: i32 = 16
+                let found = false
+                for b in 0..16 {
+                    if adiff_deg(t.angle[b], a) < 90.0 {
+                        let nt = notches_16(hd, b.to_i32())
+                        if nt < best_t {
+                            best_t = nt
+                            found = true
+                        }
+                    }
+                }
+                turns = if found { best_t } else { 0 }
+            } else {
+                let lo: u64 = 0
+                let hi: u64 = t.bounds.len()
+                while lo < hi {
+                    let mid = lo + (hi - lo) / 2
+                    if t.bounds[mid] <= a {
+                        lo = mid + 1
+                    } else {
+                        hi = mid
+                    }
+                }
+                let row = if lo == 0 { t.bounds.len() - 1 } else { lo - 1 }
+                turns = t.swing[row][hd.to_u64()].to_i32()
+            }
+        }
+        if h_arrive != no_heading {
+            let nt = notches_16(hd, h_arrive)
+            if nt > turns {
+                turns = nt
+            }
+        }
+        lean * (dist + notch * turns.to_f64())
+    }
+    hcache.insert(key, out)
+    out
+}
+
+pub fn run_road_search() needs { std.sys.Stdio } fails { ProtoError, std.sys.IoError } {
+    let r = StreamReader.new()
+    r.expect_magic("KRTE")?
+    let ver = read_i32_rs(mut r)?
+    if ver != 1 {
+        fail ProtoError { msg: "protocol version mismatch" }
+    }
+    let t = read_tables_rs(mut r)?
+    let inf = 1.0 / 0.0
+    let no_heading: i32 = (-2147483647 - 1)
+    let out = std.bytes.Bytes.new()
+
+    loop {
+        let _head = r.reserve_range(4) catch {
+            ProtoError { .. } => break,
+            std.sys.IoError { .. } => break,
+        }
+        let w = read_i32_rs(mut r)?
+        let h = read_i32_rs(mut r)?
+        let x0 = read_i32_rs(mut r)?
+        let y0 = read_i32_rs(mut r)?
+        let sx = read_i32_rs(mut r)?
+        let sy = read_i32_rs(mut r)?
+        let gx = read_i32_rs(mut r)?
+        let gy = read_i32_rs(mut r)?
+        let h_start = read_i32_rs(mut r)?
+        let h_arrive = read_i32_rs(mut r)?
+        let reach = read_i32_rs(mut r)?
+        let run_min = read_i32_rs(mut r)?
+        let cap = read_i32_rs(mut r)?
+        let end_run = read_i32_rs(mut r)?
+        let end_r = read_i32_rs(mut r)?
+        let road_w = read_i32_rs(mut r)?
+        let jog_end = read_i32_rs(mut r)?
+        let me = read_i32_rs(mut r)?
+        let n_stops_i = read_i32_rs(mut r)?
+        let n_stops: u64 = if n_stops_i > 0 { n_stops_i.to_u64() } else { 0 }
+        let stops_x: Vec<i32> = Vec.with_capacity<i32>(n_stops)
+        let stops_y: Vec<i32> = Vec.with_capacity<i32>(n_stops)
+        for _i in 0..n_stops {
+            stops_x.push(read_i32_rs(mut r)?)
+            stops_y.push(read_i32_rs(mut r)?)
+        }
+        let end_short = read_f64_rs(mut r)?
+        let lean = read_f64_rs(mut r)?
+        let beta = read_f64_rs(mut r)?
+        let limit = read_i64_rs(mut r)?
+        let trace_n = read_i32_rs(mut r)?
+
+        let sharp: Vec<Vec<RMove>> = []
+        let curved_small: Vec<Vec<RMove>> = []
+        let curved_wide: Vec<Vec<RMove>> = []
+        for _k in 0..16 {
+            sharp.push(read_moves_rs(mut r)?)
+            curved_small.push(read_moves_rs(mut r)?)
+            curved_wide.push(read_moves_rs(mut r)?)
+        }
+        let has_dens = read_i32_rs(mut r)? != 0
+        let has_occ = read_i32_rs(mut r)? != 0
+        let ncells_i = read_i32_rs(mut r)?
+        let ncells: u64 = if ncells_i > 0 { ncells_i.to_u64() } else { 0 }
+        let idx_v: Vec<i32> = Vec.with_capacity<i32>(ncells)
+        for _i in 0..ncells { idx_v.push(read_i32_rs(mut r)?) }
+        let weight_v: Vec<f64> = Vec.with_capacity<f64>(ncells)
+        for _i in 0..ncells { weight_v.push(read_f64_rs(mut r)?) }
+        let way_v: Vec<f64> = Vec.with_capacity<f64>(ncells)
+        for _i in 0..ncells { way_v.push(read_f64_rs(mut r)?) }
+        let dens_v: Vec<f64> = Vec.with_capacity<f64>(if has_dens { ncells } else { 0 })
+        if has_dens {
+            for _i in 0..ncells { dens_v.push(read_f64_rs(mut r)?) }
+        }
+        let occ_v: Vec<f64> = Vec.with_capacity<f64>(if has_occ { ncells } else { 0 })
+        if has_occ {
+            for _i in 0..ncells { occ_v.push(read_f64_rs(mut r)?) }
+        }
+        let ts = r.reserve_range(ncells)?
+        let turn_v = r.buf.view_of()[ts..ts + ncells].to_vec()
+        let run_v: Vec<i32> = Vec.with_capacity<i32>(ncells)
+        for _i in 0..ncells { run_v.push(read_i32_rs(mut r)?) }
+
+        let ntaken_i = read_i32_rs(mut r)?
+        let ntaken: u64 = if ntaken_i > 0 { ntaken_i.to_u64() } else { 0 }
+        let taken_idx: Vec<i32> = Vec.with_capacity<i32>(ntaken)
+        for _i in 0..ntaken { taken_idx.push(read_i32_rs(mut r)?) }
+        let taken_owner: Vec<i32> = Vec.with_capacity<i32>(ntaken)
+        for _i in 0..ntaken { taken_owner.push(read_i32_rs(mut r)?) }
+
+        let win = (w * h).to_u64()
+        let weight = Vec.filled<f64>(win, inf)
+        let way = Vec.filled<f64>(win, 0.0)
+        let dens = Vec.filled<f64>(if has_dens { win } else { 0 }, 0.0)
+        let occ = Vec.filled<f64>(if has_occ { win } else { 0 }, 0.0)
+        let turnable = Vec.filled<u8>(win, 0u8)
+        let run_here = Vec.filled<i32>(win, run_min)
+        for k in 0..ncells {
+            let i = idx_v[k].to_u64()
+            weight[i] = weight_v[k]
+            way[i] = way_v[k]
+            run_here[i] = run_v[k]
+            turnable[i] = turn_v[k]
+            if has_dens { dens[i] = dens_v[k] }
+            if has_occ { occ[i] = occ_v[k] }
+        }
+        let taken: Map<u64, i32> = Map.new()
+        for k in 0..ntaken {
+            taken.insert(taken_idx[k].to_u64(), taken_owner[k])
+        }
+
+        let reach_f = reach.to_f64()
+        let reach_short = reach_f * 1.4142135623730950488
+        let reach_near = reach_f + 2.0
+        let notch = t.share * beta
+        let turn_reach = (if jog_end > road_w { jog_end } else { road_w }).to_f64()
+        let hcache: Map<u64, f64> = Map.new()
+        let best: Map<str, f64> = Map.new()
+        let came: Map<str, RState> = Map.new()
+        let via_x: Map<str, Vec<i32>> = Map.new()
+        let via_y: Map<str, Vec<i32>> = Map.new()
+        let heap: Vec<REntry> = []
+        let tick: u64 = 0
+
+        let hd_start_lo: i32 = if h_start == no_heading { 0 } else { h_start }
+        let hd_start_hi: i32 = if h_start == no_heading { 16 } else { h_start + 1 }
+        let hd_i = hd_start_lo
+        while hd_i < hd_start_hi {
+            let st = RState { x: sx, y: sy, hd: hd_i, run: run_min - end_run, last: 0 }
+            best.insert(state_str_key(st), 0.0)
+            let f = compute_h(t, gx, gy, x0, y0, reach_short, reach_near, h_arrive, no_heading, lean, notch, mut hcache, st.x, st.y, st.hd)
+            heap.push(REntry { f, neg: -0.0, tick, st })
+            tick += 1
+            hd_i += 1
+        }
+        let hi_idx = heap.len() / 2
+        while hi_idx > 0 {
+            hi_idx -= 1
+            r_sift_down(mut heap, hi_idx)
+        }
+
+        let seen: i64 = 0
+        let found = false
+        let found_st = RState { x: sx, y: sy, hd: -1, run: 0, last: 0 }
+        let trace_f: Vec<f64> = []
+        let trace_c: Vec<f64> = []
+        let trace_s: Vec<RState> = []
+
+        while !heap.is_empty() {
+            let e = r_pop(mut heap) ?? break
+            let cost = -e.neg
+            let ek = state_str_key(e.st)
+            if cost > (best.lookup(ek) ?? inf) {
+                continue
+            }
+            let st = e.st
+            if trace_n > 0 {
+                trace_f.push(e.f)
+                trace_c.push(cost)
+                trace_s.push(st)
+                if trace_s.len().to_i32() >= trace_n {
+                    break
+                }
+            }
+            if st.hd == -1 {
+                found = true
+                found_st = st
+                break
+            }
+            let near_goal = max_i32_r(abs_i32_r(st.x - gx), abs_i32_r(st.y - gy)).to_f64() <= reach_f
+            if near_goal && (h_arrive == no_heading || h_arrive == st.hd) && st.run >= end_run && !(st.x == sx && st.y == sy) {
+                let done = RState { x: st.x, y: st.y, hd: -1, run: 0, last: 0 }
+                let dk = state_str_key(done)
+                let ddx = (st.x - gx).to_f64()
+                let ddy = (st.y - gy).to_f64()
+                let dc = cost + end_short * std.f64.sqrt(ddx * ddx + ddy * ddy)
+                if dc < (best.lookup(dk) ?? inf) {
+                    best.insert(dk.clone(), dc)
+                    came.insert(dk, st)
+                    r_push(mut heap, REntry { f: dc, neg: -dc, tick, st: done })
+                    tick += 1
+                }
+            }
+            seen += 1
+            if limit >= 0 && seen > limit {
+                break
+            }
+            let cur_idx = ((st.y - y0).to_u64()) * w.to_u64() + (st.x - x0).to_u64()
+            let need = run_here[cur_idx]
+            let nrun = st.run + t.span[st.hd.to_u64()]
+            if nrun > cap { nrun = cap }
+
+            let can_turn = false
+            if st.run >= need {
+                if turnable[cur_idx] != 0 {
+                    can_turn = true
+                } else {
+                    let dsx = (st.x - sx).to_f64()
+                    let dsy = (st.y - sy).to_f64()
+                    let dgx = (st.x - gx).to_f64()
+                    let dgy = (st.y - gy).to_f64()
+                    if std.f64.sqrt(dsx * dsx + dsy * dsy) <= turn_reach || std.f64.sqrt(dgx * dgx + dgy * dgy) <= turn_reach {
+                        can_turn = true
+                    } else {
+                        for si in 0..stops_x.len() {
+                            let qx = (st.x - stops_x[si]).to_f64()
+                            let qy = (st.y - stops_y[si]).to_f64()
+                            if std.f64.sqrt(qx * qx + qy * qy) <= turn_reach {
+                                can_turn = true
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+
+            let cand_moves: Vec<RMove> = [
+                RMove {
+                    pieces: [RPiece { sh: st.hd, count: 1 }],
+                    nh: st.hd,
+                    nr: nrun,
+                    sign: if nrun >= cap { 0 } else { st.last },
+                    cost: 0.0,
+                }
+            ]
+            if can_turn {
+                let is_short = st.run < 2 * need
+                let hdu = st.hd.to_u64()
+                for mi in 0..sharp[hdu].len() {
+                    let m = sharp[hdu][mi]
+                    let back = if is_short && st.last * m.sign < 0 { t.reverse } else { 0.0 }
+                    let pcs: Vec<RPiece> = Vec.with_capacity<RPiece>(m.pieces.len())
+                    for pi in 0..m.pieces.len() { pcs.push(m.pieces[pi]) }
+                    cand_moves.push(RMove { pieces: pcs, nh: m.nh, nr: m.nr, sign: m.sign, cost: m.cost + back })
+                }
+                let clist = if need <= run_min { curved_small[hdu] } else { curved_wide[hdu] }
+                for mi in 0..clist.len() {
+                    let m = clist[mi]
+                    let back = if is_short && st.last * m.sign < 0 { t.reverse } else { 0.0 }
+                    let pcs: Vec<RPiece> = Vec.with_capacity<RPiece>(m.pieces.len())
+                    for pi in 0..m.pieces.len() { pcs.push(m.pieces[pi]) }
+                    cand_moves.push(RMove { pieces: pcs, nh: m.nh, nr: m.nr, sign: m.sign, cost: m.cost + back })
+                }
+            }
+
+            for mi in 0..cand_moves.len() {
+                let m = cand_moves[mi]
+                let cx = st.x
+                let cy = st.y
+                let nc = cost + m.cost
+                let corners_x: Vec<i32> = []
+                let corners_y: Vec<i32> = []
+                let ok = true
+                for pi in 0..m.pieces.len() {
+                    if !ok { break }
+                    let pc = m.pieces[pi]
+                    let shu = pc.sh.to_u64()
+                    let dx = t.step_x[shu]
+                    let dy = t.step_y[shu]
+                    let ang = t.angle[shu]
+                    let sl = t.slope[shu]
+                    let ln = t.length[shu]
+                    let sc = t.slope_cost[sl]
+                    let dp = t.dir_penalty[sl]
+                    for _c in 0..pc.count {
+                        cx += dx
+                        cy += dy
+                        if cx < x0 || cy < y0 || cx >= x0 + w || cy >= y0 + h {
+                            ok = false
+                            break
+                        }
+                        let ci = ((cy - y0).to_u64()) * w.to_u64() + (cx - x0).to_u64()
+                        let wgt = weight[ci]
+                        if wgt == inf {
+                            ok = false
+                            break
+                        }
+                        let d = (ang - way[ci]) % 360.0
+                        if d < 0.0 { d += 360.0 }
+                        if d > 101.25 && 360.0 - d > 101.25 {
+                            ok = false
+                            break
+                        }
+                        match taken.lookup(ci) {
+                            .Some(owner) => {
+                                let e1 = abs_i32_r(cx - sx) + abs_i32_r(cy - sy)
+                                let e2 = abs_i32_r(cx - gx) + abs_i32_r(cy - gy)
+                                let ends = min_i32_r(e1, e2)
+                                if owner != me && ends > end_r {
+                                    ok = false
+                                    break
+                                }
+                            }
+                            .None => (),
+                        }
+                        nc += ln * sc * wgt
+                        if has_dens { nc += ln * dens[ci] * dp }
+                        if has_occ { nc += ln * occ[ci] }
+                        corners_x.push(cx)
+                        corners_y.push(cy)
+                    }
+                }
+                if !ok {
+                    continue
+                }
+                let ns = RState { x: cx, y: cy, hd: m.nh, run: m.nr, last: m.sign }
+                let nk = state_str_key(ns)
+                if nc < (best.lookup(nk) ?? inf) {
+                    best.insert(nk.clone(), nc)
+                    came.insert(nk.clone(), st)
+                    if corners_x.len() > 1 {
+                        let _px = corners_x.pop() ?? 0
+                        let _py = corners_y.pop() ?? 0
+                        via_x.insert(nk.clone(), corners_x)
+                        via_y.insert(nk, corners_y)
+                    } else {
+                        let _rx = via_x.remove(nk)
+                        let _ry = via_y.remove(nk)
+                    }
+                    let f = nc + compute_h(t, gx, gy, x0, y0, reach_short, reach_near, h_arrive, no_heading, lean, notch, mut hcache, cx, cy, m.nh)
+                    r_push(mut heap, REntry { f, neg: -nc, tick, st: ns })
+                    tick += 1
+                }
+            }
+        }
+
+        out.clear()
+        if trace_n > 0 {
+            out.push_u32_le(2u32)
+            out.push_u64_le(seen.to_u64())
+            out.push_u32_le(trace_s.len().to_u32())
+            for i in 0..trace_s.len() {
+                let ts_st = trace_s[i]
+                out.push_u64_le(std.f64.to_bits(trace_f[i]))
+                out.push_u64_le(std.f64.to_bits(trace_c[i]))
+                out.push_u32_le(ts_st.x.to_u32())
+                out.push_u32_le(ts_st.y.to_u32())
+                out.push_u32_le(ts_st.hd.to_u32())
+                out.push_u32_le(ts_st.run.to_u32())
+                out.push_u32_le(ts_st.last.to_u32())
+            }
+        } else if found {
+            let px: Vec<i32> = [found_st.x]
+            let py: Vec<i32> = [found_st.y]
+            let node = came.lookup(state_str_key(found_st)) ?? found_st
+            loop {
+                let nk = state_str_key(node)
+                match came.lookup(nk) {
+                    .None => break,
+                    .Some(prev) => {
+                        match (via_x.get_view(nk), via_y.get_view(nk)) {
+                            (.Some(vx), .Some(vy)) => {
+                                let vi = vx.len()
+                                while vi > 0 {
+                                    vi -= 1
+                                    px.push(vx[vi])
+                                    py.push(vy[vi])
+                                }
+                            }
+                            _ => (),
+                        }
+                        node = prev
+                        px.push(node.x)
+                        py.push(node.y)
+                        continue
+                    }
+                }
+            }
+            out.push_u32_le(1u32)
+            out.push_u64_le(seen.to_u64())
+            out.push_u32_le(px.len().to_u32())
+            let ri = px.len()
+            while ri > 0 {
+                ri -= 1
+                out.push_u32_le(px[ri].to_u32())
+                out.push_u32_le(py[ri].to_u32())
+            }
+        } else {
+            out.push_u32_le(0u32)
+            out.push_u64_le(seen.to_u64())
+            out.push_u32_le(0u32)
+        }
+        write_bytes(out.view_of())?
+        continue
+    }
+}

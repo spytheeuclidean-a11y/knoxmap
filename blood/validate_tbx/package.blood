@@ -1,0 +1,5 @@
+Package {
+    name: "validate_tbx"
+    entry: "validate_tbx.main"
+    toolchain: "0.0.23"
+}

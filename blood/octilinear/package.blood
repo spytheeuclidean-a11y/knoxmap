@@ -1,0 +1,6 @@
+Package {
+    name: "octilinear"
+    entry: "octilinear.main"
+    toolchain: "0.0.23"
+    ffi: Ffi { symbols: ["oct_solve", "oct_fit", "oct_simplify_dp", "oct_blur_2d"] }
+}

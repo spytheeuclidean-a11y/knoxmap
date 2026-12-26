@@ -1,0 +1,549 @@
+namespace validate_tbx
+
+pub struct CatalogEnums {
+    pub categories: Map<str, Set<str>>
+}
+
+pub fn CatalogEnums.new() -> CatalogEnums {
+    CatalogEnums { categories: Map.new() }
+}
+
+pub fn CatalogEnums.add(mut cat: CatalogEnums, category: str, enum_name: str) {
+    if cat.categories.get_view(category) is .Some(_) {
+        // Re-insert via remove + push to avoid aliasing
+        let existing = cat.categories.remove(category) ?? Set.new()
+        existing.insert(enum_name.clone())
+        cat.categories.insert(category.clone(), move existing)
+    } else {
+        let s: Set<str> = Set.new()
+        s.insert(enum_name.clone())
+        cat.categories.insert(category.clone(), move s)
+    }
+}
+
+pub fn CatalogEnums.has_category(cat: CatalogEnums, category: str) -> bool {
+    cat.categories.contains(category)
+}
+
+pub fn CatalogEnums.has_enum(cat: CatalogEnums, category: str, enum_name: str) -> bool {
+    match cat.categories.get_view(category) {
+        .Some(s) => s.contains(enum_name),
+        .None => false,
+    }
+}
+
+pub fn load_catalog_json(text: str) -> CatalogEnums fails { std.json.Bad } {
+    let bytes: [u8] = text
+    let cur = std.json.Cursor.new(bytes)
+    let cat = CatalogEnums.new()
+    loop {
+        match cur.next_field()? {
+            .None => break,
+            .Some(f) => {
+                let k = f.key_str()?
+                let arr = f.value
+                loop {
+                    match arr.next_elem()? {
+                        .None => break,
+                        .Some(ev) => {
+                            let name = ev.as_str()?
+                            cat.add(k, name)
+                            continue
+                        }
+                    }
+                }
+                continue
+            }
+        }
+    }
+    cat
+}
+
+pub fn valid_dir(s: str) -> bool {
+    s == "N" || s == "W"
+}
+
+pub fn valid_orient(s: str) -> bool {
+    s == "W" || s == "N" || s == "E" || s == "S"
+}
+
+pub fn valid_version(s: str) -> bool {
+    s == "1" || s == "2" || s == "3" || s == "4" || s == "5" || s == "6" || s == "7"
+}
+
+pub fn valid_roof_type(s: str) -> bool {
+    s == "FlatTop" || s == "SlopeW" || s == "SlopeN" || s == "SlopeE" || s == "SlopeS" ||
+    s == "PeakWE" || s == "PeakNS" || s == "Peak30WE" || s == "Peak30NS" || s == "Peak30Quad"
+}
+
+pub fn valid_roof_depth(s: str) -> bool {
+    s == "Zero" || s == "Point5" || s == "One" || s == "OnePoint5" || s == "Two" ||
+    s == "TwoPoint5" || s == "Three"
+}
+
+priv fn parse_i64_or(s: str, fallback: i64) -> i64 {
+    std.num.parse_i64(s.trim()) ?? fallback
+}
+
+priv fn is_ascii_digits(s: str) -> bool {
+    let b: [u8] = s
+    if b.is_empty() {
+        return false
+    }
+    for c in b {
+        if c < 48 || c > 57 {
+            return false
+        }
+    }
+    true
+}
+
+@derive(Copy, Eq, Show)
+priv struct BadInt {}
+
+priv fn split_csv_ints(text: str) -> Vec<i64> fails { BadInt } {
+    let out: Vec<i64> = []
+    let b: [u8] = text
+    let i: u64 = 0
+    loop {
+        // Skip whitespace and commas
+        while i < b.len() && (b[i] == 44 || b[i] == 32 || b[i] == 9 || b[i] == 10 || b[i] == 13) {
+            i += 1
+        }
+        if i >= b.len() {
+            break
+        }
+        let start = i
+        while i < b.len() && b[i] != 44 && b[i] != 32 && b[i] != 9 && b[i] != 10 && b[i] != 13 {
+            i += 1
+        }
+        let tok = std.text.from_utf8_slice(b[start..i]) catch {
+            _ => fail BadInt {}
+        }
+        let v = std.num.parse_i64(tok) catch {
+            _ => fail BadInt {}
+        }
+        out.push(v)
+        continue
+    }
+    out
+}
+
+priv fn check_ref(mut errs: Vec<str>, where: str, val: Option<view str>, max_entries: i64) {
+    match val {
+        .None => (),
+        .Some(v) => {
+            let n = parse_i64_or(v.to_owned(), -1)
+            if n < 0 || n > max_entries {
+                errs.push("$where: tile entry index $n out of range (have $max_entries)")
+            }
+        }
+    }
+}
+
+priv fn floor_has_pitched_roof(floor: Node) -> bool {
+    for o in floor.children {
+        if o.tag == "object" && o.attr_or("type", "") == "roof" && o.attr_or("RoofType", "") != "FlatTop" {
+            return true
+        }
+    }
+    false
+}
+
+@derive(Copy, Eq, Show)
+pub struct CheckOpts {
+    pub knoxlots: bool = true
+    pub flaws: bool = true
+}
+
+pub fn check_tbx_text(
+    text: str,
+    cat: CatalogEnums,
+    opts: CheckOpts,
+    is_basement_file: bool,
+) -> Vec<str> {
+    let basement = opts.knoxlots && is_basement_file
+    let flaws = opts.flaws
+    let root = parse_xml(text) catch {
+        e => {
+            return ["XML parse error: ${e.msg} (byte ${e.pos})"]
+        }
+    }
+
+    if root.tag != "building" {
+        return ["root is <${root.tag}>, expected <building>"]
+    }
+
+    let errs: Vec<str> = []
+
+    match root.attr("version") {
+        .Some(v) => {
+            let vs = v.to_owned()
+            if !valid_version(vs) {
+                errs.push("version='$vs' outside 1..7")
+            }
+        }
+        .None => errs.push("version=None outside 1..7"),
+    }
+
+    let w = parse_i64_or(root.attr_or("width", "0"), 0)
+    let h = parse_i64_or(root.attr_or("height", "0"), 0)
+    let max_dim: i64 = 300
+    if w < 1 || h < 1 || w > max_dim || h > max_dim {
+        errs.push("size ${w}x${h} outside 1..$max_dim")
+    }
+
+    let entry_idxs = root.children_named("tile_entry")
+    let furn_idxs = root.children_named("furniture")
+    let room_idxs = root.children_named("room")
+    let floor_idxs = root.children_named("floor")
+
+    let num_entries = entry_idxs.len().to_i64()
+    let num_furn = furn_idxs.len().to_i64()
+    let num_rooms = room_idxs.len().to_i64()
+
+    let entry_cats: Vec<str> = []
+    for i in 0..entry_idxs.len() {
+        let e_idx = entry_idxs[i]
+        let e = root.children[e_idx]
+        let c_name = e.attr_or("category", "")
+        entry_cats.push(c_name.clone())
+        let disp = i + 1
+        if !cat.has_category(c_name) {
+            errs.push("tile_entry $disp: unknown category '$c_name'")
+            continue
+        }
+        for t in e.children {
+            if t.tag != "tile" {
+                continue
+            }
+            let en = t.attr_or("enum", "")
+            if !cat.has_enum(c_name, en) {
+                errs.push("tile_entry $disp ($c_name): bad enum '$en'")
+            }
+            if t.attr_or("tile", "").is_empty() {
+                errs.push("tile_entry $disp ($c_name): empty tile name")
+            }
+        }
+    }
+
+    for i in 0..furn_idxs.len() {
+        let f_idx = furn_idxs[i]
+        let f = root.children[f_idx]
+        for e in f.children {
+            if e.tag != "entry" {
+                continue
+            }
+            let orient = e.attr_or("orient", "")
+            if !valid_orient(orient) {
+                errs.push("furniture $i: bad orient '$orient'")
+            }
+            for t in e.children {
+                if t.tag != "tile" {
+                    continue
+                }
+                let tx = parse_i64_or(t.attr_or("x", "-1"), -1)
+                let ty = parse_i64_or(t.attr_or("y", "-1"), -1)
+                if tx < 0 || ty < 0 {
+                    errs.push("furniture $i: negative tile offset")
+                }
+            }
+        }
+    }
+
+    let bldg_attrs = [
+        "ExteriorWall", "ExteriorWallTrim", "Door", "DoorFrame",
+        "Window", "Curtains", "Shutters", "Stairs", "RoofCap",
+        "RoofSlope", "RoofTop", "GrimeWall",
+    ]
+    for a in bldg_attrs {
+        check_ref(mut errs, "building/$a", root.attr(a), num_entries)
+    }
+
+    let room_attrs = [
+        "InteriorWall", "InteriorWallTrim", "Floor",
+        "GrimeFloor", "GrimeWall", "Ceiling",
+    ]
+    for i in 0..room_idxs.len() {
+        let r_idx = room_idxs[i]
+        let r = root.children[r_idx]
+        for a in room_attrs {
+            check_ref(mut errs, "room $i/$a", r.attr(a), num_entries)
+        }
+        if r.attr_or("InternalName", "").is_empty() {
+            errs.push("room $i: missing InternalName")
+        }
+        let col_raw = r.attr_or("Color", "")
+        let col_parts = col_raw.trim().split(" ")
+        let col_ok = col_parts.len() == 3 &&
+            is_ascii_digits(col_parts[0]) &&
+            is_ascii_digits(col_parts[1]) &&
+            is_ascii_digits(col_parts[2])
+        if !col_ok {
+            errs.push("room $i: bad Color '$col_raw'")
+        }
+    }
+
+    if floor_idxs.is_empty() {
+        errs.push("missing <floor>")
+        return errs
+    }
+
+    let num_user_tiles: i64 = match root.child("user_tiles") {
+        .Some(ut) => {
+            let cnt: i64 = 0
+            for t in ut.children {
+                if t.tag == "tile" {
+                    cnt += 1
+                }
+            }
+            cnt
+        }
+        .None => 0,
+    }
+
+    let num_floors = floor_idxs.len()
+    let pitched = if num_floors >= 2 {
+        floor_has_pitched_roof(root.children[floor_idxs[num_floors - 2]])
+    } else {
+        false
+    }
+    let top_storey: i64 = num_floors.to_i64() - (if pitched { 3 } else { 2 })
+
+    for level in 0..num_floors {
+        let f_idx = floor_idxs[level]
+        let floor = root.children[f_idx]
+        let level_i = level.to_i64()
+        let where = "floor $level"
+
+        for o in floor.children {
+            if o.tag != "object" {
+                continue
+            }
+            let typ = o.attr_or("type", "")
+            let x = parse_i64_or(o.attr_or("x", "-1"), -1)
+            let y = parse_i64_or(o.attr_or("y", "-1"), -1)
+            if x < 0 || x > w || y < 0 || y > h {
+                errs.push("$where: $typ at ($x,$y) outside 0..$w,0..$h")
+            }
+            if typ == "door" || typ == "window" || typ == "stairs" {
+                let d = o.attr_or("dir", "")
+                if !valid_dir(d) {
+                    errs.push("$where: $typ bad dir '$d'")
+                }
+                check_ref(mut errs, "$where $typ/Tile", o.attr("Tile"), num_entries)
+                check_ref(mut errs, "$where $typ/FrameTile", o.attr("FrameTile"), num_entries)
+                check_ref(mut errs, "$where $typ/CurtainsTile", o.attr("CurtainsTile"), num_entries)
+                check_ref(mut errs, "$where $typ/ShuttersTile", o.attr("ShuttersTile"), num_entries)
+            }
+            if typ == "stairs" {
+                let d = o.attr_or("dir", "")
+                if d == "N" && y + 5 > h + 1 {
+                    errs.push("$where: stairs at ($x,$y) run off the south edge")
+                }
+                if d == "W" && x + 5 > w + 1 {
+                    errs.push("$where: stairs at ($x,$y) run off the east edge")
+                }
+                if level_i >= num_floors.to_i64() - 2 && !basement {
+                    errs.push("$where: stairs on the top storey lead nowhere")
+                }
+            } else if typ == "furniture" {
+                let idx = parse_i64_or(o.attr_or("FurnitureTiles", "-1"), -1)
+                if idx < 0 || idx >= num_furn {
+                    errs.push("$where: furniture index $idx out of range (have $num_furn)")
+                }
+                let orient = o.attr_or("orient", "")
+                if !valid_orient(orient) {
+                    errs.push("$where: furniture bad orient '$orient'")
+                }
+            } else if typ == "roof" {
+                let rtype = o.attr_or("RoofType", "")
+                let rdepth = o.attr_or("Depth", "")
+                let parapet = rtype == "FlatTop" && rdepth == "Point5"
+                if parapet {
+                    if level_i != top_storey + 1 {
+                        errs.push("$where: parapet on floor $level, expected the roof floor ${top_storey + 1}")
+                    }
+                } else if rtype == "FlatTop" {
+                    if level_i > top_storey {
+                        errs.push("$where: flat roof on floor $level, above the top storey $top_storey")
+                    }
+                } else if level_i != top_storey + 1 {
+                    errs.push("$where: $rtype roof on floor $level, expected ${top_storey + 1}")
+                }
+                if rtype == "FlatTop" && rdepth != "Three" && rdepth != "Point5" {
+                    errs.push("$where: flat roof Depth '$rdepth' compiles to no roof - use Three")
+                }
+                if !valid_roof_type(rtype) {
+                    errs.push("$where: roof bad RoofType '$rtype'")
+                }
+                if !valid_roof_depth(rdepth) {
+                    errs.push("$where: roof bad Depth '$rdepth'")
+                }
+                check_ref(mut errs, "$where roof/CapTiles", o.attr("CapTiles"), num_entries)
+                check_ref(mut errs, "$where roof/SlopeTiles", o.attr("SlopeTiles"), num_entries)
+                check_ref(mut errs, "$where roof/TopTiles", o.attr("TopTiles"), num_entries)
+                let cap_attrs = ["cappedW", "cappedN", "cappedE", "cappedS"]
+                for ca in cap_attrs {
+                    let cv = o.attr_or(ca, "")
+                    if cv != "true" && cv != "false" {
+                        errs.push("$where: roof bad $ca='$cv'")
+                    }
+                }
+                let rw = parse_i64_or(o.attr_or("width", "0"), 0)
+                let rh = parse_i64_or(o.attr_or("height", "0"), 0)
+                if rw <= 0 || rh <= 0 || x + rw > w || y + rh > h {
+                    errs.push("$where: roof ${rw}x${rh} at ($x,$y) does not fit ${w}x${h}")
+                }
+            } else if typ == "wall" {
+                let length = parse_i64_or(o.attr_or("length", "0"), 0)
+                let d = o.attr_or("dir", "")
+                if !valid_dir(d) {
+                    errs.push("$where: wall bad dir '$d'")
+                }
+                if length < 1 || length > max_dim {
+                    errs.push("$where: wall length $length")
+                } else {
+                    let end = if d == "W" { x + length } else { y + length }
+                    let lim = if d == "W" { w + 1 } else { h + 1 }
+                    if end > lim {
+                        errs.push("$where: wall of $length at ($x,$y) runs off the building")
+                    }
+                }
+                check_ref(mut errs, "$where wall/Tile", o.attr("Tile"), num_entries)
+                let tn = parse_i64_or(o.attr_or("Tile", "0"), 0)
+                if tn > 0 && tn <= num_entries {
+                    let got = entry_cats[(tn - 1).to_u64()]
+                    if got != "exterior_walls" {
+                        errs.push("$where: wall Tile is $got, not exterior_walls")
+                    }
+                }
+                check_ref(mut errs, "$where wall/InteriorTile", o.attr("InteriorTile"), num_entries)
+                let itn = parse_i64_or(o.attr_or("InteriorTile", "0"), 0)
+                if itn > 0 && itn <= num_entries {
+                    let got = entry_cats[(itn - 1).to_u64()]
+                    if got != "interior_walls" {
+                        errs.push("$where: wall InteriorTile is $got, not interior_walls")
+                    }
+                }
+            } else if typ == "hole" && opts.knoxlots {
+                // Allowed by KnoxMap's knoxlots compiler
+            } else if typ != "door" && typ != "window" && typ != "stairs" {
+                errs.push("$where: unknown object type '$typ'")
+            }
+        }
+
+        // User tiles layers
+        let expected_tiles = (w + 1) * (h + 1)
+        for layer in floor.children {
+            if layer.tag != "tiles" {
+                continue
+            }
+            let lname = layer.attr_or("layer", "")
+            let vals = split_csv_ints(layer.text) catch {
+                BadInt {} => {
+                    errs.push("$where: <tiles $lname> has invalid integer")
+                    continue
+                }
+            }
+            if vals.len().to_i64() != expected_tiles {
+                errs.push("$where: <tiles $lname> has ${vals.len()} values, expected $expected_tiles")
+            }
+            for v in vals {
+                if v < 0 || v > num_user_tiles {
+                    errs.push("$where: <tiles $lname> index out of range")
+                    break
+                }
+            }
+        }
+
+        // Rooms grid
+        match floor.child("rooms") {
+            .None => {
+                errs.push("$where: missing or empty <rooms>")
+                continue
+            }
+            .Some(grid) => {
+                if grid.text.trim().is_empty() {
+                    errs.push("$where: missing or empty <rooms>")
+                    continue
+                }
+                let cells = split_csv_ints(grid.text) catch {
+                    BadInt {} => {
+                        errs.push("$where: <rooms> has invalid integer")
+                        continue
+                    }
+                }
+                let expected_rooms = w * h
+                if cells.len().to_i64() != expected_rooms {
+                    errs.push("$where: <rooms> has ${cells.len()} values, expected $expected_rooms")
+                }
+                for n in cells {
+                    if n < 0 || n > num_rooms {
+                        errs.push("$where: <rooms> index $n out of range (have $num_rooms rooms)")
+                        break
+                    }
+                }
+                if flaws && cells.len().to_i64() == expected_rooms {
+                    for o in floor.children {
+                        if o.tag != "object" || o.attr_or("type", "") != "furniture" {
+                            continue
+                        }
+                        let fx = parse_i64_or(o.attr_or("x", "-1"), -1)
+                        let fy = parse_i64_or(o.attr_or("y", "-1"), -1)
+                        let idx = parse_i64_or(o.attr_or("FurnitureTiles", "-1"), -1)
+                        if fx < 0 || fx >= w || fy < 0 || fy >= h || idx < 0 || idx >= num_furn {
+                            continue
+                        }
+                        let room = cells[(fy * w + fx).to_u64()]
+                        if room == 0 {
+                            continue
+                        }
+                        let orient = o.attr_or("orient", "")
+                        let furn_node = root.children[furn_idxs[idx.to_u64()]]
+                        for fe in furn_node.children {
+                            if fe.tag != "entry" || fe.attr_or("orient", "") != orient {
+                                continue
+                            }
+                            for ft in fe.children {
+                                if ft.tag != "tile" {
+                                    continue
+                                }
+                                let tx = fx + parse_i64_or(ft.attr_or("x", "0"), 0)
+                                let ty = fy + parse_i64_or(ft.attr_or("y", "0"), 0)
+                                let out_of_bounds = tx < 0 || tx >= w || ty < 0 || ty >= h
+                                let wrong_room = if out_of_bounds {
+                                    true
+                                } else {
+                                    cells[(ty * w + tx).to_u64()] != room
+                                }
+                                if wrong_room {
+                                    let tname = ft.attr_or("name", "")
+                                    errs.push("$where: furniture $tname at ($fx,$fy) reaches outside its room")
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    errs
+}
+
+pub fn check_tbx_file(
+    path: str,
+    cat: CatalogEnums,
+    opts: CheckOpts,
+) -> Vec<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => {
+            return ["IO error reading $path"]
+        }
+        std.Malformed { .. } => {
+            return ["UTF-8 error reading $path"]
+        }
+    }
+    check_tbx_text(text, cat, opts, path.ends_with("_bsmt.tbx"))
+}

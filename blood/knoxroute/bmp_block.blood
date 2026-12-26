@@ -1,0 +1,108 @@
+namespace knoxroute
+
+priv fn u32_le_at(buf: [u8], o: u64) -> u32 {
+    let b0 = buf[o].to_u32()
+    let b1 = buf[o + 1].to_u32()
+    let b2 = buf[o + 2].to_u32()
+    let b3 = buf[o + 3].to_u32()
+    b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+}
+
+priv fn u64_le_at(buf: [u8], o: u64) -> u64 {
+    let lo = u32_le_at(buf, o).to_u64()
+    let hi = u32_le_at(buf, o + 4).to_u64()
+    lo | (hi << 32)
+}
+
+@overflow(wrap)
+pub fn write_bmp_block(
+    path: str,
+    header_size: u64,
+    stride: u64,
+    bmp_height: u32,
+    bpp: u32,
+    x0: u32,
+    y0: u32,
+    bw: u32,
+    bh: u32,
+    pixels: [u8],
+) -> bool needs { std.sys.Fs, std.os.Libc } {
+    let fd: std.os.Fd = std.sys.Fs.open(path, .ReadWrite) catch {
+        std.sys.IoError { .. } => {
+            return false
+        }
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+
+    let row_bytes = bw.to_u64() * bpp.to_u64()
+    let bgr_row = if bpp == 3 { Vec.filled<u8>(row_bytes, 0u8) } else { [] }
+    let ok = true
+    for dy in 0..bh.to_u64() {
+        let bmp_y = bmp_height.to_u64() - 1 - (y0.to_u64() + dy)
+        let pos = header_size + bmp_y * stride + x0.to_u64() * bpp.to_u64()
+        let src_off = dy * row_bytes
+        if bpp == 3 {
+            let p: u64 = 0
+            while p + 2 < row_bytes {
+                bgr_row[p] = pixels[src_off + p + 2]
+                bgr_row[p + 1] = pixels[src_off + p + 1]
+                bgr_row[p + 2] = pixels[src_off + p]
+                p += 3
+            }
+            let _w = std.os.Fd.pwrite(fd, bgr_row, pos) catch {
+                std.os.Errno { .. } => {
+                    ok = false
+                    break
+                }
+            }
+        } else {
+            let _w = std.os.Fd.pwrite(fd, pixels[src_off..src_off + row_bytes], pos) catch {
+                std.os.Errno { .. } => {
+                    ok = false
+                    break
+                }
+            }
+        }
+    }
+    ok
+}
+
+pub fn run_bmp_block() needs { std.sys.Stdio, std.sys.Fs, std.os.Libc } fails { ProtoError, std.sys.IoError } {
+    let r = StreamReader.new()
+    let reply = std.bytes.Bytes.with_capacity(5)
+    loop {
+        let hs = r.reserve_range(48) catch {
+            ProtoError { .. } => break,
+            std.sys.IoError { .. } => break,
+        }
+        let hv = r.buf.view_of()
+        if hv[hs] != 75u8 || hv[hs + 1] != 66u8 || hv[hs + 2] != 66u8 || hv[hs + 3] != 49u8 {
+            fail ProtoError { msg: "bad magic, expected KBB1" }
+        }
+        let path_len = u32_le_at(hv, hs + 4).to_u64()
+        let header_size = u64_le_at(hv, hs + 8)
+        let stride = u64_le_at(hv, hs + 16)
+        let bmp_height = u32_le_at(hv, hs + 24)
+        let bpp = u32_le_at(hv, hs + 28)
+        let x0 = u32_le_at(hv, hs + 32)
+        let y0 = u32_le_at(hv, hs + 36)
+        let bw = u32_le_at(hv, hs + 40)
+        let bh = u32_le_at(hv, hs + 44)
+
+        let ps = r.reserve_range(path_len)?
+        let path = std.text.from_utf8_slice(r.buf.view_of()[ps..ps + path_len]) catch {
+            std.Malformed { .. } => fail ProtoError { msg: "invalid UTF-8 path" }
+        }
+        let data_len = bw.to_u64() * bh.to_u64() * bpp.to_u64()
+        let ds = r.reserve_range(data_len)?
+        let ok = write_bmp_block(
+            path, header_size, stride, bmp_height, bpp, x0, y0, bw, bh,
+            r.buf.view_of()[ds..ds + data_len],
+        )
+        reply.clear()
+        reply.push_str("KBB1")
+        reply.push_byte(if ok { 1u8 } else { 0u8 })
+        write_bytes(reply.view_of())?
+        continue
+    }
+}

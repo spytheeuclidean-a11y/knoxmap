@@ -1,0 +1,152 @@
+namespace knoxroute
+
+test "woodland: scrub precedes water and empty forest shades" {
+    let colours: [Rgb; 8] = [
+        Rgb { r: 1, g: 1, b: 1 }, // water
+        Rgb { r: 2, g: 2, b: 2 }, // medium
+        Rgb { r: 3, g: 3, b: 3 }, // light
+        Rgb { r: 4, g: 4, b: 4 }, // dark
+        Rgb { r: 5, g: 5, b: 5 }, // scrub
+        Rgb { r: 0, g: 0, b: 0 }, // edge (= nothing)
+        Rgb { r: 7, g: 7, b: 7 }, // inside
+        Rgb { r: 0, g: 0, b: 0 }, // nothing
+    ]
+    let buf: Vec<u8> = [
+        // veg (12 bytes)
+        9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+        // land (12 bytes)
+        1, 1, 1, 2, 2, 2, 3, 3, 3, 8, 8, 8,
+        // masks (12 bytes): forest, eroded, scrub
+        1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 0,
+    ]
+    paint_woodland_inplace(mut buf, 0, 12, 24, 4, colours)
+    assert buf.items.slice(0, 12) == [5, 5, 5, 5, 5, 5, 7, 7, 7, 7, 7, 7]
+    assert buf.items.slice(12, 24) == [1, 1, 1, 2, 2, 2, 4, 4, 4, 8, 8, 8]
+}
+
+test "clear_road_veg: clears only veg on road pixels" {
+    let road: Vec<u32> = [pack_rgb_at([10, 10, 10], 0), pack_rgb_at([20, 20, 20], 0)]
+    let veg_pal: Vec<u32> = [pack_rgb_at([1, 2, 3], 0), pack_rgb_at([4, 5, 6], 0)]
+    let buf: Vec<u8> = [
+        // veg (12 bytes)
+        1, 2, 3, // on road + veg -> cleared
+        9, 9, 9, // on road + non-veg -> kept
+        4, 5, 6, // off road + veg -> kept
+        1, 2, 3, // on road2 + veg -> cleared
+        // land (12 bytes)
+        10, 10, 10,
+        10, 10, 10,
+        99, 99, 99,
+        20, 20, 20,
+    ]
+    clear_road_veg_inplace(mut buf, 0, 12, 4, road, veg_pal, 0, 0, 0)
+    assert buf.items.slice(0, 12) == [0, 0, 0, 9, 9, 9, 4, 5, 6, 0, 0, 0]
+}
+
+test "box_any: dilates single pixel with radius 1" {
+    provide { std.tasks.PoolTasks } {
+        let mask = Vec.filled<u8>(25, 0u8)
+        mask[2 * 5 + 2] = 1u8
+        let out = dilate_box(mask, 5, 5, 1)
+        assert out == [
+            0, 0, 0, 0, 0,
+            0, 1, 1, 1, 0,
+            0, 1, 1, 1, 0,
+            0, 1, 1, 1, 0,
+            0, 0, 0, 0, 0,
+        ]
+    }
+}
+
+test "box_any: dilates corner with radius 2" {
+    provide { std.tasks.PoolTasks } {
+        let mask = Vec.filled<u8>(16, 0u8)
+        mask[0] = 255u8
+        let out = dilate_box(mask, 4, 4, 2)
+        assert out == [
+            1, 1, 1, 0,
+            1, 1, 1, 0,
+            1, 1, 1, 0,
+            0, 0, 0, 0,
+        ]
+    }
+}
+
+test "box_any: wire protocol round-trip via Stdio.Capture" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.os.Libc, std.tasks.PoolTasks } {
+        let inp = std.bytes.Bytes.new()
+        inp.push_str("KBX1")
+        inp.push_u32_le(3) // width
+        inp.push_u32_le(3) // height
+        inp.push_u32_le(1) // radius
+        inp.push_bytes([0, 0, 0, 0, 1, 0, 0, 0, 0])
+        std.sys.Stdio.Capture.feed(inp.view_of())
+        let rc = run_mode(["--box-any"])
+        assert rc == 0
+        let out = std.sys.Stdio.Capture.stdout_bytes()
+        assert out == [75, 66, 88, 49, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    }
+}
+
+test "footprints: place clean rect and reject overlap" {
+    let st = FootprintState.new(40, 40, false, [], Vec.filled<u8>(1600, 0u8), true, Vec.filled<u8>(1600, 0u8))
+    let r1 = st.place_mask(10, 10, 8, 6, 3.0, true, [])
+    assert r1 is .Ok { fx0: 10, fy0: 10, fw: 8, fh: 6, ox: 0, oy: 0, full_rect: true, .. }
+    let r2 = st.place_mask(10, 10, 8, 6, 3.0, true, [])
+    assert r2 is .Taken
+}
+
+test "footprints: nudge off road" {
+    let avoid = Vec.filled<u8>(3600, 0u8)
+    for y in 20..24 {
+        for x in 0..60 {
+            avoid[y * 60 + x] = 2u8
+        }
+    }
+    let st = FootprintState.new(60, 60, true, move avoid, Vec.filled<u8>(3600, 0u8), false, [])
+    let r = st.place_mask(20, 18, 8, 6, 3.0, true, [])
+    assert r is .Ok { fx0: 20, fy0: 14, fw: 8, fh: 6, ox: 0, oy: -4, .. }
+}
+
+test "footprints: hug keeps largest component" {
+    let mask = Vec.filled<u8>(48, 0u8)
+    for y in 0..2 {
+        for x in 0..2 {
+            mask[y * 8 + x] = 1u8
+        }
+    }
+    for y in 1..6 {
+        for x in 4..8 {
+            mask[y * 8 + x] = 1u8
+        }
+    }
+    let hr = hug_mask(mask, 8, 6, 10, 20, 24)
+    assert hr.w == 4 && hr.h == 5 && hr.x0 == 14 && hr.y0 == 21 && hr.count == 20
+}
+
+test "footprints: clear_box trims lot overlap" {
+    let mask = Vec.filled<u8>(100, 1u8)
+    let blocked = Vec.filled<u8>(100, 0u8)
+    for y in 0..4 {
+        for x in 0..4 {
+            blocked[y * 10 + x] = 1u8
+        }
+    }
+    let b = clear_box(mask, blocked, 10, 10)
+    assert (b.1 - b.0) * (b.3 - b.2) == 60
+}
+
+test "rails: no path and negative tile origin" {
+    let actions: Vec<Vec<RailAction>> = []
+    for _k in 0..9 {
+        actions.push([])
+    }
+    actions[rail_heading_key(1, 0)].push(RailAction { index: 0, ex: -1, ey: 2, dx: 6, dy: 0, ohx: 1, ohy: 0 })
+    let guide = RailGuide { x0: -2, y0: 0, width: 9, height: 4, pixels: Vec.filled<u8>(36, 0u8) }
+    let start = RailState { x: -1, y: 2, hx: 1, hy: 0 }
+    let res = rail_search(guide, actions, start, 11.0, 2.0, 1, 0, 1.5)
+    assert res is .Some(p) && p.len() == 2 && p[0].x == 0 && p[0].y == 0 && p[1].x == 3 && p[1].y == 0
+    let guide_blocked = RailGuide { x0: -2, y0: 0, width: 9, height: 4, pixels: Vec.filled<u8>(36, 255u8) }
+    let res2 = rail_search(guide_blocked, actions, start, 11.0, 2.0, 1, 0, 1.5)
+    assert res2 is .None
+}

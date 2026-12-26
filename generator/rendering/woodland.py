@@ -10,15 +10,19 @@ from .. import pz_colors as C
 from ..roadgraph.rustsearch import exe
 from .worker import run_strips
 
+try:
+    from blood.knoxroute import knoxroute_blood as _blood
+except ImportError:  # pragma: no cover - optional Blood acceleration
+    _blood = None
+
 MAX_PIXELS = 1_048_576
 MIN_PIXELS = 1_048_576
 
 
 def paint(veg, landscape, mask, eroded, scrub, edge, inside, should_stop=None):
-    """Apply strips, or return False so the idempotent Python loop can finish."""
-    binary = exe()
+    """Apply strips via Blood DLL or Rust knoxroute, or return False for Python fallback."""
     width, height = veg.size
-    if binary is None or not 0 < width <= MAX_PIXELS or not height:
+    if not 0 < width <= MAX_PIXELS or not height:
         return False
     if veg.mode != 'RGB' or landscape.mode != 'RGB':
         return False
@@ -27,6 +31,27 @@ def paint(veg, landscape, mask, eroded, scrub, edge, inside, should_stop=None):
     palette = bytes(v for colour in colours for v in colour)
     rows = min(256, MAX_PIXELS // width)
     bands = [(top, min(top + rows, height)) for top in range(0, height, rows)]
+    if _blood is not None and _blood.available():
+        try:
+            for top, bottom in bands:
+                if should_stop and should_stop():
+                    return False
+                box = (0, top, width, bottom)
+                size = (width, bottom - top)
+                vb = veg.crop(box).tobytes()
+                lb = landscape.crop(box).tobytes()
+                mb = mask.crop(box).tobytes() + eroded.crop(box).tobytes() + scrub.crop(box).tobytes()
+                res = _blood.woodland_bytes(vb, lb, mb, palette)
+                if res is None:
+                    raise RuntimeError('blood woodland failed')
+                veg.paste(Image.frombytes('RGB', size, res[0]), box)
+                landscape.paste(Image.frombytes('RGB', size, res[1]), box)
+            return True
+        except RuntimeError as exc:
+            logging.getLogger(__name__).warning('blood woodland unavailable; falling back: %s', exc)
+    binary = exe()
+    if binary is None:
+        return False
 
     def strips():
         for i, (top, bottom) in enumerate(bands):

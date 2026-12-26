@@ -1,0 +1,135 @@
+namespace validate_tbx
+
+priv fn sample_catalog() -> CatalogEnums {
+    let cat = CatalogEnums.new()
+    cat.add("exterior_walls", "Wall")
+    cat.add("exterior_walls", "WallSE")
+    cat.add("interior_walls", "Wall")
+    cat.add("floors", "Floor")
+    cat.add("doors", "West")
+    cat.add("doors", "North")
+    cat.add("roof_caps", "CapRiseE1")
+    cat.add("roof_slopes", "SlopeS1")
+    cat.add("roof_tops", "PeakNS1")
+    cat
+}
+
+priv fn minimal_valid_tbx() -> str {
+    """
+<?xml version="1.0" encoding="UTF-8"?>
+<building version="3" width="4" height="4" ExteriorWall="1" Floor="0">
+  <tile_entry category="exterior_walls">
+    <tile enum="Wall" tile="walls_exterior_house_01_000"/>
+  </tile_entry>
+  <tile_entry category="floors">
+    <tile enum="Floor" tile="floors_interior_tilesandwood_01_000"/>
+  </tile_entry>
+  <furniture>
+    <entry orient="W">
+      <tile x="0" y="0" name="chair"/>
+    </entry>
+  </furniture>
+  <room Name="livingroom" InternalName="livingroom" Color="200 200 200" InteriorWall="0" Floor="2"/>
+  <floor>
+    <object type="door" x="1" y="0" dir="N" Tile="0"/>
+    <object type="furniture" x="1" y="1" orient="W" FurnitureTiles="0"/>
+    <rooms>
+1,1,1,1,
+1,1,1,1,
+1,1,1,1,
+1,1,1,1
+    </rooms>
+  </floor>
+  <floor>
+    <rooms>
+0,0,0,0,
+0,0,0,0,
+0,0,0,0,
+0,0,0,0
+    </rooms>
+  </floor>
+</building>
+"""
+}
+
+test "minimal valid tbx passes" {
+    let errs = check_tbx_text(minimal_valid_tbx(), sample_catalog(), CheckOpts { knoxlots: false, flaws: true }, false)
+    assert errs.is_empty()
+}
+
+test "bad XML returns parse error" {
+    let errs = check_tbx_text("<building><unclosed>", sample_catalog(), CheckOpts { knoxlots: false, flaws: true }, false)
+    assert errs.len() == 1
+    assert errs[0].starts_with("XML parse error:")
+}
+
+test "bad version and out-of-range size reported" {
+    let bad = """
+<building version="9" width="301" height="0">
+  <floor><rooms>0</rooms></floor>
+</building>
+"""
+    let errs = check_tbx_text(bad, sample_catalog(), CheckOpts { knoxlots: false, flaws: true }, false)
+    assert errs.len() >= 2
+}
+
+test "unknown tile_entry category and bad enum caught" {
+    let bad = """
+<building version="3" width="2" height="2">
+  <tile_entry category="bogus_cat">
+    <tile enum="Wall" tile="a"/>
+  </tile_entry>
+  <tile_entry category="exterior_walls">
+    <tile enum="NoSuchEnum" tile=""/>
+  </tile_entry>
+  <floor><rooms>0,0,0,0</rooms></floor>
+</building>
+"""
+    let errs = check_tbx_text(bad, sample_catalog(), CheckOpts { knoxlots: false, flaws: true }, false)
+    assert errs.len() == 3
+}
+
+test "furniture reaching outside room caught only when flaws=true" {
+    let tbx = """
+<building version="3" width="2" height="2">
+  <furniture>
+    <entry orient="W">
+      <tile x="0" y="0" name="bed_head"/>
+      <tile x="1" y="0" name="bed_foot"/>
+    </entry>
+  </furniture>
+  <room Name="bedroom" InternalName="bedroom" Color="100 150 200"/>
+  <floor>
+    <object type="furniture" x="1" y="0" orient="W" FurnitureTiles="0"/>
+    <rooms>1,1,1,1</rooms>
+  </floor>
+</building>
+"""
+    let errs_flaws = check_tbx_text(tbx, sample_catalog(), CheckOpts { knoxlots: false, flaws: true }, false)
+    assert errs_flaws.len() == 1
+    let errs_no_flaws = check_tbx_text(tbx, sample_catalog(), CheckOpts { knoxlots: false, flaws: false }, false)
+    assert errs_no_flaws.is_empty()
+}
+
+test "hole object allowed only with knoxlots" {
+    let tbx = """
+<building version="3" width="2" height="2">
+  <floor>
+    <object type="hole" x="0" y="0"/>
+    <rooms>0,0,0,0</rooms>
+  </floor>
+</building>
+"""
+    assert check_tbx_text(tbx, sample_catalog(), CheckOpts { knoxlots: true, flaws: true }, false).is_empty()
+    assert check_tbx_text(tbx, sample_catalog(), CheckOpts { knoxlots: false, flaws: true }, false).len() == 1
+}
+
+test "cli validates directory in MemFs" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("/b")?
+        std.sys.write_text("/enums.json", r#"{"exterior_walls":["Wall"],"floors":["Floor"]}"#)?
+        std.sys.write_text("/b/ok.tbx", minimal_valid_tbx())?
+        let rc = run_cli(["--catalog", "/enums.json", "/b"])
+        assert rc == 0
+    }
+}

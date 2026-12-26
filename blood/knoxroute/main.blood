@@ -1,0 +1,49 @@
+namespace knoxroute
+
+pub fn run_mode(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.os.Libc, std.tasks.Tasks } {
+    try {
+        if args.is_empty() {
+            run_road_search()?
+            return 0
+        }
+        let mode = args[0]
+        if mode == "--woodland" {
+            run_woodland()?
+        } else if mode == "--clear-road-veg" {
+            run_clear_road_veg()?
+        } else if mode == "--box-any" {
+            run_box_any()?
+        } else if mode == "--paint-kerbs" {
+            run_paint_kerbs()?
+        } else if mode == "--footprints" {
+            run_footprints()?
+        } else if mode == "--rails" {
+            run_rails()?
+        } else if mode == "--line-fields" {
+            run_line_fields_cli()?
+        } else if mode == "--smooth-roads" {
+            run_smooth_roads_cli()?
+        } else if mode == "--bmp-block" {
+            run_bmp_block()?
+        } else {
+            std.sys.Stdio.eprintln("knoxroute (blood): unknown mode '$mode'")
+            return 2
+        }
+        0
+    } catch {
+        ProtoError { msg } => {
+            std.sys.Stdio.eprintln("knoxroute: $msg")
+            2
+        }
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("knoxroute: IO error")
+            2
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
+        run_mode(std.os.args())
+    }
+}
