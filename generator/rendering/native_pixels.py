@@ -11,6 +11,11 @@ from PIL import Image
 from ..roadgraph.rustsearch import exe
 from .worker import TIMEOUT_S, run_strips
 
+try:
+    from blood.knoxroute import knoxroute_blood as _blood
+except ImportError:  # pragma: no cover - optional Blood acceleration
+    _blood = None
+
 MAX_STRIP_PIXELS = 1_048_576
 MIN_CLEAR_PIXELS = 65_536
 MIN_BOX_PIXELS = 65_536
@@ -23,9 +28,17 @@ def clear_road_vegetation(
     veg_colours,
     veg_nothing: tuple[int, int, int],
 ) -> bool:
-    """Clear vegetation on road/water pixels in Rust, or return False for Python fallback."""
-    binary = exe()
+    """Clear vegetation on road/water pixels in Blood DLL or Rust, or return False for Python fallback."""
     width, height = veg.size
+    if width * height >= MIN_CLEAR_PIXELS and veg.mode == "RGB" and landscape.mode == "RGB":
+        if _blood is not None and _blood.available():
+            out = _blood.clear_road_veg_bytes(
+                veg.tobytes(), landscape.tobytes(), road_colours, veg_colours, veg_nothing
+            )
+            if out is not None:
+                veg.paste(Image.frombytes("RGB", (width, height), out), (0, 0))
+                return True
+    binary = exe()
     if binary is None or width * height < MIN_CLEAR_PIXELS:
         return False
     if not 0 < width <= MAX_STRIP_PIXELS or not height:
@@ -69,7 +82,11 @@ def clear_road_vegetation(
 
 
 def box_any(mask_bytes: bytes, width: int, height: int, radius: int) -> bytes | None:
-    """2D binary box dilation via knoxroute --box-any, or None to use Python."""
+    """2D binary box dilation via Blood DLL or knoxroute --box-any, or None to use Python."""
+    if _blood is not None and _blood.available() and width * height >= MIN_BOX_PIXELS:
+        out = _blood.box_any(mask_bytes, width, height, radius)
+        if out is not None:
+            return out
     binary = exe()
     if binary is None or width * height < MIN_BOX_PIXELS:
         return None
@@ -157,9 +174,18 @@ def paint_kerbs(
     pave_colour: tuple[int, int, int],
     kerb_colours: tuple[tuple[int, int, int], ...],
 ) -> bool:
-    """Paint straight and corner kerbs onto ``veg`` in Rust, or return False for Python."""
-    binary = exe()
+    """Paint straight and corner kerbs onto ``veg`` in Blood DLL or Rust, or return False for Python."""
     width, height = landscape.size
+    if width * height >= MIN_CLEAR_PIXELS and veg.size == (width, height) and veg.mode == "RGB" and landscape.mode == "RGB" and len(kerb_colours) == 8:
+        if _blood is not None and _blood.available():
+            out = _blood.paint_kerbs_bytes(
+                landscape.tobytes(), veg.tobytes(), width, height, 0, height,
+                asphalt, pave_colour, kerb_colours,
+            )
+            if out is not None:
+                veg.paste(Image.frombytes("RGB", (width, height), out), (0, 0))
+                return True
+    binary = exe()
     if binary is None or width * height < MIN_CLEAR_PIXELS:
         return False
     if not 0 < width <= MAX_STRIP_PIXELS or not height:

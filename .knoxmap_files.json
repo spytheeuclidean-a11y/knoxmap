@@ -21,6 +21,7 @@
     "blood/knoxroute/ffi.blood",
     "blood/knoxroute/io_util.blood",
     "blood/knoxroute/knoxroute_blood.h",
+    "blood/knoxroute/knoxroute_blood.py",
     "blood/knoxroute/knoxroute_tests.blood",
     "blood/knoxroute/main.blood",
     "blood/knoxroute/package.blood",
