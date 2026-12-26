@@ -11,6 +11,7 @@ user_tiles, used_tiles, used_furniture, the <room> list, then <floor>.
 """
 from __future__ import annotations
 
+import functools
 import random
 import zlib
 from xml.sax.saxutils import quoteattr
@@ -34,12 +35,16 @@ def _stable_seed(*parts) -> int:
 VERSION = 4
 
 
+_quoted = functools.lru_cache(maxsize=1 << 16)(quoteattr)
+
+
 def _attrs(pairs: list[tuple[str, object]]) -> str:
     # Nearly every value is a coordinate or an index. Quoting those through
     # quoteattr, nine million calls for a town, was 40% of the time spent
     # writing buildings; numbers never need escaping.
-    return "".join(f' {k}="{v}"' if type(v) is int else f" {k}={quoteattr(str(v))}"
-                   for k, v in pairs)
+    # The rest are tile names, a few thousand of them over and over.
+    return "".join([f' {k}="{v}"' if type(v) is int else f" {k}={_quoted(str(v))}"
+                    for k, v in pairs])
 
 
 def _roomless_tbx_header(width: int, height: int, extra_entries=(),
@@ -55,9 +60,9 @@ def _roomless_tbx_header(width: int, height: int, extra_entries=(),
              ("RoofTop", top), ("GrimeWall", 0)]
     out = ['<?xml version="1.0" encoding="UTF-8"?>', f"<building{_attrs(attrs)}>"]
     for entry in list(C.TILE_ENTRIES) + list(extra_entries):
-        out.append(f' <tile_entry category={quoteattr(entry["category"])}>')
+        out.append(f' <tile_entry category={_quoted(entry["category"])}>')
         for enum_name, tile in entry["tiles"].items():
-            out.append(f'  <tile enum={quoteattr(enum_name)} tile={quoteattr(tile)}/>')
+            out.append(f'  <tile enum={_quoted(enum_name)} tile={_quoted(tile)}/>')
         out.append(" </tile_entry>")
     return out
 
@@ -988,9 +993,9 @@ def render_tbx(plan: Plan | Building, name: str,
     out.append(f"<building{_attrs(building_attrs)}>")
 
     for entry in entries:
-        out.append(f' <tile_entry category={quoteattr(entry["category"])}>')
+        out.append(f' <tile_entry category={_quoted(entry["category"])}>')
         for enum_name, tile in entry["tiles"].items():
-            out.append(f'  <tile enum={quoteattr(enum_name)} tile={quoteattr(tile)}/>')
+            out.append(f'  <tile enum={_quoted(enum_name)} tile={_quoted(tile)}/>')
         out.append(" </tile_entry>")
 
     for role in roles:
@@ -999,7 +1004,7 @@ def render_tbx(plan: Plan | Building, name: str,
         # switches, paintings and mirrors ended up standing mid-room.
         layer = C.FURNITURE_LAYERS.get(role, "Furniture")
         out.append(" <furniture>" if layer == "Furniture"
-                   else f" <furniture layer={quoteattr(layer)}>")
+                   else f" <furniture layer={_quoted(layer)}>")
         # All four facings, in the order BuildingWriter emits them. Writing only
         # W and N leaves the E/S slots empty, so any object facing that way
         # renders as nothing at all.
@@ -1010,7 +1015,7 @@ def render_tbx(plan: Plan | Building, name: str,
             out.append(f'  <entry orient="{orient}">')
             for key, tile in tiles.items():
                 dx, dy = key.split(",")
-                out.append(f'   <tile x="{dx}" y="{dy}" name={quoteattr(tile)}/>')
+                out.append(f'   <tile x="{dx}" y="{dy}" name={_quoted(tile)}/>')
             out.append("  </entry>")
         out.append(" </furniture>")
 
@@ -1019,7 +1024,7 @@ def render_tbx(plan: Plan | Building, name: str,
     role_idx = {r: i for i, r in enumerate(roles)}
     if names:
         out.append(" <user_tiles>")
-        out.extend(f"  <tile tile={quoteattr(t)}/>" for t in names)
+        out.extend(f"  <tile tile={_quoted(t)}/>" for t in names)
         out.append(" </user_tiles>")
 
     def user_tile_layer(level: int) -> str | None:

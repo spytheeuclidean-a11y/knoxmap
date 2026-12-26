@@ -14,10 +14,10 @@ grass, dark tarmac drives the next, then wooden fences.
 """
 from __future__ import annotations
 
+import functools
 import os
 import random
 import re
-import xml.etree.ElementTree as ET
 import shutil
 from collections import deque
 
@@ -295,12 +295,12 @@ def _outside_windows(tbx_path: str) -> set[tuple[int, int]]:
     grid_text = re.search(r"<rooms>(.*?)</rooms>", floor, re.S)
     if not grid_text:
         return set()
-    grid = [[int(v) for v in row.strip().strip(",").split(",")]
+    grid = [row.strip().strip(",").split(",")
             for row in grid_text.group(1).strip().splitlines() if row.strip()]
     h, w = len(grid), len(grid[0])
 
     def inside(x, y):
-        return 0 <= x < w and 0 <= y < h and grid[y][x] != 0
+        return 0 <= x < w and 0 <= y < h and int(grid[y][x]) != 0
 
     found: set[tuple[int, int]] = set()
     edges = [(int(x), int(y), d) for x, y, d in
@@ -341,12 +341,12 @@ def _outside_doors(tbx_path: str, skip_garage: bool = False) -> list[tuple[int, 
     grid_text = re.search(r"<rooms>(.*?)</rooms>", floor, re.S)
     if not grid_text:
         return []
-    grid = [[int(v) for v in row.strip().strip(",").split(",")]
+    grid = [row.strip().strip(",").split(",")
             for row in grid_text.group(1).strip().splitlines() if row.strip()]
     h, w = len(grid), len(grid[0])
 
     def inside(x, y):
-        return 0 <= x < w and 0 <= y < h and grid[y][x] != 0
+        return 0 <= x < w and 0 <= y < h and int(grid[y][x]) != 0
 
     found = []
     garage = {str(t) for t in _catalog().GARAGE_DOOR} if skip_garage else ()
@@ -388,12 +388,12 @@ def _outside_garage_doors(tbx_path: str) -> list[tuple[int, int, int, int]]:
     found: list[tuple[int, int, int, int]] = []
     grid_text = re.search(r"<rooms>(.*?)</rooms>", first[1], re.S) if len(first) > 1 else None
     if grid_text:
-        grid = [[int(v) for v in row.strip().strip(",").split(",")]
+        grid = [row.strip().strip(",").split(",")
                 for row in grid_text.group(1).strip().splitlines() if row.strip()]
         h, w = len(grid), len(grid[0])
 
         def inside(x, y):
-            return 0 <= x < w and 0 <= y < h and grid[y][x] != 0
+            return 0 <= x < w and 0 <= y < h and int(grid[y][x]) != 0
 
         garage = {str(t) for t in C.GARAGE_DOOR}
         for m in re.finditer(r'type="door"[^>]*? x="(\d+)" y="(\d+)" dir="([NW])"[^>]*? Tile="(\d+)"',
@@ -906,6 +906,9 @@ def _dress_open_yards(
     door_clear = fronts or set()
 
     roads = np.asarray(road_at, dtype=np.uint8).view(bool).reshape(h, w)
+    grass = np.zeros((h, w), dtype=bool)      # nothing here paints the ground
+    for colour in CROSSABLE:
+        grass |= same_colour(ground, colour)
 
     def clear_neighbors(x: int, y: int) -> bool:
         return all(
@@ -936,14 +939,18 @@ def _dress_open_yards(
         def can_grass(x: int, y: int) -> bool:
             return (x0 <= x < x1 and y0 <= y < y1 and reachable[y - y0, x - x0]
                     and free(x, y) and (x, y) not in door_clear
-                    and tuple(ground[y, x]) in CROSSABLE
+                    and grass[y, x]
                     and tuple(veg[y, x]) == C.VEG_NOTHING)
 
-        for y in range(y0, y1):
-            for x in range(x0, x1):
-                dist = max(bx0 - x, x - (bx0 + bw - 1), by0 - y, y - (by0 + bh - 1), 0)
-                if 2 <= dist <= 12 and can_grass(x, y):
-                    open_tiles.append((x, y, dist))
+        xs, ys = np.arange(x0, x1), np.arange(y0, y1)
+        dists = np.maximum(np.maximum(bx0 - xs, xs - (bx0 + bw - 1))[None, :],
+                           np.maximum(by0 - ys, ys - (by0 + bh - 1))[:, None])
+        spots = np.nonzero(reachable & grass[area] & (dists >= 2) & (dists <= 12)
+                           & same_colour(veg[area], C.VEG_NOTHING))
+        for x, y, dist in zip((spots[1] + x0).tolist(), (spots[0] + y0).tolist(),
+                              dists[spots].tolist()):
+            if free(x, y) and (x, y) not in door_clear:
+                open_tiles.append((x, y, dist))
 
         n_open = len(open_tiles)
         if n_open < 35:
@@ -952,10 +959,14 @@ def _dress_open_yards(
         yrng = random.Random((bx0 * 19349663) ^ (by0 * 73856093) ^ 0x55AA55AA)
         door_pts = [(bx0 + ox, by0 + oy) for ox, oy, _ix, _iy in door_lists.get(row["file"], [])]
 
-        def clear_of_doors(x: int, y: int, radius: int = 3) -> bool:
-            return not any(abs(x - dx_) + abs(y - dy_) <= radius for dx_, dy_ in door_pts)
+        # How far each open tile is from the nearest door.
+        if door_pts:
+            tiles, doors = np.array(open_tiles)[:, :2], np.array(door_pts)
+            to_door = np.abs(tiles[:, None] - doors).sum(axis=2).min(axis=1).tolist()
+        else:
+            to_door = [w + h] * n_open
 
-        mid_spots = [(x, y) for x, y, d in open_tiles if 4 <= d <= 10 and clear_of_doors(x, y, 4)]
+        mid_spots = [(x, y) for (x, y, d), gap in zip(open_tiles, to_door) if 4 <= d <= 10 and gap > 4]
         yrng.shuffle(mid_spots)
 
         # 1. Orderly seating (facing chairs, spaced line, or parallel loungers) or bench.
@@ -996,7 +1007,8 @@ def _dress_open_yards(
 
         # 3. Organic shrub & flower islands across the open yard.
         n_islands = max(1, round(5 * scale))
-        island_spots = [(x, y) for x, y, d in open_tiles if 3 <= d <= 11 and clear_of_doors(x, y, 3)]
+        island_spots = [(x, y) for (x, y, d), gap in zip(open_tiles, to_door)
+                        if 3 <= d <= 11 and gap > 3]
         yrng.shuffle(island_spots)
         for ix, iy in island_spots[:n_islands]:
             if not can_grass(ix, iy):
@@ -1009,7 +1021,8 @@ def _dress_open_yards(
 
         # 4. Extra shade trees scaled to open yard space, spaced apart from each other.
         n_trees = max(1, round(5 * scale))
-        tree_spots = [(x, y) for x, y, d in open_tiles if 4 <= d <= 12 and clear_of_doors(x, y, 4)]
+        tree_spots = [(x, y) for (x, y, d), gap in zip(open_tiles, to_door)
+                      if 4 <= d <= 12 and gap > 4]
         yrng.shuffle(tree_spots)
         placed_trees: list[tuple[int, int]] = []
         for tx, ty in tree_spots:
@@ -1271,11 +1284,19 @@ def _single_storey(tbx_path: str | None) -> bool:
     if not tbx_path:
         return False
     try:
-        floors = ET.parse(tbx_path).getroot().findall("floor")
-    except (OSError, ET.ParseError):
+        text = _tbx_text(tbx_path, os.stat(tbx_path).st_mtime_ns)
+    except OSError:
         return False
-    return sum(any(c not in "0,\r\n " for c in f.findtext("rooms") or "")
-               for f in floors) == 1
+    return sum(re.search(r"[^0,\r\n ]", rooms) is not None
+               for rooms in re.findall(r"<rooms>(.*?)</rooms>", text, re.S)) == 1
+
+
+@functools.lru_cache(maxsize=2)
+def _tbx_text(path: str, _written: int) -> str:
+    """A finished building's file, as of `_written`. Asked for twice running by a porch, and read
+    as text: parsing the whole of it for two values took longer than the yard."""
+    with open(path, encoding="utf-8") as f:
+        return f.read()
 
 
 def _porch_roof(tbx_path: str | None) -> dict:
@@ -1286,10 +1307,12 @@ def _porch_roof(tbx_path: str | None) -> dict:
     if not tbx_path:
         return default
     try:
-        root = ET.parse(tbx_path).getroot()
-        index = int(root.find(".//object[@type='roof']").get("SlopeTiles"))
-        eave = root.findall("tile_entry")[index - 1].find("tile[@enum='Slope30S1']").get("tile")
-    except (OSError, ET.ParseError, AttributeError, TypeError, ValueError, IndexError):
+        text = _tbx_text(tbx_path, os.stat(tbx_path).st_mtime_ns)
+        roof = re.search(r'<object [^>]*?\btype="roof"[^>]*>', text).group()
+        index = int(re.search(r'\bSlopeTiles="(\d+)"', roof).group(1))
+        entry = re.findall(r"<tile_entry\b.*?</tile_entry>", text, re.S)[index - 1]
+        eave = re.search(r'enum="Slope30S1" tile="([^"]*)"', entry).group(1)
+    except (OSError, AttributeError, IndexError):
         return default
     for style in catalog.HOUSE_STYLES:
         kit = style.get("roof") or {}

@@ -26,9 +26,11 @@ not have; this one needs no data from anywhere.
 """
 from __future__ import annotations
 
+import os
 import random
 import statistics
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 from ..osm import OSMFeature, classify
 from .buildings import ADDRESS_AVOIDS_ROADS
@@ -108,7 +110,6 @@ def _chopped(geoms):
     """
     import numpy as np
     import shapely
-    from shapely.geometry import box
 
     out = []
     for g in shapely.simplify(np.array(geoms, dtype=object), 0.5):
@@ -117,15 +118,13 @@ def _chopped(geoms):
             out.append(g)
             continue
         shapely.prepare(g)
-        for cx in range(int(x0 // CHOP_M), int(x1 // CHOP_M) + 1):
-            for cy in range(int(y0 // CHOP_M), int(y1 // CHOP_M) + 1):
-                square = box(cx * CHOP_M, cy * CHOP_M,
-                             (cx + 1) * CHOP_M, (cy + 1) * CHOP_M)
-                if not g.intersects(square):
-                    continue
-                piece = g.intersection(square)
-                out.extend(p for p in getattr(piece, "geoms", [piece])
-                           if p.geom_type == "Polygon" and not p.is_empty)
+        cx, cy = (c.ravel() for c in np.meshgrid(
+            np.arange(int(x0 // CHOP_M), int(x1 // CHOP_M) + 1),
+            np.arange(int(y0 // CHOP_M), int(y1 // CHOP_M) + 1), indexing="ij"))
+        squares = shapely.box(cx * CHOP_M, cy * CHOP_M, (cx + 1) * CHOP_M, (cy + 1) * CHOP_M)
+        pieces = shapely.intersection(g, squares[shapely.intersects(g, squares)])
+        out.extend(p for piece in pieces for p in getattr(piece, "geoms", [piece])
+                   if p.geom_type == "Polygon" and not p.is_empty)
     return np.array(out, dtype=object)
 
 
@@ -580,13 +579,12 @@ def _lots_for_gap(scan, i0, i1, left, right, hard_free, joined=False,
 
 
 def _world(buckets: dict, vegetation_feats: list, building_feats: list,
-           proj: Projector):
+           proj: Projector, ground: tuple | None = None):
     """What stands, what cannot be built on and which streets are looked along,
-    or None when there is nothing to look at."""
+    or None when there is nothing to look at. `ground` is `_ground` for the same
+    map, when it is already to hand."""
     import numpy as np
-    from shapely.geometry import LineString
     from shapely.strtree import STRtree
-
 
     k = proj.meters_per_tile
 
@@ -600,13 +598,28 @@ def _world(buckets: dict, vegetation_feats: list, building_feats: list,
         return None
     b_geoms = np.array(b_polys, dtype=object)
     b_tree = STRtree(b_geoms)
+    hard_geoms, hard_tree, fronts = ground or _ground(buckets, vegetation_feats, proj)
+    if not fronts:
+        return None
 
+    return (k, b_polys, b_tags, b_geoms, b_tree, hard_geoms, hard_tree, fronts)
+
+
+def _ground(buckets: dict, vegetation_feats: list, proj: Projector) -> tuple:
+    """(what cannot be built on, a tree of it, the streets looked along): the
+    half of `_world` no new building changes, so the passes can share it."""
+    from shapely.geometry import LineString
+    from shapely.strtree import STRtree
+
+    k = proj.meters_per_tile
     # Everything a building cannot stand on: the roads' own width and pavement
     # (every kind of street, not only the ones looked along), railways, water,
     # parks and woods.
     hard: list = []
     fronts = []
-    for cat in ADDRESS_AVOIDS_ROADS | PATH_AVOID_CATS:
+    # In one order: a set of names comes out in another each run, and the streets
+    # filled first decide what fits beside them, so no two runs made one town.
+    for cat in sorted(ADDRESS_AVOIDS_ROADS | PATH_AVOID_CATS):
         for f in buckets.get(cat, []):
             if _is_polygon(f):
                 continue
@@ -625,7 +638,7 @@ def _world(buckets: dict, vegetation_feats: list, building_feats: list,
                         and not f.tags.get("bridge") and not f.tags.get("tunnel")
                         and f.tags.get("access") != "private"):
                     fronts.append((line, half))
-    for cat in BLOCKING_AREAS:
+    for cat in sorted(BLOCKING_AREAS):
         for f in buckets.get(cat, []):
             if _is_polygon(f):
                 hard.extend(_polys(f, proj, k))
@@ -639,16 +652,14 @@ def _world(buckets: dict, vegetation_feats: list, building_feats: list,
             hard.extend(_polys(f, proj, k))
     hard_geoms = _chopped(hard) if hard else None
     hard_tree = STRtree(hard_geoms) if hard else None
-    if not fronts:
-        return None
-
-    return (k, b_polys, b_tags, b_geoms, b_tree, hard_geoms, hard_tree, fronts)
+    return hard_geoms, hard_tree, fronts
 
 
 def _infill_frontage(buckets: dict, vegetation_feats: list, building_feats: list,
                      proj: Projector, clip=None,
                      extend_ends: bool = True,
-                     report: Counter | None = None) -> list[OSMFeature]:
+                     report: Counter | None = None,
+                     ground: tuple | None = None) -> list[OSMFeature]:
     """New buildings for the gaps along streets. See the module docstring.
 
     `report` is filled with why gaps and lots were left empty ("gap: ...",
@@ -658,7 +669,7 @@ def _infill_frontage(buckets: dict, vegetation_feats: list, building_feats: list
 
     from .projection import _inside
 
-    world = _world(buckets, vegetation_feats, building_feats, proj)
+    world = _world(buckets, vegetation_feats, building_feats, proj, ground)
     if world is None:
         return []
     k, b_polys, b_tags, b_geoms, b_tree, hard_geoms, hard_tree, fronts = world
@@ -668,12 +679,16 @@ def _infill_frontage(buckets: dict, vegetation_feats: list, building_feats: list
     made: list[OSMFeature] = []
     ident = FIRST_ID
 
-    for line, half in fronts:
-        for sign in (1, -1):
+    # What lies along each side of each street does not depend on what is put
+    # in the gaps, so threads look ahead: it is mostly shapely's work.
+    def look(side):
+        (line, half), sign = side
+        return _side_scan(line, half + 0.3, sign, b_geoms, b_tree, hard_geoms, hard_tree)
+
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as pool:
+        for scan in pool.map(look, [(front, sign) for front in fronts for sign in (1, -1)]):
             if len(made) >= MAX_INFILL:
                 break
-            scan = _side_scan(line, half + 0.3, sign, b_geoms, b_tree,
-                              hard_geoms, hard_tree)
             if scan is None:
                 continue
             states = _states(scan)
@@ -873,7 +888,8 @@ RU_SHED_SETBACKS = (RU_SHED_BACK_M[1], sum(RU_SHED_BACK_M) // 2, RU_SHED_BACK_M[
 
 
 def _back_sheds(buckets: dict, vegetation_feats: list, building_feats: list,
-                proj: Projector, clip=None, country: str | None = None) -> list[OSMFeature]:
+                proj: Projector, clip=None, country: str | None = None,
+                ground: tuple | None = None) -> list[OSMFeature]:
     """A shed or garage behind some of the houses on each street.
 
     Only where there is room: nothing on it, nothing within SHED_CLEAR_M of it
@@ -898,7 +914,7 @@ def _back_sheds(buckets: dict, vegetation_feats: list, building_feats: list,
 
     from .projection import _inside
 
-    world = _world(buckets, vegetation_feats, building_feats, proj)
+    world = _world(buckets, vegetation_feats, building_feats, proj, ground)
     if world is None:
         return []
     k, b_polys, b_tags, b_geoms, b_tree, hard_geoms, hard_tree, fronts = world

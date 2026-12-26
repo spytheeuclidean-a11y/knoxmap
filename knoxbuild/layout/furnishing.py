@@ -8,6 +8,7 @@ from ..uses import FRONT_ROOMS
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from dataclasses import field
+import functools
 import heapq
 import random
 
@@ -195,23 +196,22 @@ def _facade_runs(grid: list[list[int]]) -> list[tuple[str, list[tuple[int, int, 
     Each edge is (x, y, dir, inside_x, inside_y): where BuildingEd draws the
     wall, and the tile of the building behind it.
     """
-    h, w = len(grid), len(grid[0])
-
-    def inside(x, y):
-        return 0 <= x < w and 0 <= y < h and grid[y][x]
-
+    outside = [0] * len(grid[0])
     lines: dict[tuple[str, int], list[int]] = {}
-    for y in range(h):
-        for x in range(w):
-            if not grid[y][x]:
+    for y, row in enumerate(grid):
+        above = grid[y - 1] if y else outside
+        below = grid[y + 1] if y + 1 < len(grid) else outside
+        for x, (here, up, down, left, right) in enumerate(
+                zip(row, above, below, [0, *row], [*row[1:], 0])):
+            if not here:
                 continue
-            if not inside(x, y - 1):
+            if not up:
                 lines.setdefault(("N", y), []).append(x)
-            if not inside(x, y + 1):
+            if not down:
                 lines.setdefault(("S", y + 1), []).append(x)
-            if not inside(x - 1, y):
+            if not left:
                 lines.setdefault(("W", x), []).append(y)
-            if not inside(x + 1, y):
+            if not right:
                 lines.setdefault(("E", x + 1), []).append(y)
     runs = []
     for (side, fixed), positions in lines.items():
@@ -839,23 +839,48 @@ def _facing(role: str, wanted: str) -> str:
     return alt if alt in have else next(iter(have))
 
 
+_OFFSETS: dict[tuple[str, str], tuple] = {}
+
+
+def _offsets(role: str, orient: str) -> tuple:
+    """(tiles, offsets, furthest x, furthest y) of a piece: its "dx,dy" keys as
+    numbers. Reading them out of the text each time was a tenth of the layout."""
+    tiles = C.FURNITURE[role][orient]
+    got = _OFFSETS.get((role, orient))
+    if got is None or got[0] is not tiles:
+        cells = [tuple(int(v) for v in key.split(",")) for key in tiles]
+        got = _OFFSETS[(role, orient)] = (tiles, cells, max(dx for dx, _dy in cells),
+                                          max(dy for _dx, dy in cells))
+    return got
+
+
+@functools.cache
+def _reach() -> int:
+    """How far from its anchor any piece in the catalogue has a tile."""
+    return max(abs(int(v)) for facings in C.FURNITURE.values() for tiles in facings.values()
+               for key in tiles for v in key.split(","))
+
+
 def _cells_for(role: str, x: int, y: int, orient: str) -> list[tuple[int, int]]:
     """Tiles a furniture piece covers, derived from its tile-offset keys."""
-    out = []
-    for key in C.FURNITURE[role][orient]:
-        dx, dy = (int(v) for v in key.split(","))
-        out.append((x + dx, y + dy))
-    return out
+    return [(x + dx, y + dy) for dx, dy in _offsets(role, orient)[1]]
+
+
+def _pieces_in(plan: Plan, idx: int) -> list[tuple[str, int, int, str]]:
+    """The storey's furniture standing or hung in room `idx`, in order. Asked
+    several times for every room, so the lookup is written out."""
+    grid, w, h = plan.grid, plan.width, plan.height
+    return [f for f in plan.furniture
+            if 0 <= f[1] < w and 0 <= f[2] < h and grid[f[2]][f[1]] == idx]
 
 
 def _wall_anchor(role: str, x: int, y: int, orient: str,
                  wall: str) -> tuple[int, int]:
     """Anchor a multi-tile piece so its footprint ends at the named wall."""
-    cells = _cells_for(role, 0, 0, orient)
     if wall == "E":
-        x -= max(cx for cx, _cy in cells)
+        x -= _offsets(role, orient)[2]
     elif wall == "S":
-        y -= max(cy for _cx, cy in cells)
+        y -= _offsets(role, orient)[3]
     return x, y
 
 
@@ -1531,7 +1556,7 @@ def _pair_up(plan: Plan, idx: int, occupied: set, no_go: set, keeps_open=None) -
         return all(_room_at(plan, *c) == idx and c not in occupied and c not in no_go
                    for c in cells) and (keeps_open is None or keeps_open(set(cells)))
 
-    mine = [f for f in plan.furniture if _room_at(plan, f[1], f[2]) == idx]
+    mine = _pieces_in(plan, idx)
     roles = {f[0] for f in mine}
     for role, x, y, o in mine:
         if (role == "sofa" or role.startswith("sofa_")) and "coffee_table" not in roles                 and "coffee_table" in C.FURNITURE and o in _STEP:
@@ -1787,6 +1812,8 @@ def _room_walkway(plan: Plan, idx: int, door_tiles: set,
     for x, y, d in list(plan.doors) + sorted(plan.open_edge):
         inside, other = (((x, y), (x - 1, y)) if d == "W" else ((x, y), (x, y - 1)))
         if inside not in cells:
+            if other not in cells:
+                continue              # another room's door
             inside, other = other, inside
         # A shop's customers do not walk to its staff doors: the way through
         # joins the street to the rest of the sales floor, and the stock room
@@ -1870,6 +1897,16 @@ def _furnish(plan: Plan, storey_rng: random.Random,
     # are a child's so far, for a teenager to be given one.
     households: dict[int, dict] = {}
     kid_rooms: dict[int, int] = {}
+    # The door tiles by the room they are in, and the tiles beside them: asked
+    # of the whole storey once, not once per room, which on a block of three
+    # hundred rooms was most of the time it took to furnish.
+    grid, across, down = plan.grid, plan.width, plan.height
+    doors_in: dict[int, list] = {}
+    beside_doors: dict[int, set] = {}
+    for x, y in door_tiles:
+        doors_in.setdefault(_room_at(plan, x, y), []).append((x, y))
+        for n in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            beside_doors.setdefault(_room_at(plan, *n), set()).add(n)
 
     for idx, r in enumerate(plan.rooms, start=1):
         # A lift car has no switch and no furniture: it is a sealed box.
@@ -1880,13 +1917,18 @@ def _furnish(plan: Plan, storey_rng: random.Random,
         # tile with its back to that wall.
         slots = []
         for y in range(r.y0, r.y1 + 1):
+            row = grid[y]
             for x in range(r.x0, r.x1 + 1):
-                if plan.grid[y][x] != idx or (x, y) in stair_tiles:
+                if row[x] != idx or (x, y) in stair_tiles:
                     continue
-                for facing, nx, ny in (("N", x, y - 1), ("S", x, y + 1),
-                                       ("W", x - 1, y), ("E", x + 1, y)):
-                    if _room_at(plan, nx, ny) != idx:
-                        slots.append((x, y, facing))
+                if y == 0 or grid[y - 1][x] != idx:
+                    slots.append((x, y, "N"))
+                if y + 1 >= down or grid[y + 1][x] != idx:
+                    slots.append((x, y, "S"))
+                if x == 0 or row[x - 1] != idx:
+                    slots.append((x, y, "W"))
+                if x + 1 >= across or row[x + 1] != idx:
+                    slots.append((x, y, "E"))
         used_walls: set[tuple[int, int, str]] = set()
         # Outside walls are where the windows go, and the windows are laid out
         # last, in columns up the facade: a painting or switch hung there took
@@ -1917,7 +1959,7 @@ def _furnish(plan: Plan, storey_rng: random.Random,
 
         # The switch: on a wall one tile from this room's door, the way people
         # actually fit them, or on any wall if the door is awkward.
-        mine = [(x, y) for x, y in door_tiles if _room_at(plan, x, y) == idx]
+        mine = doors_in.get(idx, [])
         by_reach = sorted(
             slots,
             key=lambda s: min((abs(s[0] - dx) + abs(s[1] - dy) for dx, dy in mine),
@@ -1979,8 +2021,7 @@ def _furnish(plan: Plan, storey_rng: random.Random,
         # door itself, so the way through is never narrowed below two tiles.
         sleeve = {(x + dx, y + dy) for x, y in walk
                   for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))}
-        sleeve |= {(x + dx, y + dy) for x, y in door_tiles
-                   for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))}
+        sleeve |= beside_doors.get(idx, set())
         sleeve = (sleeve - walk - door_tiles) & room_cells
         no_go = door_tiles | walk | plan.public_path
 
@@ -2396,8 +2437,7 @@ def _furnish(plan: Plan, storey_rng: random.Random,
         side_order = sorted(step, key=lambda side: (
             -side_scores[side][0], -side_scores[side][1], -side_scores[side][2], side))
         side_rank = {side: rank for rank, side in enumerate(side_order)}
-        door_frontier = [(x, y) for x, y in door_tiles
-                         if _room_at(plan, x, y) == idx]
+        door_frontier = doors_in.get(idx, [])
 
         def slot_order(slot):
             x, y, facing = slot
@@ -2515,24 +2555,36 @@ def _furnish(plan: Plan, storey_rng: random.Random,
             # Prefer slots outside the walkway sleeve first; only fall back to
             # 1-tile pieces in the sleeve when no non-sleeve spot exists, still
             # strictly keeping `no_go` (doors + walkway) and floor connectivity clear.
-            passes = (False, True) if (sleeve and FR.priority(role, r.kind) != FR.ESSENTIAL and rank is None) else (True,)
-            for allow_sleeve in passes:
+            allow_pocket = FR.priority(role, r.kind) == FR.ESSENTIAL
+            off_sleeve = sleeve and not allow_pocket and rank is None
+            blocking, needs_front = _blocks(role), _needs_front(role)
+            # How the piece stands against each wall: its facing, and where
+            # its anchor and its tiles lie from the slot.
+            stances = {}
+            for wanted in step:
+                if role in NORTH_WEST_ONLY and wanted in ("S", "E"):
+                    continue
+                orient = _facing(role, wanted)
+                ax, ay = _wall_anchor(role, 0, 0, orient, wanted)
+                stances[wanted] = (orient, ax, ay, _cells_for(role, ax, ay, orient))
+            for allow_sleeve in (False, True) if off_sleeve else (True,):
                 for (x, y, wanted) in ordered_slots:
-                    if role in NORTH_WEST_ONLY and wanted in ("S", "E"):
+                    if wanted not in stances:
                         continue
-                    orient = _facing(role, wanted)
-                    ax, ay = _wall_anchor(role, x, y, orient, wanted)
-                    cells = _cells_for(role, ax, ay, orient)
-                    if any(c in occupied or c in no_go or c in toilet_fronts for c in cells):
+                    orient, ax, ay, tiles = stances[wanted]
+                    ax, ay = x + ax, y + ay
+                    cells = [(x + dx, y + dy) for dx, dy in tiles]
+                    if not (occupied.isdisjoint(cells) and no_go.isdisjoint(cells)
+                            and toilet_fronts.isdisjoint(cells)):
                         continue
-                    if sleeve and FR.priority(role, r.kind) != FR.ESSENTIAL and rank is None:
-                        in_sleeve = any(c in sleeve for c in cells)
+                    if off_sleeve:
+                        in_sleeve = not sleeve.isdisjoint(cells)
                         if in_sleeve and (not allow_sleeve or len(cells) > 1):
                             continue
                     if any(_room_at(plan, cx, cy) != idx for cx, cy in cells):
                         continue
                     front = set()
-                    if _needs_front(role):
+                    if needs_front:
                         # A fridge, a stove or a wardrobe is opened from the tile
                         # in front of it; that tile stays floor.
                         fx, fy = {"N": (0, 1), "S": (0, -1), "W": (1, 0), "E": (-1, 0)}[wanted]
@@ -2546,8 +2598,7 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                     # Nothing standing that shuts off a patch of the floor;
                     # non-essential pieces (dressers, plants, etc.) may not cut off
                     # any new floor tiles at all.
-                    allow_pocket = FR.priority(role, r.kind) == FR.ESSENTIAL
-                    if _blocks(role) and not keeps_open(cells, allow_pocket=allow_pocket):
+                    if blocking and not keeps_open(cells, allow_pocket=allow_pocket):
                         continue
                     occupied.update(cells)
                     occupied.update(front)
@@ -2759,8 +2810,9 @@ def _stand_on_something(plan: Plan, idx: int, room: Room, palette: dict) -> None
     standing: set[tuple[int, int]] = set()
     low: dict[tuple[int, int], int] = {}
     mine = []
+    grid, w, h = plan.grid, plan.width, plan.height
     for n, (role, x, y, o) in enumerate(plan.furniture):
-        if _room_at(plan, x, y) != idx or _is_wall_piece(role):
+        if not (0 <= x < w and 0 <= y < h) or grid[y][x] != idx or _is_wall_piece(role):
             continue
         mine.append(n)
         if _needs_surface(role):
@@ -3636,10 +3688,9 @@ def _open_up(storey: "Plan", starts: set) -> set:
         if here != best[(x, y)]:
             continue
         for nxt in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
-            if not step(x, y, *nxt):
-                continue
+            # The cost first: most neighbours are where the search came from.
             cost = here + weight.get(nxt, ZERO)
-            if cost < best.get(nxt, NONE):
+            if cost < best.get(nxt, NONE) and step(x, y, *nxt):
                 best[nxt], back[nxt] = cost, (x, y)
                 heapq.heappush(heap, (cost, nxt))
 

@@ -18,6 +18,7 @@ from PIL import Image
 
 from .. import pz_colors as C
 from .forest_params import ForestParams
+from .geometry import same_colour
 from .noise import noise_quantiles
 
 # Thinnest first: the grade is an index into this.
@@ -297,7 +298,7 @@ def _free_grass(land: np.ndarray, vegp: np.ndarray, forest: np.ndarray) -> np.nd
     near_other = ~grass
     for _ in range(FRINGE_CLEAR):
         near_other = ~_erode((~near_other).astype(np.uint8)).astype(bool)
-    return ~forest & grass & ~near_other & np.all(vegp == 0, axis=2)
+    return ~forest & grass & ~near_other & same_colour(vegp, (0, 0, 0))
 
 
 def shape_forest(veg, landscape, forest, density: float, stand_m: float,

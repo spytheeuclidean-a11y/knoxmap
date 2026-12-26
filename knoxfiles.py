@@ -57,7 +57,9 @@ def write(path: str, payload, **dump) -> None:
     part = f"{path}.part"
     try:
         with open(part, "w", encoding="utf-8") as f:
-            json.dump(payload, f, **dump)
+            # In one piece: written as it goes, json does it all in Python,
+            # and a city's outlines took ten times as long.
+            f.write(json.dumps(payload, **dump))
         _move(part, path)
     except BaseException:
         _forget(part)

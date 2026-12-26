@@ -87,6 +87,22 @@ class Projector:
         py = self.height - (y_m - self.min_y_m) / self.meters_per_tile
         return px, py
 
+    def to_px_many(self, lats, lons):
+        """to_px for sequences of coordinates: (px, py) arrays, the same numbers."""
+        import numpy as np
+
+        x_m, y_m = self._transformer.transform(np.asarray(lons, dtype=np.float64),
+                                               np.asarray(lats, dtype=np.float64))
+        if self.rotation:
+            cx = self.min_x_m + self.width * self.meters_per_tile / 2
+            cy = self.min_y_m + self.height * self.meters_per_tile / 2
+            a = math.radians(self.rotation)
+            dx, dy = x_m - cx, y_m - cy
+            x_m = cx + dx * math.cos(a) - dy * math.sin(a)
+            y_m = cy + dx * math.sin(a) + dy * math.cos(a)
+        return ((x_m - self.min_x_m) / self.meters_per_tile,
+                self.height - (y_m - self.min_y_m) / self.meters_per_tile)
+
     def to_latlon(self, px: float, py: float) -> tuple[float, float]:
         """The inverse of to_px."""
         back = getattr(self, "_back", None)

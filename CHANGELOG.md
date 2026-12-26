@@ -37,6 +37,19 @@
   **Maps with such buildings change; Build again to see it.**
 - **A porch no longer takes the house wall behind it** when the map is compiled
   without knoxlots' own cell workers. knoxlots already kept it (#295).
+- **Terrain and buildings are made two to three times faster**, more on bigger
+  maps, and come out the same.
+  - Maps past 12 x 12 cells have their terrain chunks drawn several at once, one
+    a CPU core as far as free memory goes. `KNOXMAP_RENDER_WORKERS` sets the
+    number; 1 draws them one after another as before.
+  - The biggest buildings are shared out between the worker processes one at a
+    time and first. Sixteen of them went to one worker, and the rest stood idle
+    until it was done.
+  - Road surfaces, room sizes, furniture, footprints, outlines and yards are
+    worked out with far less repeated work.
+- **The same map comes out the same every time.** Houses put into gaps along
+  streets, and what followed from them, were a little different on every
+  Generate, because the kinds of road were gone through in no fixed order.
 
 ## 1.8.7.9
 

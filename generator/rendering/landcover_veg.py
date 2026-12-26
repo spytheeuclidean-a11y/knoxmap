@@ -18,6 +18,7 @@ from PIL import Image
 
 from .. import pz_colors as C
 from .fields import _hash01, _strips
+from .geometry import same_colour
 
 SHRUB_CLUMP_M = 40.0           # how far a thicket or an opening runs
 SHRUB_IN = 0.35                # chance per tile inside a thicket
@@ -66,7 +67,7 @@ def plant_landcover(veg, landscape, grid, owned, proj, density: float = 1.0):
             continue
         vegp = np.array(veg.crop((0, top, w, bottom)))
         land = np.array(landscape.crop((0, top, w, bottom)))
-        empty = np.all(vegp == 0, axis=2)
+        empty = same_colour(vegp, (0, 0, 0))
         tile_ids = global_tile_ids(top, bottom, w)
         roll = _hash01(tile_ids, VEG_SEED)
         pick = _hash01(tile_ids, VEG_SEED + 1)

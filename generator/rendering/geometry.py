@@ -9,20 +9,37 @@ from ..osm import OSMFeature
 from .projection import Projector
 
 
+def same_colour(rgb, colour):
+    """Where a (height, width, 3) array is `colour`, as a bool array. Several
+    times quicker than ``np.all(rgb == colour, axis=2)``, which the passes ask
+    for hundreds of times."""
+    r, g, b = colour[:3]
+    mask = rgb[:, :, 0] == r
+    mask &= rgb[:, :, 1] == g
+    mask &= rgb[:, :, 2] == b
+    return mask
+
+
 def _pixel_width(metres: float, metres_per_tile: float) -> int:
     """Convert a real width to the nearest whole bitmap tile, never zero."""
     return max(1, int(math.floor(metres / max(0.05, metres_per_tile) + 0.5)))
 
 
+def _ring_px(coords, proj) -> list[tuple[float, float]]:
+    many = getattr(proj, "to_px_many", None)
+    if many is None or len(coords) < 8:       # fewer cost less one at a time
+        return [proj.to_px(la, lo) for la, lo in coords]
+    lats, lons = zip(*coords)
+    px, py = many(lats, lons)
+    return list(zip(px.tolist(), py.tolist()))
+
+
 def _feature_coords_px(feat: OSMFeature, proj: Projector) -> list[list[tuple[float, float]]]:
     """Project every ring/linestring in this feature to pixel space."""
     if feat.kind == "way":
-        return [[proj.to_px(la, lo) for la, lo in feat.geometry]]
+        return [_ring_px(feat.geometry, proj)]
     if feat.kind == "relation":
-        rings: list[list[tuple[float, float]]] = []
-        for _role, coords in feat.role_geoms:
-            rings.append([proj.to_px(la, lo) for la, lo in coords])
-        return rings
+        return [_ring_px(coords, proj) for _role, coords in feat.role_geoms]
     if feat.kind == "node":
         la, lo = feat.geometry[0]
         return [[proj.to_px(la, lo)]]
@@ -106,7 +123,23 @@ def _draw_line(draw: ImageDraw.ImageDraw, rings: list[list[tuple[float, float]]]
 
 def _draw_roads(image: Image.Image, strokes, fill, crisp: bool = False) -> None:
     """Constant-width road strokes, joined across OSM ways with bevel or crisp mitre corners."""
-    import numpy as np
+    _paint_roads(image, _road_surfaces(strokes, crisp), fill)
+
+
+def _swept(network, reach: float, **style):
+    """``network.buffer(reach)``, line by line and then joined: the same ground.
+    All at once takes four times as long for twice the lines, four seconds a
+    width for a town of two thousand."""
+    import shapely
+
+    lines = shapely.get_parts(network)
+    return shapely.union_all(shapely.buffer(lines, reach, quad_segs=16, **style))
+
+
+def _road_surfaces(strokes, crisp: bool = False) -> list[tuple]:
+    """The ground `strokes` cover, as (width, surface) for each width, or
+    (1, rings) for the hairlines. Nearly all shapely, which lets go of the
+    interpreter lock: the passes have theirs worked out on threads."""
     from shapely.geometry import LineString, Point
     from shapely.ops import linemerge, unary_union
 
@@ -120,11 +153,10 @@ def _draw_roads(image: Image.Image, strokes, fill, crisp: bool = False) -> None:
                 groups.setdefault(width, []).append(points)
                 for p in (points[0], points[-1]):
                     pt_widths.setdefault((round(p[0], 2), round(p[1], 2)), set()).add(width)
-    scale = 4
-    strip_h = 512
+    out = []
     for width, rings in groups.items():
         if width == 1:
-            _draw_line(ImageDraw.Draw(image), rings, fill, width)
+            out.append((width, rings))
             continue
         shift = 0.5 if width % 2 == 0 else 0.0
         lines = [LineString([(x + shift, y + shift) for x, y in ring]) for ring in rings]
@@ -132,9 +164,8 @@ def _draw_roads(image: Image.Image, strokes, fill, crisp: bool = False) -> None:
         if network.geom_type == "MultiLineString":
             network = linemerge(network)
         if crisp:
-            surface = network.buffer(
-                width / 2, cap_style="flat", join_style="mitre", mitre_limit=1.5
-            )
+            surface = _swept(network, width / 2, cap_style="flat", join_style="mitre",
+                             mitre_limit=1.5)
             bridges = [
                 Point(p[0] + shift, p[1] + shift).buffer(width / 2)
                 for ring in rings
@@ -144,7 +175,21 @@ def _draw_roads(image: Image.Image, strokes, fill, crisp: bool = False) -> None:
             if bridges:
                 surface = unary_union([surface, *bridges])
         else:
-            surface = network.buffer(width / 2, cap_style="round", join_style="bevel")
+            surface = _swept(network, width / 2, cap_style="round", join_style="bevel")
+        out.append((width, surface))
+    return out
+
+
+def _paint_roads(image: Image.Image, surfaces, fill) -> None:
+    """Paint what `_road_surfaces` made, each tile at least half covered."""
+    import numpy as np
+
+    scale = 4
+    strip_h = 512
+    for width, surface in surfaces:
+        if width == 1:
+            _draw_line(ImageDraw.Draw(image), surface, fill, width)
+            continue
         if surface.is_empty:
             continue
         x0, y0, x1, y1 = surface.bounds

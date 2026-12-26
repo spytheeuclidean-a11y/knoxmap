@@ -36,7 +36,7 @@ AREA_TAGS = {"landuse", "amenity", "leisure", "name", "religion"}
 def _areas_geojson(buckets: dict[str, list[OSMFeature]]) -> dict:
     """Land-use polygons, with the category each was painted as."""
     features = []
-    for cat in AREA_CATEGORIES:
+    for cat in sorted(AREA_CATEGORIES):         # the same file every run
         for f in buckets.get(cat, []):
             if not _is_polygon(f):
                 continue

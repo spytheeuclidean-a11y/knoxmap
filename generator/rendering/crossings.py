@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 
 from .. import pz_colors as C
-from .geometry import _feature_coords_px, _is_polygon
+from .geometry import _feature_coords_px, _is_polygon, same_colour
 from .widths import MIN_ROAD_TILES, _way_width_m
 
 CROSSWALK_TILES = 2        # how deep along the street the stripes run
@@ -203,7 +203,7 @@ def paint_crossings(veg, landscape, buckets, proj) -> dict:
     asphalt = np.zeros((height, width), dtype=bool)
     for colour in (C.MEDIUM_ASPHALT, C.DARK_ASPHALT, C.DARKEST_ASPHALT,
                    C.DARK_POTHOLE, C.LIGHT_POTHOLE):
-        asphalt |= np.all(ground == colour, axis=2)
+        asphalt |= same_colour(ground, colour)
     veg_px = veg.load()
 
     def road(x, y) -> bool:

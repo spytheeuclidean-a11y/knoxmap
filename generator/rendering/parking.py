@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 
 from ..osm import OSMFeature
+from .geometry import _ring_px
 from .projection import Projector
 from .widths import (_sidewalk_width_m, _verge_width_m, road_width_tiles)
 
@@ -138,7 +139,8 @@ def _square_compact(poly, width: int, height: int):
 
 def _square_coarse_bays(poly, width: int, height: int):
     """Snap multi-wing (L/U) or long diagonal strips onto coarse orthogonal bays."""
-    from shapely.geometry import box
+    import numpy as np
+    import shapely
     from shapely.ops import unary_union
 
     bx0, by0, bx1, by1 = poly.bounds
@@ -149,18 +151,12 @@ def _square_coarse_bays(poly, width: int, height: int):
     if x1 - x0 < MIN_SIDE or y1 - y0 < MIN_SIDE:
         return poly
 
-    cells = []
-    for gy in range(y0, y1, COARSE_CELL):
-        cy1 = min(y1, gy + COARSE_CELL)
-        for gx in range(x0, x1, COARSE_CELL):
-            cx1 = min(x1, gx + COARSE_CELL)
-            cell = box(gx, gy, cx1, cy1)
-            if cell.area <= 0:
-                continue
-            overlap = poly.intersection(cell).area
-            if overlap >= CELL_FILL_SHARE * cell.area:
-                cells.append(cell)
-    if not cells:
+    gy, gx = (g.ravel() for g in np.meshgrid(
+        np.arange(y0, y1, COARSE_CELL), np.arange(x0, x1, COARSE_CELL), indexing="ij"))
+    cells = shapely.box(gx, gy, np.minimum(x1, gx + COARSE_CELL), np.minimum(y1, gy + COARSE_CELL))
+    overlap = shapely.area(shapely.intersection(poly, cells))
+    cells = cells[overlap >= CELL_FILL_SHARE * shapely.area(cells)]
+    if not len(cells):
         return poly
     merged = unary_union(cells)
     parts = [p for p in _poly_parts(merged) if p.area >= MIN_FRAGMENT_AREA]
@@ -226,7 +222,7 @@ def square_parking_lots(
             parking_items.append(feat)
         elif cat == "building" and poly_flag:
             if feat.kind == "way":
-                pts = [proj.to_px(la, lo) for la, lo in feat.geometry]
+                pts = _ring_px(feat.geometry, proj)
                 if len(pts) >= 3:
                     p = Polygon(pts)
                     p = p if p.is_valid else p.buffer(0)
@@ -235,12 +231,12 @@ def square_parking_lots(
             elif feat.kind == "relation":
                 for role, ring in feat.role_geoms:
                     if role != "inner" and len(ring) >= 3:
-                        p = Polygon([proj.to_px(la, lo) for la, lo in ring])
+                        p = Polygon(_ring_px(ring, proj))
                         p = p if p.is_valid else p.buffer(0)
                         for part in _poly_parts(p):
                             obstacles.append(part.buffer(0.5))
         elif cat in ROAD_CATEGORIES and not poly_flag and len(feat.geometry) >= 2:
-            pts = [proj.to_px(la, lo) for la, lo in feat.geometry]
+            pts = _ring_px(feat.geometry, proj)
             hw = _road_corridor_half_width(feat, cat, proj.meters_per_tile)
             obstacles.append(LineString(pts).buffer(hw, cap_style="flat", join_style="mitre"))
 

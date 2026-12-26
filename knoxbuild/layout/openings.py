@@ -498,9 +498,11 @@ def _outside_runs(plan: Plan, idx: int) -> list[tuple[str, list[tuple[int, int, 
     windows landed where they did.
     """
     sides: dict[str, dict[int, list[int]]] = {"N": {}, "S": {}, "W": {}, "E": {}}
-    for y in range(plan.height):
-        for x in range(plan.width):
-            if plan.grid[y][x] != idx:
+    for y, row in enumerate(plan.grid):
+        if idx not in row:
+            continue
+        for x, here in enumerate(row):
+            if here != idx:
                 continue
             if not _room_at(plan, x, y - 1):
                 sides["N"].setdefault(y, []).append(x)

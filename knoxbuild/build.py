@@ -1342,6 +1342,30 @@ def _write_cache(out_dir: str, code: str, entries: dict) -> None:
 MAKE_BATCH = 16
 
 
+# Floor area, over every storey, that one batch may hold.
+BATCH_TILES = 2500
+
+
+def _batches(jobs: list[tuple]) -> list[tuple[int, int]]:
+    """`jobs` cut into (start, end) runs, most floor first.
+
+    A run holds up to MAKE_BATCH jobs and ends early at BATCH_TILES of floor.
+    Sixteen of a town's biggest buildings in one batch, or one of them handed
+    out last, kept a single worker busy for a minute after the rest were idle."""
+    out, start, tiles = [], 0, 0
+    for i, job in enumerate(jobs):
+        w, h, levels = (job[0] if isinstance(job[0], tuple) else job)[:3]   # thinned: (job, limit)
+        size = w * h * levels
+        if i > start and (i - start >= MAKE_BATCH or tiles + size > BATCH_TILES):
+            out.append((tiles, start, i))
+            start, tiles = i, 0
+        tiles += size
+    if len(jobs) > start:
+        out.append((tiles, start, len(jobs)))
+    out.sort(key=lambda b: (-b[0], b[1]))
+    return [(s, e) for _tiles, s, e in out]
+
+
 def _make_batch(jobs: list[tuple]) -> list[tuple]:
     return [_make_one(job) for job in jobs]
 
@@ -1352,9 +1376,29 @@ def _make_thin_batch(pairs: list[tuple]) -> list[tuple]:
     return [_make_one(job, limit) for job, limit in pairs]
 
 
+class Workers:
+    """The worker processes, kept from one part of a big map to the next:
+    starting them again for each part cost it several seconds of nothing."""
+
+    def __init__(self):
+        self.pool = None
+
+    def start(self, count: int):
+        from concurrent.futures import ProcessPoolExecutor
+        if self.pool is None:
+            self.pool = ProcessPoolExecutor(max_workers=count)
+        return self.pool
+
+    def close(self, wait: bool = True) -> None:
+        pool, self.pool = self.pool, None
+        if pool is not None:
+            pool.shutdown(wait=wait, cancel_futures=not wait)
+
+
 def _make_all(jobs: list[tuple], tick=None, should_stop=None,
               on_result=None, make_batch=_make_batch,
-              prepare_solver: bool = True) -> list[tuple[int, int, int]]:
+              prepare_solver: bool = True, shared: Workers | None = None
+              ) -> list[tuple[int, int, int]]:
     """Every building, in order, across processes when there are enough.
 
     KNOXBUILD_WORKERS=1 forces one process. If worker processes cannot start
@@ -1366,6 +1410,7 @@ def _make_all(jobs: list[tuple], tick=None, should_stop=None,
     the tests hand it something quicker than laying out buildings, and a
     second run over buildings that must lose rooms hands `_make_thin_batch`
     (`prepare_solver` is off then: they were solved on the first run).
+    `shared` workers are used and left running for the caller to close.
     """
     out: list = [None] * len(jobs)
     done = 0
@@ -1396,14 +1441,13 @@ def _make_all(jobs: list[tuple], tick=None, should_stop=None,
                   max(1, min(12, (os.cpu_count() or 2) - 2)))
     if workers <= 1 or len(jobs) < PARALLEL_FROM:
         return run_here()
-    from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+    from concurrent.futures import FIRST_COMPLETED, wait
     from concurrent.futures.process import BrokenProcessPool
 
-    pool = None
+    crew = shared or Workers()
     try:
-        pool = ProcessPoolExecutor(max_workers=workers)
-        pending = {pool.submit(make_batch, jobs[s:s + MAKE_BATCH]): s
-                   for s in range(0, len(jobs), MAKE_BATCH)}
+        pool = crew.start(workers)
+        pending = {pool.submit(make_batch, jobs[s:e]): s for s, e in _batches(jobs)}
         last_tick = 0
         last_tick_at = time.monotonic()
         while pending:
@@ -1420,18 +1464,17 @@ def _make_all(jobs: list[tuple], tick=None, should_stop=None,
                 last_tick_at = time.monotonic()
                 tick(done, len(jobs))
             knoxstop.check(should_stop, "the buildings")
-        pool.shutdown()
+        if shared is None:
+            crew.close()
         return out
     except (BrokenProcessPool, OSError) as exc:
-        if pool is not None:
-            pool.shutdown(wait=False, cancel_futures=True)
+        crew.close(wait=False)
         print(f"  (worker processes unavailable: {exc}; building in one process)")
         return run_here()
     except BaseException:
         # Stopped, or the window closed: the work not started is dropped
         # rather than finished first, which on a city was hours.
-        if pool is not None:
-            pool.shutdown(wait=False, cancel_futures=True)
+        crew.close(wait=False)
         raise
 
 
@@ -1441,7 +1484,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
           _proj_override=None, _skip_chunked: bool = False,
           _stitch_out: dict | None = None,
           _taken: list[tuple[int, int, np.ndarray]] | None = None,
-          _fence_core: tuple[int, int, int, int] | None = None) -> int:
+          _fence_core: tuple[int, int, int, int] | None = None,
+          _workers: Workers | None = None) -> int:
     """Generate every building for a rendered map.
 
     The explicit seed/min_size/max_size arguments are kept so the command line
@@ -2360,7 +2404,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             saved_at = time.time()
 
     try:
-        _make_all([jobs[j] for j in todo], laid_out, should_stop, made)
+        _make_all([jobs[j] for j in todo], laid_out, should_stop, made, shared=_workers)
     finally:
         _write_cache(out_dir, code, kept)
 
@@ -2434,7 +2478,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         say("Thinning interiors to fit the game's save buffer", 0.62)
         try:
             _make_all([(jobs[j], thin[j]) for j in order], laid_out, should_stop,
-                      remade, make_batch=_make_thin_batch, prepare_solver=False)
+                      remade, make_batch=_make_thin_batch, prepare_solver=False,
+                      shared=_workers)
             after = before - lost
             # A thinned house's cellar is planned again under it, its stairs
             # in a room that may have moved, and can come out a room larger.
@@ -2464,6 +2509,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                         remade,
                         make_batch=_make_thin_batch,
                         prepare_solver=False,
+                        shared=_workers,
                     )
                     after = sum(results[j][1] for j in laid)
             print(f"  interiors           : {len(thin):,} buildings thinned to fit "
@@ -2471,6 +2517,12 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         finally:
             _write_cache(out_dir, code, kept)
 
+    # Shapely lets go of the interpreter lock while it joins the tiles, so
+    # threads do this beside the yards and paths below; one building after
+    # another it took longer than their rooms.
+    from concurrent.futures import ThreadPoolExecutor
+    outliner = ThreadPoolExecutor(max_workers=min(12, os.cpu_count() or 2))
+    edges = []
     basement_counts = {"house": 0, "large": 0, "installation": 0}
     for (fname, label, x0, y0, w, h, fp, px, special, measured, commercial,
          style, mask, real_name), result in zip(decided, results):
@@ -2496,7 +2548,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                         hospitals.occupancy_kind(special or "house",
                                                  hifld_by_fname.get(fname))))
         if px is not None:
-            outlines.append((footprint.footprint_outline(fp), special or "house", real_name))
+            edges.append((outliner.submit(footprint.footprint_outline, fp),
+                          special or "house", real_name))
         rows.append({
             "file": fname, "name": label,
             "tile_x": x0, "tile_y": y0, "width": w, "height": h,
@@ -2513,6 +2566,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             "shaped": int(mask is not None),
             "angle": round(fp.angle, 1),
         })
+    outliner.shutdown(wait=False)       # what was handed to it is still done
     rows.sort(key=lambda r: r["file"])
     knoxstop.check(should_stop, "the buildings")
 
@@ -2728,6 +2782,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     # writer (yards, pumps, props) has finished with by now. Mostly numpy and
     # shapely, which let go of the interpreter lock, so threads overlap them.
     say("Fences, zombies, zones and the in-game map", 0.82)
+    outlines += [(edge.result(), kind, name) for edge, kind, name in edges]
     from concurrent.futures import ThreadPoolExecutor
     from .structures import build_structures
 

@@ -7,6 +7,7 @@ and notches. Rectangle uses the minimum rotated rectangle as a clean box.
 """
 from __future__ import annotations
 
+import functools
 import math
 import os
 import struct
@@ -553,12 +554,18 @@ def _largest_piece(mask: np.ndarray) -> np.ndarray:
     return out
 
 
+def _tile_corners(mask: np.ndarray):
+    """The four corners of every tile of `mask`, as one MultiPoint. Made from an
+    array: a point at a time it was most of the time spent placing buildings."""
+    ys, xs = np.nonzero(mask)
+    steps = np.array([(0, 0), (0, 1), (1, 0), (1, 1)])
+    return shapely.multipoints((np.stack([xs, ys], axis=1)[:, None] + steps)
+                               .reshape(-1, 2).astype(float))
+
+
 def _solidity(mask: np.ndarray) -> float:
     """Tiles of `mask` over the area of its convex hull, 1.0 for a rectangle."""
-    from shapely.geometry import MultiPoint
-    ys, xs = np.nonzero(mask)
-    corners = [(float(x + dx), float(y + dy)) for x, y in zip(xs, ys) for dx in (0, 1) for dy in (0, 1)]
-    hull = MultiPoint(corners).convex_hull.area
+    hull = _tile_corners(mask).convex_hull.area
     return float(mask.sum()) / hull if hull else 1.0
 
 
@@ -693,11 +700,17 @@ def footprint_outline(fp: Footprint) -> list[tuple[float, float]]:
     """The outer edge of what the building occupies, in tile coordinates: the
     footprint as it was placed, not the polygon it was traced from, which can
     run across a road or stand turned off the grid."""
-    from shapely.geometry import box
-    from shapely.ops import unary_union
-    cells = [box(fp.x0 + x, fp.y0 + y, fp.x0 + x + 1, fp.y0 + y + 1)
-             for y, x in zip(*np.nonzero(fp.mask))]
-    union = unary_union(cells)
+    return [(x + fp.x0, y + fp.y0) for x, y in _shape_outline(fp.mask.shape, fp.mask.tobytes())]
+
+
+@functools.lru_cache(maxsize=1 << 14)
+def _shape_outline(size: tuple[int, int], tiles: bytes) -> list[tuple[float, float]]:
+    """footprint_outline for a shape at the origin. A town has four houses of
+    each, and joining the tiles of one takes as long as furnishing it."""
+    ys, xs = np.nonzero(np.frombuffer(tiles, dtype=bool).reshape(size))
+    # Tile by tile and not by whole runs: the corner the ring starts at comes
+    # from the order of the pieces, and the paper map's simplifying from that.
+    union = shapely.union_all(shapely.box(xs, ys, xs + 1, ys + 1))
     parts = list(union.geoms) if hasattr(union, "geoms") else [union]
     best = max(parts, key=lambda g: g.area)
     return list(best.simplify(0).exterior.coords)[:-1]
@@ -712,17 +725,13 @@ def fill_notches(fp: Footprint, occupied: np.ndarray, avoid: np.ndarray | None,
     m = fp.mask
     if m.all():
         return
-    from shapely.geometry import MultiPoint, Point
-    ys, xs = np.nonzero(m)
-    hull = MultiPoint([(float(x + dx), float(y + dy)) for x, y in zip(xs, ys)
-                       for dx in (0, 1) for dy in (0, 1)]).minimum_rotated_rectangle
+    hull = _tile_corners(m).minimum_rotated_rectangle
     if hull.area > FILL_MAX_GROWTH * m.sum():
         return
     h, w = m.shape
     grow = np.zeros_like(m)
-    for y, x in zip(*np.nonzero(~m)):
-        if hull.contains(Point(x + 0.5, y + 0.5)):
-            grow[y, x] = True
+    ys, xs = np.nonzero(~m)
+    grow[ys, xs] = shapely.contains_xy(hull, xs + 0.5, ys + 0.5)
     if not grow.any():
         return
     sl = (slice(fp.y0, fp.y0 + h), slice(fp.x0, fp.x0 + w))

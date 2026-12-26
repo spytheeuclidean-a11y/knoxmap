@@ -8,6 +8,7 @@ import json
 import os
 import random
 from dataclasses import dataclass
+from operator import itemgetter
 
 TILES_PER_M2 = 1.5      # Settings.room_size: 16 m2 = 24 tiles
 
@@ -62,6 +63,7 @@ def min_area(programme: list[str]) -> int:
 GROWS = {"livingroom", "openplan", "dining", "kitchen", "bedroom",
          "kidsbedroom", "office"}
 _FLOOR = 9          # MIN_ROOM squared: no room is cut smaller
+_BY_FIT = itemgetter(0, 1, 2)
 
 
 def capacity(programme: list[str]) -> int:
@@ -217,11 +219,15 @@ def split_by_targets(box: tuple[int, int, int, int], kinds: list[str],
         xs = [x for x in range(x0, x1 + 1) if tiles((x, y0, x, y1))]
         return (xs[0], ys[0], xs[-1], ys[-1]) if ys else None
 
-    def fits(r, idx):
-        w, h = r[2] - r[0] + 1, r[3] - r[1] + 1
-        if side is not None and 0 in idx and r[side] != box[side]:
+    def holds(r):
+        """How many rooms of MIN_ROOM squared r has room for."""
+        return min(((r[2] - r[0] + 1) // M) * ((r[3] - r[1] + 1) // M), tiles(r) // (M * M))
+
+    def first_fits(r):
+        """Whether r may hold the first kind's room: on its edge, by its stairs."""
+        if side is not None and r[side] != box[side]:
             return False
-        if touch is not None and 0 in idx:
+        if touch is not None:
             # Sharing a wall of two tiles at least, or a door has no room to
             # go in it and the stairs open onto a bedroom instead.
             ox = min(r[2], touch[2]) - max(r[0], touch[0]) + 1
@@ -230,7 +236,7 @@ def split_by_targets(box: tuple[int, int, int, int], kinds: list[str],
                     or (ox >= 2 and (r[1] == touch[3] + 1 or r[3] == touch[1] - 1))
                     or (oy >= 2 and (r[0] == touch[2] + 1 or r[2] == touch[0] - 1))):
                 return False
-        return (w // M) * (h // M) >= len(idx) and tiles(r) >= len(idx) * M * M
+        return True
 
     def solve(r, idx):
         budget[0] -= 1
@@ -240,25 +246,39 @@ def split_by_targets(box: tuple[int, int, int, int], kinds: list[str],
         if len(idx) == 1:
             return [(idx[0], r)] if tiles(r) == w * h else None
         whole, total = tiles(r), sum(t[i] for i in idx)
+        # Every cut is worked out once, not once per grouping of the kinds:
+        # this search was a fifth of the time a town's buildings took.
+        n, first = len(idx), 0 in idx
+        cuts = []
+        for vertical in (True, False):
+            lo, hi = (r[0], r[2]) if vertical else (r[1], r[3])
+            across = vertical != (w >= h)
+            for p in range(lo + M, hi - M + 2):
+                low = (r[0], r[1], p - 1, r[3]) if vertical else (r[0], r[1], r[2], p - 1)
+                high = (p, r[1], r[2], r[3]) if vertical else (r[0], p, r[2], r[3])
+                got = tiles(low) / whole
+                low, high = trim(low), trim(high)
+                if low is None or high is None:
+                    continue
+                n_low, n_high = holds(low), holds(high)
+                if n_low + n_high < n:
+                    continue
+                cuts.append((across, got, low, high, n_low, n_high,
+                             not first or first_fits(low), not first or first_fits(high)))
         cands = []
-        for k in range(1, len(idx)):
+        for k in range(1, n):
             a, b = idx[:k], idx[k:]
             share = sum(t[i] for i in a) / total
-            for vertical in (True, False):
-                lo, hi = (r[0], r[2]) if vertical else (r[1], r[3])
-                for p in range(lo + M, hi - M + 2):
-                    low = (r[0], r[1], p - 1, r[3]) if vertical else (r[0], r[1], r[2], p - 1)
-                    high = (p, r[1], r[2], r[3]) if vertical else (r[0], p, r[2], r[3])
-                    got = tiles(low) / whole
-                    low, high = trim(low), trim(high)
-                    if low is None or high is None:
-                        continue
-                    longer = vertical == (w >= h)
-                    for g_lo, g_hi, want in ((a, b, share), (b, a, 1 - share)):
-                        if fits(low, g_lo) and fits(high, g_hi):
-                            cands.append((not longer, abs(got - want), rng.random(),
-                                          low, g_lo, high, g_hi))
-        cands.sort(key=lambda c: c[:3])
+            rest, other, in_a = n - k, 1 - share, not first or 0 in a
+            in_b = not first or not in_a
+            # One random number per cut that fits, in this order: the draws
+            # are the caller's stream, and a town must come out the same.
+            for across, got, low, high, n_low, n_high, low_ok, high_ok in cuts:
+                if n_low >= k and n_high >= rest and (low_ok or not in_a) and (high_ok or not in_b):
+                    cands.append((across, abs(got - share), rng.random(), low, a, high, b))
+                if n_low >= rest and n_high >= k and (low_ok or not in_b) and (high_ok or not in_a):
+                    cands.append((across, abs(got - other), rng.random(), low, b, high, a))
+        cands.sort(key=_BY_FIT)
         for *_, low, g_lo, high, g_hi in cands:
             one = solve(low, g_lo)
             two = one and solve(high, g_hi)
@@ -270,7 +290,8 @@ def split_by_targets(box: tuple[int, int, int, int], kinds: list[str],
 
     start = trim(box)
     t = room_areas(kinds, area or tiles(start)) if start else []
-    got = start and fits(start, order) and solve(start, order)
+    got = (start and holds(start) >= len(order) and first_fits(start)
+           and solve(start, order))
     if not got:
         return None
     return [Room(*r, kind=kinds[i], fixed=True) for i, r in sorted(got)]
