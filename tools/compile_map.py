@@ -697,12 +697,45 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
+# The locks this process holds, project folder to (run, doing). The file alone
+# cannot say: its pid is ours both for a job still running on another thread
+# and for a lock left behind by a crash whose pid we were since given.
+_HELD: dict[str, tuple[str, str]] = {}
+_HELD_LOCK = threading.Lock()
+
+
+def _held_key(project: Path) -> str:
+    return os.path.normcase(os.path.realpath(project))
+
+
+def _already(project: Path, doing: str) -> str:
+    return (f"{project.name} is already being {doing}. Wait for that to finish, or stop it, "
+            f"rather than running two - they write the same files.")
+
+
+def held_here(project: Path) -> str | None:
+    """Why this process cannot start another job on the project now, or None."""
+    with _HELD_LOCK:
+        mine = _HELD.get(_held_key(project))
+    return _already(Path(project), mine[1]) if mine else None
+
+
 def claim(project: Path, run: str, doing: str = "compiled") -> None:
-    """Take this project's lock, or raise RuntimeError while another KnoxMap
-    process holds it. Generating and building take it as well as compiling:
-    two windows open at once once built the same 232,000-building map side by
-    side, each taking the memory the other needed."""
+    """Take this project's lock, or raise RuntimeError while another job holds
+    it, in this process or another. Generating and building take it as well as
+    compiling: two windows open at once once built the same 232,000-building
+    map side by side, each taking the memory the other needed."""
     project = Path(project)
+    with _HELD_LOCK:
+        mine = _HELD.get(_held_key(project))
+        if mine:
+            raise RuntimeError(_already(project, mine[1]))
+        _claim_file(project, run, doing)
+        _HELD[_held_key(project)] = (run, doing)
+
+
+def _claim_file(project: Path, run: str, doing: str) -> None:
+    """The half of claim() other processes see."""
     path = project / LOCK_FILE
     try:
         held = json.loads(path.read_text(encoding="utf-8"))
@@ -728,16 +761,19 @@ def claim(project: Path, run: str, doing: str = "compiled") -> None:
 
 def release(project: Path, run: str) -> None:
     """Let go of a lock taken with claim(), if it is still this run's."""
-    path = Path(project) / LOCK_FILE
-    try:
-        held = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
-    if isinstance(held, dict) and held.get("run") == run:
+    with _HELD_LOCK:
+        if _HELD.get(_held_key(project), ("",))[0] == run:
+            del _HELD[_held_key(project)]
+        path = Path(project) / LOCK_FILE
         try:
-            path.unlink()
-        except OSError:
-            pass
+            held = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(held, dict) and held.get("run") == run:
+            try:
+                path.unlink()
+            except OSError:
+                pass
 
 
 @contextlib.contextmanager
