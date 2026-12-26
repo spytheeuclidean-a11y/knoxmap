@@ -27,6 +27,14 @@
   while the same window was still working on that map ran both at once, writing
   the same files. The second is now refused, and a Stop meant for the first is
   no longer lost.
+- **Irregular buildings get one roof plan instead of a roof on every piece.** A
+  footprint of many parts had ridges side by side like a saw, gables of
+  different heights, and a gable on each step of a diagonal wall. Each wing now
+  has one ridge along it, all of one pitch and height, and the steps are a low
+  flat roof. A building too deep for that, or with too many wings, has a flat
+  roof. Rectangular buildings, and ones whose wings already met end-on, keep
+  the roofs they had.
+  **Maps with such buildings change; Build again to see it.**
 - **A porch no longer takes the house wall behind it** when the map is compiled
   without knoxlots' own cell workers. knoxlots already kept it (#295).
 
