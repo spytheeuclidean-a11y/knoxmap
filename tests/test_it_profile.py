@@ -280,14 +280,13 @@ class ItalianStoreysAndExteriors(unittest.TestCase):
         w, h = 24, 24
         ground = np.full((h, w, 3), PZC.PAVING_STONE, dtype=np.uint8)
         occupied = bytearray(w * h)
-        paved = bytearray([1] * (w * h))
         for y in range(4, 12):
             for x in range(4, 14):
                 occupied[y * w + x] = 1
         rows = [{"kind": "restaurant", "tile_x": 4, "tile_y": 4, "width": 10, "height": 8, "file": "r.tbx"}]
         door_lists = {"r.tbx": [(2, 8, 0, 1)]}
         lights = []
-        placed = yards._dress_italian_alleys(rows, door_lists, ground, occupied, paved, w, h, lights)
+        placed = yards._dress_italian_alleys(rows, door_lists, ground, occupied, w, h, lights)
         self.assertGreater(placed, 0)
         tiles = {t[4] for t in lights}
         self.assertIn(yards.DECK_TABLE, tiles)
@@ -304,6 +303,27 @@ class ItalianStoreysAndExteriors(unittest.TestCase):
         self.assertEqual(len(chairs), 2 * len(tables))
         for x, y, face in chairs:
             self.assertIn((x + step[face][0], y + step[face][1]), tables, (x, y, face))
+
+    def test_cafe_sets_and_planters_stay_off_streets_and_drives(self):
+        import numpy as np
+        from generator import pz_colors as PZC
+        w, h = 24, 24
+        occupied = bytearray(w * h)
+        for y in range(4, 12):
+            for x in range(4, 14):
+                occupied[y * w + x] = 1
+        rows = [{"kind": "restaurant", "tile_x": 4, "tile_y": 4, "width": 10, "height": 8, "file": "r.tbx"}]
+        for name in ("MEDIUM_ASPHALT", "DARK_ASPHALT", "DARKEST_ASPHALT", "LIGHT_ASPHALT",
+                     "DARK_POTHOLE", "LIGHT_POTHOLE"):
+            ground = np.full((h, w, 3), getattr(PZC, name), dtype=np.uint8)
+            lights = []
+            self.assertEqual(yards._dress_italian_alleys(rows, {}, ground, occupied, w, h, lights), 0, name)
+            self.assertEqual(lights, [], name)
+            # The street starts two squares off the wall: what is put out stays on the pavement.
+            ground[:14, :16] = PZC.PALE_CONCRETE
+            self.assertGreater(yards._dress_italian_alleys(rows, {}, ground, occupied, w, h, lights), 0, name)
+            for x, y, *_ in lights:
+                self.assertEqual(tuple(ground[y, x]), PZC.PALE_CONCRETE, (name, x, y))
 
     def test_cafe_sets_and_street_props_never_share_a_square(self):
         import os
