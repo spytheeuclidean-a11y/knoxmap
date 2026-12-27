@@ -295,12 +295,12 @@ priv fn compute_h(
         let mxy = if adx > ady { adx } else { ady }
         if mxy > reach_near {
             let a = bearing_deg(dx, dy)
-            let on_b = false
-            for bi in 0..t.bounds.len() {
+            let on_b = for bi in 0..t.bounds.len() {
                 if t.bounds[bi] == a {
-                    on_b = true
-                    break
+                    break true
                 }
+            } else {
+                false
             }
             if on_b {
                 let best_t: i32 = 16

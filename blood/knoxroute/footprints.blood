@@ -50,6 +50,7 @@ priv fn max_i32(a: i32, b: i32) -> i32 {
 }
 
 @inline
+@overflow(wrap)
 priv fn abs_i32(a: i32) -> i32 {
     if a < 0 { -a } else { a }
 }
@@ -550,12 +551,12 @@ pub fn hug_mask(mask: [u8], w: u64, h: u64, x0: i32, y0: i32, count: u64) -> Hug
 pub fn clear_box(mask: [u8], blocked: [u8], w: u64, h: u64) -> (u64, u64, u64, u64) {
     let cb: Vec<u64> = [0u64]
     for x in 1..w {
-        let diff = false
-        for y in 0..h {
+        let diff = for y in 0..h {
             if blocked[y * w + x] != blocked[y * w + (x - 1)] {
-                diff = true
-                break
+                break true
             }
+        } else {
+            false
         }
         if diff {
             cb.push(x)
@@ -565,12 +566,12 @@ pub fn clear_box(mask: [u8], blocked: [u8], w: u64, h: u64) -> (u64, u64, u64, u
 
     let rb: Vec<u64> = [0u64]
     for y in 1..h {
-        let diff = false
-        for x in 0..w {
+        let diff = for x in 0..w {
             if blocked[y * w + x] != blocked[(y - 1) * w + x] {
-                diff = true
-                break
+                break true
             }
+        } else {
+            false
         }
         if diff {
             rb.push(y)

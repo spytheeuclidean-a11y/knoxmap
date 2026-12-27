@@ -319,7 +319,6 @@ priv fn run3_ffi(a: u8, a2: u8, b: u8, b2: u8, x0: u8, x1: u8, x2: u8) -> bool {
     (ia && ib) || (ia && ia2) || (ib && ib2)
 }
 
-@derive(Copy)
 priv struct LineSeg {
     ax: f64
     ay: f64
@@ -371,7 +370,6 @@ priv fn interp_seg(segs: [LineSeg], total_len: f64, d: f64) -> (f64, f64) {
 /// In-process C ABI entry for `line_fields` (port of `rust/knoxroute/src/line_fields.rs`).
 /// `pts` holds interleaved `[x0, y0, x1, y1, ...]` (`2 * n_pts` f64 values).
 @export("kr_line_fields")
-@overflow(wrap)
 pub fn kr_line_fields(
     x0: i32,
     y0: i32,
@@ -588,7 +586,6 @@ priv fn mark_two_tile_notches(fg: [u8], bg: [u8], w: u64, h: u64, mut out: [u8])
 
 /// In-process C ABI entry for `smooth_roads` (port of `rust/knoxroute/src/smooth_roads.rs`).
 @export("kr_smooth_roads")
-@overflow(wrap)
 pub fn kr_smooth_roads(
     mut ground: [u8],
     w: u64,

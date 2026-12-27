@@ -122,6 +122,7 @@ priv fn round_ties_even_i64(x: f64) -> i64 {
 }
 
 @inline
+@overflow(wrap)
 priv fn div_euclid_2(v: i64) -> i64 {
     if v >= 0 { v / 2 } else { (v - 1) / 2 }
 }
@@ -132,6 +133,7 @@ priv fn rail_heading_ok(hx: i32, hy: i32) -> bool {
 }
 
 @inline
+@overflow(wrap)
 priv fn rail_heading_key(hx: i32, hy: i32) -> u64 {
     ((hx + 1) * 3 + (hy + 1)).to_u64()
 }
