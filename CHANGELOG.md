@@ -1,3 +1,14 @@
+## 1.8.7.9.2
+
+> **Unstable pre-release from `development`** — uses its own pre-release update channel (`updater.py`) so regular stable releases (`1.8.7.9`) never pull from `development`.
+
+- **Blood speedups bundled for all users.** `.github/workflows/release.yml` now builds and packages the Blood native libraries and CLI tools into Windows, Linux, and macOS downloads (`validate_tbx`, `knoxroute_blood_cli`, `knoxroute_blood.{dll,so,dylib}`, `octilinear_blood.{dll,so,dylib}`).
+- **Blood upgraded from `0.0.23` to `0.0.25`.** Raised toolchain pins across `blood/validate_tbx`, `blood/knoxroute`, `blood/octilinear`, and `.github/workflows/blood.yml`; cleared all 15 new `knoxroute` lint advice items (**0 lint findings** across all 3 Blood packages).
+- **Blood palette caching.** Cached `_pack_pal` conversions in `blood/knoxroute/knoxroute_blood.py` with `functools.lru_cache` to avoid reallocating `ctypes` arrays in tight loops.
+- **Wired `knoxroute_blood_cli` into `generator/roadgraph/rustsearch.py`** as an opt-in backend (`KNOXROUTE_BACKEND=blood` or `KNOXROUTE_BLOOD=1`, and fallback if Rust `knoxroute` is absent).
+- **Extracted `knoxbuild/layout/windows.py`** (`703` lines) from `knoxbuild/layout/furnishing.py` (`4,515` → `3,849` lines), keeping all re-exports intact.
+- **Pinned stable-channel updater assertions** in `tests/test_updates_api.py` and `tools/selftest_suite/compile_install.py` so tests stay green on 5-part pre-release versions.
+
 ## 1.8.7.9.1
 
 > **Unstable pre-release from `development`** — uses its own pre-release update channel (`updater.py`) so regular stable releases (`1.8.7.9`) never pull from `development`.
