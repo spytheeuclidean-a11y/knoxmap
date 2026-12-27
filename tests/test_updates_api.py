@@ -87,6 +87,25 @@ class UpdateRoutes(unittest.TestCase):
             self.assertIsNotNone(gate_re.fullmatch(tag), tag)
         self.assertIsNone(gate_re.fullmatch("worlded-cli-linux-20260909f"))
 
+    def test_only_the_two_channels_can_be_chosen(self):
+        import updater
+        for body in ({}, {"channel": "nightly"}, {"channel": ["stable"]}):
+            self.assertEqual(post("/api/versions/channel", body).status_code, 400, body)
+        with mock.patch.object(updater, "managed", return_value=False):
+            answer = post("/api/versions/channel", {"channel": "stable"})
+        self.assertIn("git checkout", answer.get_json()["error"])
+
+    def test_switching_channel_downloads_only_what_is_needed(self):
+        import updater
+        for version, starts in (("1.8.7.9.3", 1), (None, 0)):
+            with mock.patch.object(updater, "managed", return_value=True), \
+                    mock.patch.object(updater, "status", return_value={"state": "idle"}), \
+                    mock.patch.object(updater, "switch_channel", return_value=version), \
+                    mock.patch("threading.Thread") as thread:
+                answer = post("/api/versions/channel", {"channel": "prerelease"})
+            self.assertEqual(answer.get_json(), {"channel": "prerelease", "version": version})
+            self.assertEqual(thread.return_value.start.call_count, starts)
+
     def test_a_restart_outside_the_window_is_refused(self):
         with mock.patch.dict("os.environ", {}, clear=False):
             import os

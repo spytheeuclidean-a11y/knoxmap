@@ -53,6 +53,30 @@ def api_versions_install():
     return jsonify({"started": True, "version": version})
 
 
+@bp.route("/api/versions/channel", methods=["POST"])
+def api_versions_channel():
+    """Switch between stable releases and unstable builds. Downloads the newest
+    of that kind, to go in on restart, unless this copy is already on it."""
+    import updater
+    to = _json_body().get("channel")
+    if to not in updater.CHANNELS:
+        return failed("Choose stable or unstable.", 400)
+    if not updater.managed():
+        return failed("This copy of KnoxMap is a git checkout: switch versions with git.", 400)
+    if updater.status().get("state") in ("checking", "downloading"):
+        return failed("A download is already running; try again in a moment.", 409)
+    try:
+        version = updater.switch_channel(to)
+    except Exception as exc:  # noqa: BLE001 - offline or rate-limited
+        return failed(f"Could not reach GitHub for the list of versions: {exc}", 502, exc)
+    log.info("%s builds chosen in the window (this is %s): %s", to, updater.current_version(),
+             version or "nothing to download")
+    if version:
+        threading.Thread(target=updater.choose, args=(version, to), name="choose-version",
+                         daemon=True).start()
+    return jsonify({"channel": to, "version": version})
+
+
 @bp.route("/api/update/restart", methods=["POST"])
 def api_update_restart():
     import updater
