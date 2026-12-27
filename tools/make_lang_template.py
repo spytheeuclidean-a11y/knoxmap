@@ -90,6 +90,8 @@ PRESET_ERRORS = (
 
 # Runtime messages use named placeholders; the translator keeps their names.
 EXTRA_MESSAGES = (
+    # The version menu's switch and tag: short words other lines have inside them.
+    "Stable", "Unstable", "unstable",
     "Set percentages by building type, for example house=40 and shop=15. Leave blank to use the OpenStreetMap mix, or enter “preset” for a typical town. Unavailable shares go to other types. Types: house, apartment, shop, industrial, garage, farm, school, medical, police, church, civic, other.",
     '{count} tiles',
     '{rooms} rooms, {doors} doorways, {windows} windows, {furniture} things in them - as it will be built.',
@@ -622,8 +624,7 @@ def messages() -> list[str]:
             if not any(text != other and text in other and len(other) > len(text) + 4
                        for other in kept)]
     for text in list(PRESET_ERRORS) + list(EXTRA_MESSAGES):
-        if text not in seen:
-            seen.add(text)
+        if text not in kept:
             kept.append(text)
     return kept
 
