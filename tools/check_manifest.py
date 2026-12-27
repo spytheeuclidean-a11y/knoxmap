@@ -34,7 +34,15 @@ MANIFEST = ROOT / ".knoxmap_files.json"
 
 # Copied into each download after `git archive` ran (release.yml), so they are
 # in the release without being in the tree git knows about.
-ADDED_BY_RELEASE = {"KnoxMap.exe", "knoxlots.exe", "knoxroute.exe"}
+ADDED_BY_RELEASE = {
+    "KnoxMap.exe",
+    "knoxlots.exe",
+    "knoxroute.exe",
+    "blood/validate_tbx/validate_tbx.exe",
+    "blood/knoxroute/knoxroute_blood_cli.exe",
+    "blood/knoxroute/knoxroute_blood.dll",
+    "blood/octilinear/octilinear_blood.dll",
+}
 
 
 def shipped() -> list[str] | None:

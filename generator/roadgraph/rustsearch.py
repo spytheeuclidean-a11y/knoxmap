@@ -42,18 +42,27 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def exe() -> str | None:
-    """The knoxroute binary: KNOXROUTE, else one a release ships beside KnoxMap.exe, else
-    the local release build - the same order knoxlots is looked for in
+    """The knoxroute binary: KNOXROUTE, else opt-in Blood CLI (KNOXROUTE_BACKEND=blood
+    or KNOXROUTE_BLOOD=1), else one a release ships beside KnoxMap.exe, else the
+    local release build - the same order knoxlots is looked for in
     (tools/compile_map.py)."""
     named = os.environ.get("KNOXROUTE")
     if named:
         return named if os.path.exists(named) else None
+    prefer_blood = (
+        os.environ.get("KNOXROUTE_BACKEND", "").lower() == "blood"
+        or os.environ.get("KNOXROUTE_BLOOD") == "1"
+    )
+    blood_name = "knoxroute_blood_cli.exe" if os.name == "nt" else "knoxroute_blood_cli"
+    blood_path = os.path.join(BASE_DIR, "blood", "knoxroute", blood_name)
+    if prefer_blood and os.path.exists(blood_path):
+        return blood_path
     name = "knoxroute.exe" if os.name == "nt" else "knoxroute"
     for path in (os.path.join(BASE_DIR, name),
                  os.path.join(BASE_DIR, "rust", "knoxroute", "target", "release", name)):
         if os.path.exists(path):
             return path
-    return None
+    return blood_path if os.path.exists(blood_path) else None
 
 
 def available() -> bool:

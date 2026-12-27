@@ -7,6 +7,7 @@ KnoxMap falls back cleanly to Rust `knoxroute.exe` or Python.
 from __future__ import annotations
 
 import ctypes
+import functools
 import os
 import sys
 import threading
@@ -105,10 +106,15 @@ def available() -> bool:
     return _load() is not None
 
 
-def _pack_pal(colours) -> tuple:
-    vals = [((int(c[0]) << 16) | (int(c[1]) << 8) | int(c[2])) for c in colours]
+@functools.lru_cache(maxsize=64)
+def _pack_pal_cached(vals: tuple[int, ...]) -> tuple:
     arr = (ctypes.c_uint32 * len(vals))(*vals)
     return arr, len(vals)
+
+
+def _pack_pal(colours) -> tuple:
+    vals = tuple((int(c[0]) << 16) | (int(c[1]) << 8) | int(c[2]) for c in colours)
+    return _pack_pal_cached(vals)
 
 
 def box_any(mask_bytes: bytes, width: int, height: int, radius: int) -> bytes | None:

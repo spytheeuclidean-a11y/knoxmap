@@ -89,7 +89,7 @@ test "box_any: wire protocol round-trip via Stdio.Capture" {
 }
 
 test "footprints: place clean rect and reject overlap" {
-    let st = FootprintState.new(40, 40, false, [], Vec.filled<u8>(1600, 0u8), true, Vec.filled<u8>(1600, 0u8))
+    let st = FootprintState.new(40, 40, [], Vec.filled<u8>(1600, 0u8), Vec.filled<u8>(1600, 0u8))
     let r1 = st.place_mask(10, 10, 8, 6, 3.0, true, [])
     assert r1 is .Ok { fx0: 10, fy0: 10, fw: 8, fh: 6, ox: 0, oy: 0, full_rect: true, .. }
     let r2 = st.place_mask(10, 10, 8, 6, 3.0, true, [])
@@ -103,7 +103,7 @@ test "footprints: nudge off road" {
             avoid[y * 60 + x] = 2u8
         }
     }
-    let st = FootprintState.new(60, 60, true, move avoid, Vec.filled<u8>(3600, 0u8), false, [])
+    let st = FootprintState.new(60, 60, move avoid, Vec.filled<u8>(3600, 0u8), [])
     let r = st.place_mask(20, 18, 8, 6, 3.0, true, [])
     assert r is .Ok { fx0: 20, fy0: 14, fw: 8, fh: 6, ox: 0, oy: -4, .. }
 }

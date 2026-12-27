@@ -30,12 +30,12 @@ pub struct FootprintState {
 pub fn FootprintState.new(
     map_w: u64,
     map_h: u64,
-    has_avoid: bool,
     move avoid: Vec<u8>,
     move occupied: Vec<u8>,
-    has_lots: bool,
     move lots: Vec<u8>,
 ) -> FootprintState {
+    let has_avoid = !avoid.is_empty()
+    let has_lots = !lots.is_empty()
     FootprintState { map_w, map_h, has_avoid, avoid, occupied, has_lots, lots }
 }
 
@@ -876,7 +876,7 @@ pub fn run_footprints() needs { std.sys.Stdio } fails { ProtoError, std.sys.IoEr
         []
     }
 
-    let st = FootprintState.new(mw, mh, has_avoid, move avoid, move occupied, has_lots, move lots)
+    let st = FootprintState.new(mw, mh, move avoid, move occupied, move lots)
     let magic: [u8] = "KFP1"
     write_bytes(magic)?
 
