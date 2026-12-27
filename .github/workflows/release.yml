@@ -40,6 +40,7 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       ours: ${{ steps.tag.outputs.ours }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
     steps:
       - id: tag
         env:
@@ -50,8 +51,16 @@ jobs:
           if printf '%s' "$TAG" | grep -Eq '^v?[0-9]+(\.[0-9]+)*(-[a-z]+[0-9]*)?$'; then
             echo "ours=yes" >> "$GITHUB_OUTPUT"
             echo "$TAG is a KnoxMap release"
+            # 5+ numeric parts (e.g. v1.8.7.9.2) mark unstable pre-releases.
+            if printf '%s' "$TAG" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+'; then
+              echo "prerelease=yes" >> "$GITHUB_OUTPUT"
+              echo "$TAG is an unstable pre-release (Blood enabled)"
+            else
+              echo "prerelease=no" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "ours=no" >> "$GITHUB_OUTPUT"
+            echo "prerelease=no" >> "$GITHUB_OUTPUT"
             echo "$TAG is not a KnoxMap version; nothing to release"
           fi
 
@@ -83,14 +92,15 @@ jobs:
 
   # Optional Blood native libraries and CLI tools (validate_tbx, knoxroute_blood,
   # octilinear_blood). Built with BLOOD_CPU=generic for broad CPU compatibility.
+  # Blood is pre-alpha, so only build/bundle it for unstable pre-release tags.
   blood:
     needs: gate
-    if: needs.gate.outputs.ours == 'yes'
+    if: needs.gate.outputs.ours == 'yes' && needs.gate.outputs.prerelease == 'yes'
     uses: ./.github/workflows/blood.yml
 
   release:
     needs: [gate, checks, launcher, knoxlots, knoxroute, blood]
-    if: needs.gate.outputs.ours == 'yes'
+    if: ${{ !cancelled() && needs.gate.outputs.ours == 'yes' && needs.checks.result == 'success' && needs.launcher.result == 'success' && needs.knoxlots.result == 'success' && needs.knoxroute.result == 'success' && (needs.gate.outputs.prerelease != 'yes' || needs.blood.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -116,6 +126,7 @@ jobs:
           path: knoxroute
 
       - uses: actions/download-artifact@v4
+        if: needs.gate.outputs.prerelease == 'yes'
         with:
           pattern: blood-*
           path: blood-art
@@ -162,6 +173,7 @@ jobs:
         env:
           SYSTEMS: ${{ steps.which.outputs.systems }}
           VERSION: ${{ steps.which.outputs.version }}
+          PRERELEASE: ${{ needs.gate.outputs.prerelease }}
         run: |
           set -eu
           v="v$VERSION"
@@ -180,10 +192,12 @@ jobs:
                 cp KnoxMap.exe pack/windows/KnoxMap/
                 cp knoxlots/knoxlots-windows/knoxlots.exe pack/windows/KnoxMap/
                 cp knoxroute/knoxroute-windows/knoxroute.exe pack/windows/KnoxMap/
-                cp blood-art/blood-windows/validate_tbx.exe pack/windows/KnoxMap/blood/validate_tbx/
-                cp blood-art/blood-windows/knoxroute_blood_cli.exe pack/windows/KnoxMap/blood/knoxroute/
-                cp blood-art/blood-windows/knoxroute_blood.dll pack/windows/KnoxMap/blood/knoxroute/
-                cp blood-art/blood-windows/octilinear_blood.dll pack/windows/KnoxMap/blood/octilinear/
+                if [ "$PRERELEASE" = "yes" ]; then
+                  cp blood-art/blood-windows/validate_tbx.exe pack/windows/KnoxMap/blood/validate_tbx/
+                  cp blood-art/blood-windows/knoxroute_blood_cli.exe pack/windows/KnoxMap/blood/knoxroute/
+                  cp blood-art/blood-windows/knoxroute_blood.dll pack/windows/KnoxMap/blood/knoxroute/
+                  cp blood-art/blood-windows/octilinear_blood.dll pack/windows/KnoxMap/blood/octilinear/
+                fi
                 # KnoxMap.exe goes in last, and nothing may follow it.
                 # Updaters up to 1.4.7.1 unpack a release in the order its
                 # entries are stored and stop dead at the first file Windows
@@ -215,14 +229,16 @@ jobs:
                 # And the road router.
                 cp "knoxroute/knoxroute-$system/knoxroute" "pack/$system/KnoxMap/knoxroute"
                 chmod +x "pack/$system/KnoxMap/knoxroute"
-                # And the Blood native libraries & CLI tools.
-                if [ "$system" = "macos" ]; then ext=.dylib; else ext=.so; fi
-                cp "blood-art/blood-$system/validate_tbx" "pack/$system/KnoxMap/blood/validate_tbx/validate_tbx"
-                chmod +x "pack/$system/KnoxMap/blood/validate_tbx/validate_tbx"
-                cp "blood-art/blood-$system/knoxroute_blood_cli" "pack/$system/KnoxMap/blood/knoxroute/knoxroute_blood_cli"
-                chmod +x "pack/$system/KnoxMap/blood/knoxroute/knoxroute_blood_cli"
-                cp "blood-art/blood-$system/libknoxroute_blood$ext" "pack/$system/KnoxMap/blood/knoxroute/libknoxroute_blood$ext"
-                cp "blood-art/blood-$system/liboctilinear_blood$ext" "pack/$system/KnoxMap/blood/octilinear/liboctilinear_blood$ext"
+                # And the Blood native libraries & CLI tools (pre-release only).
+                if [ "$PRERELEASE" = "yes" ]; then
+                  if [ "$system" = "macos" ]; then ext=.dylib; else ext=.so; fi
+                  cp "blood-art/blood-$system/validate_tbx" "pack/$system/KnoxMap/blood/validate_tbx/validate_tbx"
+                  chmod +x "pack/$system/KnoxMap/blood/validate_tbx/validate_tbx"
+                  cp "blood-art/blood-$system/knoxroute_blood_cli" "pack/$system/KnoxMap/blood/knoxroute/knoxroute_blood_cli"
+                  chmod +x "pack/$system/KnoxMap/blood/knoxroute/knoxroute_blood_cli"
+                  cp "blood-art/blood-$system/libknoxroute_blood$ext" "pack/$system/KnoxMap/blood/knoxroute/libknoxroute_blood$ext"
+                  cp "blood-art/blood-$system/liboctilinear_blood$ext" "pack/$system/KnoxMap/blood/octilinear/liboctilinear_blood$ext"
+                fi
                 (cd "pack/$system" && tar -czf "$GITHUB_WORKSPACE/KnoxMap-$v-$system.tar.gz" KnoxMap)
                 # The launchers must still be executable inside the tarball.
                 tar -tvzf "$GITHUB_WORKSPACE/KnoxMap-$v-$system.tar.gz" |
