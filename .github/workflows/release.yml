@@ -193,10 +193,10 @@ jobs:
                 cp knoxlots/knoxlots-windows/knoxlots.exe pack/windows/KnoxMap/
                 cp knoxroute/knoxroute-windows/knoxroute.exe pack/windows/KnoxMap/
                 if [ "$PRERELEASE" = "yes" ]; then
-                  cp blood-art/blood-windows/validate_tbx.exe pack/windows/KnoxMap/blood/validate_tbx/
-                  cp blood-art/blood-windows/knoxroute_blood_cli.exe pack/windows/KnoxMap/blood/knoxroute/
-                  cp blood-art/blood-windows/knoxroute_blood.dll pack/windows/KnoxMap/blood/knoxroute/
-                  cp blood-art/blood-windows/octilinear_blood.dll pack/windows/KnoxMap/blood/octilinear/
+                  cp blood-art/blood-windows/validate_tbx/validate_tbx.exe pack/windows/KnoxMap/blood/validate_tbx/
+                  cp blood-art/blood-windows/knoxroute/knoxroute_blood_cli.exe pack/windows/KnoxMap/blood/knoxroute/
+                  cp blood-art/blood-windows/knoxroute/knoxroute_blood.dll pack/windows/KnoxMap/blood/knoxroute/
+                  cp blood-art/blood-windows/octilinear/octilinear_blood.dll pack/windows/KnoxMap/blood/octilinear/
                 fi
                 # KnoxMap.exe goes in last, and nothing may follow it.
                 # Updaters up to 1.4.7.1 unpack a release in the order its
@@ -232,12 +232,12 @@ jobs:
                 # And the Blood native libraries & CLI tools (pre-release only).
                 if [ "$PRERELEASE" = "yes" ]; then
                   if [ "$system" = "macos" ]; then ext=.dylib; else ext=.so; fi
-                  cp "blood-art/blood-$system/validate_tbx" "pack/$system/KnoxMap/blood/validate_tbx/validate_tbx"
+                  cp "blood-art/blood-$system/validate_tbx/validate_tbx" "pack/$system/KnoxMap/blood/validate_tbx/validate_tbx"
                   chmod +x "pack/$system/KnoxMap/blood/validate_tbx/validate_tbx"
-                  cp "blood-art/blood-$system/knoxroute_blood_cli" "pack/$system/KnoxMap/blood/knoxroute/knoxroute_blood_cli"
+                  cp "blood-art/blood-$system/knoxroute/knoxroute_blood_cli" "pack/$system/KnoxMap/blood/knoxroute/knoxroute_blood_cli"
                   chmod +x "pack/$system/KnoxMap/blood/knoxroute/knoxroute_blood_cli"
-                  cp "blood-art/blood-$system/libknoxroute_blood$ext" "pack/$system/KnoxMap/blood/knoxroute/libknoxroute_blood$ext"
-                  cp "blood-art/blood-$system/liboctilinear_blood$ext" "pack/$system/KnoxMap/blood/octilinear/liboctilinear_blood$ext"
+                  cp "blood-art/blood-$system/knoxroute/libknoxroute_blood$ext" "pack/$system/KnoxMap/blood/knoxroute/libknoxroute_blood$ext"
+                  cp "blood-art/blood-$system/octilinear/liboctilinear_blood$ext" "pack/$system/KnoxMap/blood/octilinear/liboctilinear_blood$ext"
                 fi
                 (cd "pack/$system" && tar -czf "$GITHUB_WORKSPACE/KnoxMap-$v-$system.tar.gz" KnoxMap)
                 # The launchers must still be executable inside the tarball.
