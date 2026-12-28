@@ -179,6 +179,12 @@ def build_building(width: int, height: int, levels: int = 1,
             MALL_LIFT_FROM_LEVELS if kind == "mall" and _mall_plan_fits(width, height, mask)
             else ELEVATOR_FROM_LEVELS):
         found = _pick_shaft(core, width, height, mask, stairs)
+        if not found and hug_wall:
+            # A perimeter core may have space for a shaft on only one side.
+            opposite = _stairs_in_core(core, hug_wall=True, far_wall=True)
+            found = _pick_shaft(core, width, height, mask, opposite)
+            if found:
+                stairs = opposite
         if found:
             shaft, shaft_door = found
     lobby = None
@@ -284,6 +290,7 @@ def build_building(width: int, height: int, levels: int = 1,
                         street=street,
                         grand=bool(storeys) and storeys[0].grand,
                         tower=tcore is not None,
+                        whole_ground=kind == "shed" and levels == 1,
                         unplaced_lift_cores=int(private_flats and not shaft and
                                                 levels >= access_rules.lift_from_levels and
                                                 min(width, height) >= ELEVATOR_MIN_SIDE))
@@ -1023,6 +1030,9 @@ def _build_plan(width: int, height: int, commercial: bool = False,
             sdx, sdy = (0, 1) if sd == "N" else (1, 0)
             flight = {(sx + sdx * i, sy + sdy * i) for i in range(STAIR_RUN)}
         _attach_garage(plan, seed, street, flight, profile)
+    if kind == "shed" and ground and levels == 1 and len(plan.rooms) > 1:
+        from .openings import _shed_access
+        _shed_access(plan)
     _make_foyer(plan)
     if private_flats:
         if ground and apartment_access:

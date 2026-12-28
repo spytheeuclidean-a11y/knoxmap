@@ -45,6 +45,7 @@ class ApartmentSite:
     entrances: tuple = ()
     approaches: tuple[DoorApproach, ...] | None = None
     commercial_ground: bool = False
+    inferred_storeys: bool = False
 
 
 def site_from_osm(fp, tags, points, entrances, rooms_by_floor, levels, layout_mode,
@@ -253,7 +254,7 @@ def _allocate(plan, businesses, street, room_size, *, keep_home, runs, approache
             if rid and (unit := plan.rooms[rid - 1].unit):
                 areas[unit] += 1
     available = {u for u in facades if areas[u] >= 6 and u not in protected}
-    slots = len(areas) - int(keep_home)
+    slots = len(areas) - int(keep_home and not commercial_ground)
     assignments, missed, failures = [], [], {}
     for business in sorted(businesses, key=lambda b: (b.entrance is None, b.position is None)):
         pos = business.entrance or business.position
@@ -320,7 +321,20 @@ def _allocate(plan, businesses, street, room_size, *, keep_home, runs, approache
             frontier = [(u, i) for i, (_business, units, _side, _edge) in enumerate(assignments)
                         for u in set().union(*(neighbours[v] for v in units)) & remaining]
             if not frontier:
-                missed.append("commercial space without a reachable frontage")
+                # A landlocked bay with a door to the common hall can serve
+                # as storage. It cannot have a shopfront of its own.
+                for edge in plan.doors:
+                    a, b = (_room_at(plan, *p) for p in door_sides(edge))
+                    if not a or not b:
+                        continue
+                    left, right = plan.rooms[a - 1], plan.rooms[b - 1]
+                    bay, hall = (left, right) if left.unit else (right, left)
+                    if (bay.unit in remaining and hall.is_core and not facades[bay.unit]
+                            and sum(r.unit == bay.unit for r in plan.rooms) == 1):
+                        remaining.remove(bay.unit)
+                        bay.unit, bay.kind, bay.apartment_entry = 0, "storage", False
+                if remaining:
+                    missed.append("commercial space without a reachable frontage")
                 break
             u, i = min(frontier, key=lambda pair: (
                 sum(areas[n] for n in assignments[pair[1]][1]), pair))
@@ -482,6 +496,13 @@ def build_site(site, width, height, levels, settings, profile, party, seed, stre
                               approach_edges=_section_approaches(section, site.approaches,
                                                                 bool(site.businesses), rear))
         sections.append((section, part))
+    # Neighbouring roofs can give a kiosk several floors containing nothing
+    # but stairs. Retry only inferred heights, never replace mapped interiors.
+    if (site.inferred_storeys and levels > 1 and site.commercial_ground and site.businesses
+            and len(sections) == 1 and not site.entrances and not site.sections[0].mapped_rooms
+            and not site.sections[0].lobbies and not site.sections[0].estimated_flats
+            and all(r.is_core for r in sections[0][1].rooms)):
+        return build_site(site, width, height, 1, settings, profile, party, seed, street)
     count = max(len(part.storeys) for _section, part in sections)
     floors = [_join_floor(width, height, level, sections, profile, party,
                          f"{seed}:{level}:flats" if settings.apartment_furnishing else None)
@@ -528,6 +549,13 @@ def build_site(site, width, height, levels, settings, profile, party, seed, stre
                                          building.stairs_at(level), ground=level == 0)
         floor.public_path.update(p for flight in building.stairs_at(level) for p in stair_tiles(flight))
         _clear_reserved(floor)
+        # Refitting a shop furnishes the joined hall again, after individual
+        # sections have already cleared their stairs. Mats span two tiles.
+        flights = (*building.stairs_at(level - 1), *building.stairs_at(level))
+        steps = {p for flight in flights for p in stair_tiles(flight)[1:]}
+        if steps:
+            floor.furniture = [f for f in floor.furniture
+                               if f[0] != "door_mat" or steps.isdisjoint(_cells_for(*f))]
     building.entrance_report = entrance_report(site, ground, mapped_shops, failures, runs=runs)
     if approaches is not None:
         mapped_doors = {tuple(item["door"]) for item in building.entrance_report if item["door"]}

@@ -489,6 +489,34 @@ def _side_edge(side: str, fixed: int, pos: int) -> tuple[int, int, str]:
     return (fixed, pos, "W")
 
 
+def _shed_access(plan: Plan) -> None:
+    """Give detached parts of a one-storey service lot their own way in."""
+    from .access import door_sides
+
+    reached = {0}
+    links = [tuple(_room_at(plan, *p) for p in door_sides(d)) for d in plan.doors]
+    walls = _boundary_edges(plan)
+    while len(reached) <= len(plan.rooms):
+        previous = len(reached)
+        for a, b in links:
+            if a in reached or b in reached:
+                reached.update((a, b))
+        if len(reached) != previous:
+            continue
+        # Finish the interior door tree before opening another outside door.
+        options = [edge for (a, b), edges in walls.items() if (a in reached) != (b in reached)
+                   for edge in edges]
+        if not options:
+            options = [edge for i in range(1, len(plan.rooms) + 1) if i not in reached
+                       for side, run in _outside_runs(plan, i) for edge in run
+                       if edge not in plan.blocked_entrances and _has_door_depth(plan, side, edge)]
+        if not options:
+            break
+        door, _ = _door_spot(options, 1)
+        plan.doors.append(door)
+        reached.update(_room_at(plan, *p) for p in door_sides(door))
+
+
 def _outside_runs(plan: Plan, idx: int) -> list[tuple[str, list[tuple[int, int, str]]]]:
     """A room's exterior walls, as (facing, edges) straight runs, longest first.
 
