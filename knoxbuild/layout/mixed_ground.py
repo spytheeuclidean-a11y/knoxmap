@@ -408,6 +408,17 @@ def entrance_report(site, plan=None, shops=None, failures=None, *, runs=()):
                            if edge in outside)
         points.append((x, y, tags, shop, bound))
 
+    # Collect evidence before a matched door is removed from the candidate set.
+    sections = defaultdict(list)
+    stairwells = Counter()
+    for number, section in enumerate(site.sections, 1):
+        for lx, ly, tags in section.entrances:
+            sections[round(section.x + lx, 7), round(section.y + ly, 7)].append(number)
+            if residential_entrance(tags) and ground_entrance(tags) and not closed_entrance(tags):
+                stairwells[number] += 1
+    reachable = {a.edge for a in site.approaches} if points and site.approaches is not None else None
+    door_counts = Counter(point for _rank, point, _edge in matches)
+
     # A nearby door should never take precedence over another marker's exact match.
     residential = {}
     for _rank, point, edge in sorted(matches):
@@ -445,7 +456,17 @@ def entrance_report(site, plan=None, shops=None, failures=None, *, runs=()):
         if actual is not None:
             status = "placed" if actual == bound.edges[0] else "snapped"
             reason = None
-        report.append({"position": [x, y], "kind": tags.get("entrance"),
+        evidence = {}
+        if plan is not None:
+            edges = bound.edges if bound else ()
+            evidence["facade_edges"] = len(edges)
+            evidence["reachable_edges"] = (sum(e in reachable for e in edges)
+                                           if reachable is not None else None)
+            if not shop and status != "closed":
+                evidence["sections"] = sorted(set(sections[round(x, 7), round(y, 7)]))
+                evidence["section_residential_markers"] = sum(stairwells[n] for n in evidence["sections"])
+                evidence["matching_doors"] = door_counts[point]
+        report.append({"_planning": evidence, "position": [x, y], "kind": tags.get("entrance"),
                        "ref": tags.get("ref") or tags.get("name") or tags.get("addr:flats"),
                        "facade": bound.side if bound else None, "status": status,
                        "reason": reason, "door": list(actual) if actual is not None else None})

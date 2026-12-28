@@ -30,6 +30,37 @@ Step 2 writes:
 | `buildings/<map>_NNNN.tbx` | one BuildingEd building per footprint |
 | `<map>.pzw` | WorldEd project with every building placed on the cell grid |
 | `<map>_placements.csv` | tile/cell coordinates, room and furniture counts |
+| `<map>_layout.json` | layout checks, entrance matches and planning diagnostics |
+
+### Reading planning decisions
+
+When Build reports mapped entrances, layout warnings or failed buildings,
+`planning` in the layout file gives the outcomes by building. Existing
+`problems`, `mapped_entrances` and `inferred_entrances` keep their formats.
+Older files may lack this section.
+
+In version 1, `counts` groups events by subject and outcome. Each event has
+`building`, `subject`, `stage`, `outcome`, `reason` and `evidence`.
+
+- A `layout` warning covers one finding type in one building. Its
+  `occurrences` counts repeats. A failed build is separate from audit findings.
+- A `mapped_entrance` event links to `mapped_entrances` by zero-based
+  `mapped_index`. Use that row for the marker, facade and chosen door.
+  Inferred doors stay in their own list.
+- `facade_edges` counts nearby edges on the bound wall. `reachable_edges`
+  counts those in the pedestrian search results. A null value means the
+  search supplied no local evidence. Zero means no edge matched that search.
+  Neither measure guarantees an interior route.
+- For open residential markers, `sections` lists one-based sections carrying
+  that position. `section_residential_markers` counts the open ground-floor
+  residential markers there. `matching_doors` counts eligible doors before
+  matching gives each door to at most one marker.
+
+For example, an unplaced marker with a reachable facade but no assigned
+section reports `section / no_section_assigned`. A marker whose matching
+doors went to other markers reports `door_match / door_already_matched`.
+These observations describe the final plan. They do not prove that moving
+a door would work or enumerate discarded layout attempts.
 
 ## What it generates
 
