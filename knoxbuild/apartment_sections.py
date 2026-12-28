@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from heapq import heappop, heappush
 import random
 
-from .entrances import Edge, closed_edges, closed_entrance, entrance_facade, ground_entrance, residential_entrance
+from .entrances import Edge, bind_facade, closed_edges, closed_entrance, entrance_facade, ground_entrance, residential_entrance
 from .footprint import Footprint, split_at
 from .layout.access import door_sides, stair_tiles
 from .layout.core import MIN_ROOM, STAIR_RUN
@@ -240,7 +240,8 @@ def _route_access(width, height, inside, street, runs, portals, blocked, approac
         for i, (x, y, direction, ix, iy) in enumerate(run):
             edge = x, y, direction
             next_tile = ix + dx, iy + dy
-            if oriented is not None and next_tile not in parents:
+            if next_tile not in parents and (oriented is not None or (
+                    portals and next_tile not in reserved and next_tile not in unavailable)):
                 # Just inside a stepped facade the way in can turn before it
                 # reaches the first tile that is clear of the outside walls.
                 next_tile = next((p for p in _adjacent((ix, iy)) if p in parents), next_tile)
@@ -257,6 +258,10 @@ def _route_access(width, height, inside, street, runs, portals, blocked, approac
 
     entries = []
     for x, y, tags in portals:
+        # A secondary main door must not replace an inaccessible stairwell.
+        if (not entries and not residential_entrance(tags)
+                and any(residential_entrance(t) for _, _, t in portals)):
+            continue
         bound = entrance_facade(runs, x, y, tags)
         if bound is not None:
             matching = [e for e in bound.edges if e in edges and edges[e][0] == bound.side]
@@ -314,12 +319,38 @@ def _residential_entrances(entrances):
     return list(found.values())
 
 
+def section_entrances(fp, entrances, parts):
+    """Keep the original point. If the tile search misses, use the facade's owner."""
+    from .street_context import _entrances_by_unit
+
+    assigned = [[] for _ in parts]
+    runs = None
+    for x, y, tags in entrances:
+        nearby = _entrances_by_unit([(x, y, tags)], parts)
+        owner = next((i for i, points in enumerate(nearby) if points), None)
+        if owner is None:
+            if runs is None:
+                runs = _facade_runs(fp.mask)
+            bound = bind_facade(runs, x - fp.x0, y - fp.y0)
+            if bound is None:
+                continue
+            # Only the inside tile owns the wall, even at a cut between sections.
+            before, after = door_sides(bound.edges[0])
+            ix, iy = after if bound.side in ("N", "W") else before
+            for i, part in enumerate(parts):
+                u, v = fp.x0 + ix - part.x0, fp.y0 + iy - part.y0
+                if 0 <= u < part.width and 0 <= v < part.height and part.mask[v, u]:
+                    owner = i
+                    break
+        if owner is not None:
+            assigned[owner].append((x - parts[owner].x0, y - parts[owner].y0, tags))
+    return assigned
+
+
 def split_sections(fp: Footprint, entrances, levels: int, mode: str,
                    street: str | None, *, surveyed=(),
                    rules: ApartmentAccessRules = DEFAULT_APARTMENT_ACCESS) -> list[Footprint]:
     """Keep mapped stairwells and fit plausible additional sections where possible."""
-    from .street_context import _entrances_by_unit
-
     long_axis = fp.width >= fp.height
     span, depth = sorted((fp.width, fp.height), reverse=True)
     known = _residential_entrances(entrances)
@@ -332,8 +363,8 @@ def split_sections(fp: Footprint, entrances, levels: int, mode: str,
         parts = split_at(fp, edges, along_x=along_x)
         if len(parts) != len(edges) - 1 or sum(part.tiles for part in parts) != fp.tiles:
             return None
-        for part, portals, mapped in zip(parts, _entrances_by_unit(entrances, parts),
-                                         _entrances_by_unit(known, parts)):
+        for part, portals, mapped in zip(parts, section_entrances(fp, entrances, parts),
+                                         section_entrances(fp, known, parts)):
             if len(mapped) > 1:
                 return None
             if access_layout(part.width, part.height, part.mask_list(), levels, mode,
@@ -377,8 +408,10 @@ def access_layout(width: int, height: int, mask, levels: int, mode: str,
     marked = [(x, y, tags) for x, y, tags in entrances
               if not closed_entrance(tags) and ground_entrance(tags)]
     known = [e for e in marked if residential_entrance(e[2])]
-    if not known:
-        known = [e for e in marked if e[2].get("entrance") == "main"]
+    # Route a main door to the same hall after the numbered stairwells.
+    # It does not imply another section or another flight.
+    known.extend(e for e in marked if e[2].get("entrance") == "main"
+                 and not residential_entrance(e[2]))
     requested_mode = mode
     use_spine = mode == "corridor"
     if mode == "auto":
@@ -415,6 +448,8 @@ def access_layout(width: int, height: int, mask, levels: int, mode: str,
     if mapped:
         fronts = []
         for x, y, tags in known:
+            if not residential_entrance(tags) and residential_entrance(known[0][2]):
+                continue
             bound = entrance_facade(runs, x, y, tags)
             if bound is not None:
                 ex, ey, _ = bound.edges[0]
