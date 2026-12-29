@@ -220,9 +220,12 @@ def _road_weight(out_dir: str, map_name: str, proj,
     classified = None
     if road_hierarchy is not None:
         # The mask includes each road's sidewalk width. Larger road classes
-        # carry a stronger cost so footprints settle behind local streets.
+        # carry a stronger cost so footprints settle behind local streets, while
+        # PALE_CONCRETE sidewalks (weight == 1) stay pavement so tight urban
+        # blocks abutting the street are not rejected as standing on the road.
         classified = road_hierarchy[:proj.height, :proj.width]
-        weight[classified > 0] = classified[classified > 0]
+        road_mask = (classified > 0) & (weight != 1)
+        weight[road_mask] = classified[road_mask]
     if areas is not None:
         yards = areas.mask(YARD_AREAS, weight.shape[1], weight.shape[0])
         if classified is not None:

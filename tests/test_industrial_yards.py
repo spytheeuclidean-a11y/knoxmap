@@ -62,6 +62,18 @@ class YardsAreNotRoads(unittest.TestCase):
         self.assertEqual(int(weight[20, 20]), 3)
         self.assertEqual(int(weight[25, 20]), 0)
 
+    def test_sidewalk_pale_concrete_stays_pavement_under_road_hierarchy(self):
+        from generator import pz_colors as C
+        from PIL import Image
+        rgb = np.full((40, 40, 3), C.LIGHT_ASPHALT, dtype=np.uint8)
+        rgb[18:20, :] = C.PALE_CONCRETE
+        Image.fromarray(rgb).save(os.path.join(self.dir, "m_ground_base.bmp"))
+        hierarchy = np.zeros((40, 40), dtype=np.uint8)
+        hierarchy[18:22, :] = 3
+        weight = _road_weight(self.dir, "m", PROJ, hierarchy, None)
+        self.assertEqual(int(weight[19, 20]), 1, "sidewalk should remain pavement (1)")
+        self.assertEqual(int(weight[20, 20]), 3, "carriageway should keep hierarchy weight (3)")
+
     def test_a_car_park_is_left_alone(self):
         # A building in the middle of a car park is a kiosk nobody mapped;
         # keeping footprints off them is right.
