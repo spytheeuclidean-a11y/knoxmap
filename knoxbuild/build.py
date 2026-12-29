@@ -65,6 +65,11 @@ NOT_BUILDINGS = {
     "bridge", "storage_tank", "tank", "silo", "transformer_tower", "chimney",
     "tower", "grandstand", "construction",
 }
+# Aerial-traced urban buildings (common in southern Italy) are sometimes
+# mistagged building=roof. Keep roof footprints at least this large unless
+# explicitly marked as a canopy/shelter/parking structure.
+LARGE_ROOF_M2 = 80.0
+OPEN_ROOF_AMENITIES = {"fuel", "shelter", "parking", "bicycle_parking"}
 # Outbuildings: one room, one storey, nobody living there.
 SHED_VALUES = {
     "shed", "garage", "garages", "hut", "service", "toilets", "boathouse",
@@ -1734,17 +1739,24 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         if len(pts) < 3:
             continue
         tags = feat.get("properties", {})
-        if (tags.get("building") or "").strip().lower() in NOT_BUILDINGS:
-            skipped["not a building"] += 1
-            note_left_out(feat, "not a building")
-            if tags.get("amenity") == "fuel":
-                # A petrol station's canopy: its forecourt, pumps underneath.
-                canopies.append([proj.to_px(lat, lon) for lon, lat in pts])
-            continue
+        btag = (tags.get("building") or "").strip().lower()
         px = [proj.to_px(lat, lon) for lon, lat in pts]
         poly = Polygon(px)
         if not poly.is_valid:
             poly = poly.buffer(0)
+        if btag in NOT_BUILDINGS:
+            keep_roof = (
+                btag == "roof"
+                and (tags.get("amenity") or "").strip().lower() not in OPEN_ROOF_AMENITIES
+                and poly.area * (info["meters_per_tile"] * info["meters_per_tile"]) >= LARGE_ROOF_M2
+            )
+            if not keep_roof:
+                skipped["not a building"] += 1
+                note_left_out(feat, "not a building")
+                if tags.get("amenity") == "fuel":
+                    # A petrol station's canopy: its forecourt, pumps underneath.
+                    canopies.append(px)
+                continue
         order.append((-poly.area, i, px))
         centre = poly.centroid
         if not centre.is_empty:
