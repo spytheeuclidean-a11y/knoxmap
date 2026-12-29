@@ -1,6 +1,6 @@
 name: blood
 
-# Optional Blood (v0.0.25) native libraries & tools under blood/.
+# Optional Blood (v0.0.26) native libraries & tools under blood/.
 # Builds with BLOOD_CPU=generic so binaries run on older non-AVX2 CPUs.
 on:
   push:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  BLOOD_VERSION: "0.0.25"
+  BLOOD_VERSION: "0.0.26"
   BLOOD_CPU: "generic"
 
 jobs:
