@@ -9,6 +9,14 @@
   they were put out on any paving by a shop or a block of flats, streets, car
   parks and gravel drives included. **Build again to see it.**
 
+## 1.8.7.9.3
+
+> **Unstable pre-release from `development`** — uses its own pre-release update channel (`updater.py`) so regular stable releases (`1.8.7.9`) never pull from `development`.
+
+- **Fixed `fill_gaps` aborting on invalid Microsoft/Overture footprints.** `generator/overture.py` (`only_missing`) now validates/repairs candidate polygons with `buffer(0)` and guards `here.intersection(unary_union(...))` per candidate so a single GEOS `TopologyException` can no longer drop every valid missing building (on Manfredonia, recovers **830** Microsoft buildings that were previously lost, restoring anchors for `fill_frontage`).
+- **Blood upgraded from `0.0.25` to `0.0.26`.** Raised toolchain pins across `blood/validate_tbx`, `blood/knoxroute`, `blood/octilinear`, and `.github/workflows/blood.yml` (all checks, lints, and tests pass with **0** lint findings).
+- **Pre-release-only Blood CI gate.** `.github/workflows/release.yml` now only builds and bundles Blood binaries on 5-part unstable pre-release tags (`prerelease == 'yes'`) and matches `actions/upload-artifact@v4`'s subdirectory layout.
+
 ## 1.8.7.9.2
 
 > **Unstable pre-release from `development`** — uses its own pre-release update channel (`updater.py`) so regular stable releases (`1.8.7.9`) never pull from `development`.

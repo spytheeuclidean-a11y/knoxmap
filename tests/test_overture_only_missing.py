@@ -38,6 +38,21 @@ class OnlyMissingTest(unittest.TestCase):
     def test_a_footprint_clear_of_the_house_is_kept(self):
         self.assertEqual(len(self.kept(box(3, 12, 7, 16))), 1)
 
+    def test_invalid_candidate_does_not_abort_valid_candidates(self):
+        # A self-intersecting bowtie footprint overlapping a mapped house used
+        # to raise GEOS TopologyException and abort the entire gap-fill pass
+        # (observed on Manfredonia, dropping all 830 valid Microsoft buildings).
+        mx = M / 0.6129
+        bowtie_ring = [
+            (LAT0 + y * M, LON0 + x * mx)
+            for x, y in ((1, 1), (12, 9), (12, 1), (1, 9), (1, 1))
+        ]
+        bowtie = OSMFeature(osm_id=-1_000_000_002, kind="way",
+                            tags={"building": "yes"}, geometry=bowtie_ring)
+        good = box(20, 20, 30, 28, ident=-1_000_000_003)
+        kept = only_missing([bowtie, good], [self.house])
+        self.assertEqual([f.osm_id for f in kept], [good.osm_id])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -403,7 +403,7 @@ const fx = (() => {
   // in on restart - older ones too, for when a new release breaks something.
 
   const VERSION_MENU_SINCE = [1, 3, 5];   // the first release with this menu
-  const CHANNEL_SINCE = [1, 8, 7, 9, 3];  // the first with the stable/unstable switch
+  const CHANNEL_SINCE = [1, 8, 7, 9, 4];  // the first with the stable/unstable switch
 
   const versionParts = v => (String(v).match(/\d+/g) || []).map(Number);
   function versionBefore(a, b) {

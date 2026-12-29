@@ -307,21 +307,26 @@ def only_missing(candidates: list[OSMFeature],
     for cand in candidates:
         try:
             here = Polygon([(lon * cos_lat, lat) for lat, lon in cand.geometry])
-            middle = here.centroid
-            if middle.is_empty:
+            if not here.is_valid:
                 here = here.buffer(0)
-                middle = here.centroid
-        except Exception:  # noqa: BLE001
+            if here.is_empty or here.area <= 0:
+                continue
+            middle = here.centroid
+        except Exception:  # noqa: BLE001 - a ring shapely rejects is skipped
             continue
         if middle.is_empty:
             continue
         if len(tree.query(middle, predicate="within")) > 0:
             continue
         hits = tree.query(here, predicate="intersects")
-        if len(hits) and here.area > 0 and (
-                here.intersection(unary_union([existing[i] for i in hits])).area
-                >= OVERLAP_SHARE * here.area):
-            continue
+        if len(hits):
+            try:
+                overlap = here.intersection(
+                    unary_union([existing[i] for i in hits])).area
+            except Exception:  # noqa: BLE001 - one bad intersection must not drop all gap-fill buildings
+                continue
+            if overlap >= OVERLAP_SHARE * here.area:
+                continue
         kept.append(cand)
     return kept
 
