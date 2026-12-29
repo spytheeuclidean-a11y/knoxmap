@@ -198,6 +198,7 @@ def build_chunked(
     audits: list[dict] = []
     all_peopled: list = []
     all_outlines: list = []
+    map_region: str | None = None
     total_split = 0
     total_skipped_large = 0
     gunshops: set[str] = set()
@@ -391,6 +392,8 @@ def build_chunked(
             stores.update(prefix + name for name in stitch.get("stores", ()))
             total_split += int(stitch.get("split_large", 0))
             total_skipped_large += int(stitch.get("skipped_large", 0))
+            if map_region is None and stitch.get("region") is not None:
+                map_region = stitch["region"]
 
         workers.close()
         say("Stitching quadrants together", 0.88)
@@ -424,6 +427,16 @@ def build_chunked(
                 if doors := [entry for audit in audits for entry in audit.get(key, ())]:
                     layout_report[key] = doors
             knoxfiles.write(os.path.join(out_dir, f"{map_name}_layout.json"), layout_report, indent=2)
+
+        from .structures import build_structures
+        rus_graves = map_region == "ru" and not settings.vanilla_tiles
+        structure_placements, raised = build_structures(
+            out_dir, map_name, bdir, ru_monuments=rus_graves, region=map_region,
+        )
+        if structure_placements:
+            all_placements.extend(structure_placements)
+            print(f"structures            : {len(structure_placements)} lots, "
+                  f"{raised.get('tiles', 0)} tiles")
 
         pzw_path = os.path.join(out_dir, f"{map_name}.pzw")
         with open(pzw_path, "w", encoding="utf-8") as f:

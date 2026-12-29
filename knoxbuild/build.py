@@ -2830,12 +2830,14 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         # town zones: a fence lot spans its whole cell and would mark it all town.
         job_structures = pool.submit(build_structures, out_dir, map_name, bdir,
                                        ru_monuments=rus_graves, region=region,
-                                       occupied=ground_taken)
+                                       occupied=ground_taken) if _stitch_out is None else None
         fence_placements, fence_tiles = job_fences.result()
         population = job_spawn.result() if job_spawn is not None else None
         paper_map = job_paper.result() if job_paper is not None else None
         zones = job_zones.result()
-        structure_placements, raised = job_structures.result()
+        structure_placements, raised = (job_structures.result()
+                                        if job_structures is not None
+                                        else ([], {"bridges": 0, "monuments": 0, "tiles": 0}))
     placements = (placements + fence_placements + structure_placements +
                   pump_placements + prop_placements + landmark_placements
                   + vignette_placements + light_placements
@@ -2856,6 +2858,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             "stores": stores,
             "split_large": split_large,
             "skipped_large": skipped["large"],
+            "region": region,
         })
         return 0
 
