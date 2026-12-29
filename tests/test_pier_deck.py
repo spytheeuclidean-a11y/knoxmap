@@ -115,6 +115,27 @@ class Railed(unittest.TestCase):
         self._check_railed(_rails(tiles, structures.PIER_RAIL_METAL))
         self.assertFalse(_planks(tiles), "a concrete pier got plank floor")
 
+    def test_connected_finger_pier_stays_joined_after_snapping(self):
+        # Marina del Gargano: a spine pier angled slightly off-grid and a
+        # finger pier branching off it in the water. Rotating both ways
+        # independently used to leave a water gap at the T-junction.
+        mid, h = self.w // 2, self.h
+        spine = OSMFeature(6, "way", {"man_made": "pier"},
+                           [self.proj.to_latlon(mid, h * 0.3),
+                            self.proj.to_latlon(mid + 10, h * 0.85)])
+        # Midpoint of spine is (mid + 5, h * 0.575) — strictly in the water
+        finger = OSMFeature(7, "way", {"man_made": "pier"},
+                            [self.proj.to_latlon(mid + 5, h * 0.575),
+                             self.proj.to_latlon(mid + 30, h * 0.55)])
+        plan = structures.Plan()
+        structures.plan_piers(
+            {"coastline": [_sea(self.proj)], "pier": [finger, spine]},
+            self.proj, 1.0, lambda _f, _k: 3.0, plan,
+        )
+        self.assertEqual(len(plan.piers), 2)
+        self.assertTrue(plan.piers[0].intersects(plan.piers[1]),
+                        "branching finger pier detached from spine pier")
+
 
 class HutOnThePier(unittest.TestCase):
     def test_a_hut_wider_than_the_deck_stands_on_it_and_is_not_railed_through(self):
