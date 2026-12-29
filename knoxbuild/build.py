@@ -409,6 +409,14 @@ def row_units(fp, special: str | None, btag: str, n_uses: int,
     min_length = (2 * GB_TERRACE_FRONTAGE_M if gb_house and terrace
                   else ROW_MIN_LENGTH_M)
     if short_side < ROW_MIN_DEPTH_M or long_side < min_length:
+        # Very long, narrow strips (e.g. 4x69 coastal sheds/seawalls) are too
+        # shallow for normal row houses, so split them into shorter units
+        # rather than emitting one grotesque corridor-like building.
+        if (short_side > 0 and long_side >= ROW_MIN_LENGTH_M
+                and long_side >= short_side * 5.0):
+            seg = max(5, int(round(UNIT_FRONTAGE_M.get(special or "house", SHOP_FRONTAGE_M)
+                                   / metres_per_tile)))
+            return _cut_big(split_row(fp, seg, min_unit=1), metres_per_tile, max_side)
         return _cut_big([fp], metres_per_tile, max_side)
     if not terrace:
         if short_side > ROW_MAX_DEPTH_M or long_side < short_side * ROW_RATIO:

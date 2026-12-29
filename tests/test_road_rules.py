@@ -23,7 +23,10 @@ class RoadRulesTests(unittest.TestCase):
             rules_file.write_text(
                 "rule\r\n{\r\n    label = KnoxMap road Litter\r\n    bitmap = 1\r\n"
                 "    color = 12 36 208\r\n    tiles = [\r\n        trash_01_0\r\n"
-                "        trash_01_13\r\n    ]\r\n    layer = 0_FloorOverlay6\r\n}\r\n",
+                "        trash_01_13\r\n    ]\r\n    layer = 0_FloorOverlay6\r\n}\r\n"
+                "rule\r\n{\r\n    label = Gravel Dirt\r\n    bitmap = 0\r\n"
+                "    color = 140 70 15\r\n    tiles = floors_exterior_natural_01_12\r\n"
+                "    layer = 0_Floor\r\n    obsolete = true\r\n}\r\n",
                 encoding="utf-8",
             )
 
@@ -46,6 +49,9 @@ class RoadRulesTests(unittest.TestCase):
             self.assertIn("floors_exterior_natural_01_016", txt)
             # And never the short form: Build 42 has no tile called _18.
             self.assertNotIn("floors_exterior_natural_01_18 ", txt)
+            # Build 42 also removed _12 (Gravel Dirt, 140 70 15).
+            self.assertNotIn("floors_exterior_natural_01_12", txt)
+            self.assertIn("tiles = lightgravel", txt)
             self.assertTrue(knoxpaths.road_rules_ok(root))
 
     def parse_rules(self, text):

@@ -259,6 +259,15 @@ def main(argv: list[str]) -> int:
     # Strip any older stray litter rules that still named blank tiles
     text = re.sub(r"\n?rule\s*\{\s*label = KnoxMap road Litter\s.*?trash_01_13.*?\n\}\s*",
                   "\n", text, flags=re.S)
+    # Build 42 removed floors_exterior_natural_01_12 (Gravel Dirt, 140 70 15);
+    # stock Rules.txt marks it obsolete and it draws red ? tiles on shorelines
+    # and breakwaters. Point it at the valid lightgravel alias instead.
+    text = re.sub(
+        r"(rule\s*\{\s*label = Gravel Dirt\b.*?)tiles = floors_exterior_natural_01_12(\s+layer = 0_Floor)\s+obsolete = true",
+        r"\1tiles = lightgravel\2",
+        text,
+        flags=re.S,
+    )
     blocks = []
     rail_blocks = []
     # Two rules per rail, one colour. That is not a duplicate to be tidied
