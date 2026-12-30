@@ -2904,8 +2904,9 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
 
     csv_path = os.path.join(out_dir, f"{map_name}_placements.csv")
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
-        wtr = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else
-                             ["file"])
+        fields = (list(dict.fromkeys(k for r in rows for k in r))
+                  if rows else ["file"])
+        wtr = csv.DictWriter(f, fieldnames=fields)
         wtr.writeheader()
         wtr.writerows(rows)
 

@@ -470,7 +470,9 @@ def build_chunked(
 
         csv_path = os.path.join(out_dir, f"{map_name}_placements.csv")
         with open(csv_path, "w", newline="", encoding="utf-8") as f:
-            wtr = csv.DictWriter(f, fieldnames=list(all_rows[0].keys()) if all_rows else ["file"])
+            fields = (list(dict.fromkeys(k for r in all_rows for k in r))
+                      if all_rows else ["file"])
+            wtr = csv.DictWriter(f, fieldnames=fields)
             wtr.writeheader()
             wtr.writerows(all_rows)
 
