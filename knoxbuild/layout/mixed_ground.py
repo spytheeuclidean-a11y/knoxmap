@@ -51,9 +51,9 @@ class ApartmentSite:
 def site_from_osm(fp, tags, points, entrances, rooms_by_floor, levels, layout_mode,
                   ground_mode, proj, street_side, profile, *, commercial_area=False,
                   dense_retail=False, stock_venues=False):
-    from ..apartment_sections import split_sections
+    from ..apartment_sections import section_entrances, split_sections
     from ..profile import apartment_access_rules
-    from ..street_context import _entrances_by_unit, _rooms_by_unit
+    from ..street_context import _rooms_by_unit
 
     street = street_side(fp.x0, fp.y0, fp.width, fp.height)
     surveyed = [tiles for entries in rooms_by_floor.values()
@@ -61,7 +61,7 @@ def site_from_osm(fp, tags, points, entrances, rooms_by_floor, levels, layout_mo
                 if (tiles := mapped_room_tiles(ring, fp.width, fp.height))]
     parts = split_sections(fp, entrances, levels, layout_mode, street, surveyed=surveyed,
                            rules=apartment_access_rules(profile)) if levels > 1 else [fp]
-    portals = _entrances_by_unit(entrances, parts)
+    portals = section_entrances(fp, entrances, parts)
     lobbies = [room for room in rooms_by_floor.get(0, ())
                if str(room.get("room") or "").strip().casefold() == "lobby"]
     section_lobbies = _rooms_by_unit(lobbies, fp, parts, proj, round_points=False)
