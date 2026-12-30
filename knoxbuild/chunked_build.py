@@ -24,6 +24,7 @@ from generator.rendering.projection import Projector
 
 from . import bitmaps, guns, placement as _placement, worldmap
 from .fences import FENCE_TILE_DEPENDENCIES, FENCE_TILE_PROFILE
+from .planning import DecisionLog
 from .population import build_spawn_map, official_population, save_footprints
 from .settings import Settings
 from .world import CELL_SIZE, Placement, origin, render_pzw, set_origin
@@ -196,6 +197,8 @@ def build_chunked(
     all_rows: list[dict] = []
     all_left_out: list[dict] = []
     audits: list[dict] = []
+    decisions = DecisionLog()
+    mapped_offset = 0
     all_peopled: list = []
     all_outlines: list = []
     map_region: str | None = None
@@ -304,6 +307,8 @@ def build_chunked(
             if rc != 0:
                 return rc
             if apartment_plans and (audit := stitch.get("layout_audit")):
+                decisions.add_part(audit, f"q{qi}_", mapped_offset)
+                mapped_offset += len(audit.get("mapped_entrances", ()))
                 for key in ("mapped_entrances", "inferred_entrances"):
                     if key in audit:
                         audit[key] = [{**entry, "building": f"q{qi}_" + entry["building"],
@@ -439,6 +444,8 @@ def build_chunked(
             for key in ("mapped_entrances", "inferred_entrances"):
                 if doors := [entry for audit in audits for entry in audit.get(key, ())]:
                     layout_report[key] = doors
+            if decisions.events:
+                layout_report["planning"] = decisions.report()
             knoxfiles.write(os.path.join(out_dir, f"{map_name}_layout.json"), layout_report, indent=2)
 
         from .structures import build_structures

@@ -196,6 +196,7 @@
     "knoxbuild/personas.py",
     "knoxbuild/picture.py",
     "knoxbuild/placement.py",
+    "knoxbuild/planning.py",
     "knoxbuild/population.py",
     "knoxbuild/presets.py",
     "knoxbuild/procedural.py",

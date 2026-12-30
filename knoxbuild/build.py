@@ -2606,7 +2606,13 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     mapped_door_report = [item for item in door_report if item.get("source") != "inferred"]
     inferred_door_report = [item for item in door_report if item.get("source") == "inferred"]
     if mapped_door_report:
-        audit_report["mapped_entrances"] = mapped_door_report
+        audit_report["mapped_entrances"] = [
+            {k: v for k, v in item.items() if k != "_planning"} for item in mapped_door_report
+        ]
+    if mapped_door_report or audit_report["flagged"] or failed_buildings:
+        from .planning import planning_report
+
+        audit_report["planning"] = planning_report(decided, results, mapped_door_report)
     if inferred_door_report:
         audit_report["inferred_entrances"] = inferred_door_report
     knoxfiles.write(os.path.join(out_dir, f"{map_name}_layout.json"), audit_report,
