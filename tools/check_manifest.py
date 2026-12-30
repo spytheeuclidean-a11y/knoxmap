@@ -38,6 +38,10 @@ ADDED_BY_RELEASE = {
     "KnoxMap.exe",
     "knoxlots.exe",
     "knoxroute.exe",
+}
+# Copied only into 5-part unstable pre-releases (Blood is pre-alpha and must
+# never ship in regular full/stable KnoxMap releases).
+ADDED_BY_PRERELEASE = {
     "blood/validate_tbx/validate_tbx.exe",
     "blood/knoxroute/knoxroute_blood_cli.exe",
     "blood/knoxroute/knoxroute_blood.dll",
