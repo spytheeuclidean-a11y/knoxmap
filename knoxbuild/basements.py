@@ -360,21 +360,34 @@ def find_stair_spot(ground, under: np.ndarray, kinds: tuple[str, ...] | None,
         got = way_in(sq, d, lane, r)
         if got is None:
             return None
-        # What is left of the room still hangs together.
+        _sq, _door, o = got
+        # What is left of the room still hangs together around obstacles
+        # (upstairs stairs, elevator doors, voids, holes) so a basement
+        # stairwell can never pinch a thin hallway shut.
         if r not in floor:
             floor[r] = {(a, b) for b in range(h) for a in range(w) if grid[b][a] == r}
-        rest = floor[r] - set(sq)
-        if not rest:
+        obstacles = set(avoid) | set(ground.void) | set(ground.holes)
+        walkable = floor[r] - obstacles
+        rest = walkable - set(sq)
+        if not rest or o not in rest:
             return None
-        start = min(rest)
-        seen, todo = {start}, [start]
-        while todo:
-            a, b = todo.pop()
-            for n in ((a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)):
-                if n in rest and n not in seen:
-                    seen.add(n)
-                    todo.append(n)
-        return got if seen == rest else None
+        # Compute how many walkable components the room had *before* the well.
+        def _connected(cells, start):
+            seen, todo = {start}, [start]
+            while todo:
+                a, b = todo.pop()
+                for n in ((a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)):
+                    if n in cells and n not in seen:
+                        seen.add(n)
+                        todo.append(n)
+            return seen
+
+        before = _connected(walkable, o)
+        after = _connected(rest, o)
+        # Never split the previously reachable part of the room/hallway.
+        if after != (before - set(sq)):
+            return None
+        return got
 
     def way_in(sq, d, lane, r):
         """The way in, beside the step-off square: off the end of the flight
