@@ -2030,14 +2030,18 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                              or plan.rooms[other - 1].apartment_entry)):
                         entry = inside
                         break
-            # Kitchens the profile's plan rules make small (ru_interiors.RU_PLAN_RULES)
-            # get the corner fallback; any other profile, or none, does not.
-            if not _kitchen_run(plan, idx, slots, occupied, no_go, wishlist,
-                                pal.get("counter", "counter"), side_rank, keeps_open,
-                                entry=entry) and getattr(interior, "plan_rules", None)                     and r.kind == "kitchen":
+            # Compact kitchens (Italian townhouses, Russian flats, narrow rows)
+            # fall back to placing sink, stove, and fridge on any free wall tiles
+            # when no single straight run is long enough for _kitchen_run().
+            if (not _kitchen_run(plan, idx, slots, occupied, no_go, wishlist,
+                                 pal.get("counter", "counter"), side_rank, keeps_open,
+                                 entry=entry)
+                    and r.kind == "kitchen"):
                 _kitchen_corner(plan, idx, slots, occupied, no_go, wishlist, side_rank,
                                 keeps_open)
-            if getattr(interior, "plan_rules", None) and r.kind == "kitchen":
+            if r.kind == "kitchen" and (
+                    getattr(interior, "plan_rules", None)
+                    or not any("table" in role for role, *_ in plan.furniture[start:])):
                 _kitchen_table(plan, idx, occupied, no_go, keeps_open)
         if studio:
             interiors.bed_against_wall(plan, idx, r, slots, occupied, no_go,
