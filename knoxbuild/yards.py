@@ -60,6 +60,12 @@ YARD_SIDE = 2            # how far the fence stands out past the house's sides
 PAVED = (C.PALE_CONCRETE, C.MEDIUM_ASPHALT, C.DARK_ASPHALT, C.DARKEST_ASPHALT)
 # Ground the yard props do not stand on: paving, drives and the patio stone.
 LAWNLESS = PAVED + (C.PAVING_STONE, C.LIGHT_ASPHALT)
+# Paving for people on foot, where a cafe can put its tables out: PAVED has the
+# tarmac of streets and car parks in it, and LAWNLESS the gravel of drives.
+FOOT_PAVING = (C.PALE_CONCRETE, C.PAVING_STONE)
+# Streets, drives and car parks, tarmac or gravel.
+ROADWAY = (C.DARK_ASPHALT, C.MEDIUM_ASPHALT, C.LIGHT_ASPHALT,
+           C.DARKEST_ASPHALT, C.DARK_POTHOLE, C.LIGHT_POTHOLE)
 CROSSABLE = (C.DARK_GRASS, C.MEDIUM_GRASS, C.LIGHT_GRASS, C.DIRT,
              C.DIRT_ROWS_H, C.DIRT_ROWS_V)
 YARD_FENCE_STYLES = ("tall_wooden", "short_wooden", "white_picket", "short_chainlink")
@@ -566,8 +572,7 @@ def _furnished(lights: list | None, structures: list | None) -> set[tuple[int, i
 
 
 def _dress_italian_alleys(rows: list[dict], door_lists: dict, ground,
-                          occupied_at: bytearray, paved_at: bytearray,
-                          w: int, h: int, lights: list,
+                          occupied_at: bytearray, w: int, h: int, lights: list,
                           fronts: set | None = None,
                           veg: np.ndarray | None = None) -> int:
     """Place café bistro tables and varied potted plants along paved Italian
@@ -593,7 +598,7 @@ def _dress_italian_alleys(rows: list[dict], door_lists: dict, ground,
                 return False
             if any(abs(x - dx_) <= 1 and abs(y - dy_) <= 1 for dx_, dy_ in doors):
                 return False
-            return bool(paved_at[idx] or tuple(ground[y, x]) in LAWNLESS)
+            return tuple(ground[y, x]) in FOOT_PAVING
 
         # Café bistro sets (table + 2 facing chairs) in clear paved aprons
         # along the south or east facade, where the camera sees them best.
@@ -1826,8 +1831,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         return mask
 
     paved = match(PAVED)
-    road = match((C.DARK_ASPHALT, C.MEDIUM_ASPHALT, C.LIGHT_ASPHALT,
-                  C.DARKEST_ASPHALT, C.DARK_POTHOLE, C.LIGHT_POTHOLE))
+    road = match(ROADWAY)
     crossable = match(CROSSABLE) & ~occ
     # Painted for some house already. One block of memory seen two ways: as an
     # array for the whole-map work, and as bytes for the tile-at-a-time loops
@@ -2124,6 +2128,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
                     if (0 <= px_ < w and 0 <= py_ < h
                             and not (occupied_at[py_ * w + px_])
                             and (px_, py_) not in drive_tiles
+                            and tuple(ground[py_, px_]) not in ROADWAY
                             and (px_, py_) not in window_tiles):
                         pot_tiles.append((px_, py_))
                         if len(pot_tiles) >= 2:
@@ -2565,7 +2570,7 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
 
     if region == "it" and lights is not None:
         it_props = _dress_italian_alleys(
-            rows, door_lists, ground, occupied_at, paved_at, w, h, lights,
+            rows, door_lists, ground, occupied_at, w, h, lights,
             (fronts or set()) | _furnished(lights, structures), veg,
         )
         if it_props:

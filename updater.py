@@ -22,6 +22,11 @@ top): choose() downloads that release the same way and it goes in on restart,
 older ones included. Choosing an older version turns automatic updates off, so
 it is not updated straight back; choosing the newest turns them on again.
 
+The same menu switches between stable releases and unstable builds, GitHub's
+pre-releases: switch_channel(). The choice is kept as "update_channel" in
+knoxmap_config.json. The unstable channel has the stable releases in it too, or
+a copy on 1.8.7.9.2 would never be offered 1.8.8.
+
 A git checkout never updates itself (it has git for that), and the check can
 be turned off with "auto_update": false in knoxmap_config.json or
 KNOXMAP_NO_UPDATE=1.
@@ -132,13 +137,23 @@ def _is_unstable_version(version: str) -> bool:
     return len(numbers) >= 5
 
 
-def is_prerelease_channel() -> bool:
-    """True when this running copy is an unstable/pre-release build."""
-    return _is_unstable_version(current_version())
+CHANNELS = ("stable", "prerelease")
 
 
 def channel() -> str:
-    return "prerelease" if is_prerelease_channel() else "stable"
+    """The channel picked in the window, else the one this version came from."""
+    try:
+        import knoxpaths
+        picked = knoxpaths.load_config().get("update_channel")
+    except Exception:  # noqa: BLE001 - no config yet
+        picked = None
+    if picked in CHANNELS:
+        return picked
+    return "prerelease" if _is_unstable_version(current_version()) else "stable"
+
+
+def is_prerelease_channel() -> bool:
+    return channel() == "prerelease"
 
 
 def managed() -> bool:
@@ -218,6 +233,10 @@ def check(force: bool = False) -> dict:
             _set(state="current", latest=latest, notes="")
             return status()
         _stage(release, chosen=False)
+        if is_prerelease_channel():
+            # Kept, or a stable release put on an unstable build would leave the channel.
+            import knoxpaths
+            knoxpaths.update_config({"update_channel": "prerelease"})
     except Exception as exc:  # noqa: BLE001 - offline, rate-limited, anything: try later
         _log().warning("update check failed: %s", exc)
         _set(state="error", error=str(exc))
@@ -284,10 +303,9 @@ def _is_knoxmap(release: dict, want_prerelease: bool | None = None) -> bool:
         return False
     if want_prerelease is None:
         want_prerelease = is_prerelease_channel()
-    is_pre = bool(release.get("prerelease"))
-    # Strict channel separation: stable builds never pull GitHub pre-releases;
-    # pre-release builds pull only GitHub pre-releases.
-    return is_pre if want_prerelease else not is_pre
+    # The stable channel never has a GitHub pre-release in it; the unstable one
+    # has every release, and the newest wins.
+    return want_prerelease or not release.get("prerelease")
 
 
 def _for_this_system(release: dict, want_prerelease: bool | None = None) -> bool:
@@ -304,9 +322,9 @@ def _newest_release() -> dict | None:
     """The newest release of KnoxMap on this copy's channel with a download
     for this system.
 
-    Stable builds check GitHub's "latest" first (rejecting pre-releases and
-    5-part unstable tags) and fall back to the release list. Pre-release
-    builds skip "latest" completely and pull only from pre-releases.
+    The stable channel checks GitHub's "latest" first and falls back to the
+    release list. The unstable one goes straight to the list: a pre-release is
+    never "latest".
     """
     import requests
 
@@ -397,10 +415,11 @@ def _stage(release: dict, chosen: bool) -> None:
 _releases_cache: dict = {"at": 0.0, "releases": None}
 
 
-def _fetch_releases() -> list[dict]:
+def _fetch_releases(on: str | None = None) -> list[dict]:
+    """The releases on channel `on` (this copy's, when None), newest first."""
     import requests
 
-    want_pre = is_prerelease_channel()
+    want_pre = (on or channel()) == "prerelease"
     if (
         _releases_cache["releases"] is not None
         and _releases_cache.get("channel") == want_pre
@@ -430,16 +449,37 @@ def releases() -> dict:
                     "notes": (rel.get("body") or "")[:4000],
                     "current": _parse(version) == _parse(current),
                     "latest": False,
-                    "prerelease": bool(rel.get("prerelease")) or _is_unstable_version(version)})
+                    # GitHub's word, not the count of numbers: 1.8.7.6.1 was a stable release.
+                    "prerelease": bool(rel.get("prerelease"))})
     if out:
         out[0]["latest"] = True
     return {"current": current, "channel": channel(), "managed": managed(),
+            "stable": next((r["version"] for r in out if not r["prerelease"]), None),
             "auto_update": enabled(), "releases": out}
 
 
-def choose(version: str) -> dict:
-    """Download release `version` to go in on the next start. Progress is in
-    status()."""
+def switch_channel(to: str) -> str | None:
+    """Move this copy to channel `to`. Returns the version to choose() for it,
+    or None when the version running already is the one to be on."""
+    available = _fetch_releases(to)
+    if not available:
+        raise RuntimeError("GitHub has no release of that kind for this system")
+    newest = available[0]["tag_name"].lstrip("v")
+    current = current_version()
+    # Back to stable is a step down in number; to unstable never is.
+    if is_newer(newest, current) or (to == "stable" and _is_unstable_version(current)):
+        return newest
+    import knoxpaths
+    knoxpaths.update_config({"update_channel": to, "auto_update": True})
+    # Switched back before the restart: what was waiting is not wanted any more.
+    STAGED.unlink(missing_ok=True)
+    _set(state="current", latest=current, notes="", error=None)
+    return None
+
+
+def choose(version: str, on: str | None = None) -> dict:
+    """Download release `version` to go in on the next start, moving to channel
+    `on` if one is given. Progress is in status()."""
     if not managed():
         raise RuntimeError("this copy of KnoxMap is a git checkout; switch versions with git")
     with _lock:
@@ -447,7 +487,8 @@ def choose(version: str) -> dict:
             raise RuntimeError("a download is already running")
         _state.update(state="downloading", error=None, latest=version)
     try:
-        available = _fetch_releases()
+        on = on or channel()
+        available = _fetch_releases(on)
         found = [rel for rel in available if _parse(rel.get("tag_name", "")) == _parse(version)]
         if not found:
             raise RuntimeError(f"there is no release {version}")
@@ -456,7 +497,7 @@ def choose(version: str) -> dict:
         # newest. Choosing the newest lets them run again. Only once it has
         # downloaded, so a failed download changes nothing.
         import knoxpaths
-        knoxpaths.update_config({"auto_update": found[0] is available[0]})
+        knoxpaths.update_config({"auto_update": found[0] is available[0], "update_channel": on})
     except Exception as exc:  # noqa: BLE001
         _log().warning("choosing KnoxMap %s failed: %s", version, exc)
         _set(state="error", error=str(exc))

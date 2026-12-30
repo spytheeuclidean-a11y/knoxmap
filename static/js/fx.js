@@ -403,6 +403,7 @@ const fx = (() => {
   // in on restart - older ones too, for when a new release breaks something.
 
   const VERSION_MENU_SINCE = [1, 3, 5];   // the first release with this menu
+  const CHANNEL_SINCE = [1, 8, 7, 9, 4];  // the first with the stable/unstable switch
 
   const versionParts = v => (String(v).match(/\d+/g) || []).map(Number);
   function versionBefore(a, b) {
@@ -476,6 +477,50 @@ const fx = (() => {
     }
   }
 
+  let newestStable = null;
+
+  function showChannel(channel, managed) {
+    for (const b of document.querySelectorAll('#versionChannel button')) {
+      b.setAttribute('aria-pressed', String(b.dataset.channel === channel));
+      b.disabled = !managed;
+    }
+  }
+
+  async function switchChannel(to) {
+    const was = document.querySelector('#versionChannel [aria-pressed="true"]')?.dataset.channel;
+    if (to === was) return;
+    if (to === 'stable') {
+      if (newestStable && versionBefore(versionParts(newestStable), CHANNEL_SINCE)) {
+        const ok = await confirm(
+          i18n.t('Go back to {version}?', { version: newestStable }),
+          i18n.t('KnoxMap {version} came out before this switch, so it cannot take you back to unstable builds. To return, download one from GitHub.', { version: newestStable }),
+          { okLabel: i18n.t('Go back to {version}', { version: newestStable }) });
+        if (!ok) return;
+      }
+    }
+    for (const b of document.querySelectorAll('#versionChannel button, #versionList button')) b.disabled = true;
+    versionNote('Asking GitHub…');
+    try {
+      const res = await fetch('/api/versions/channel', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel: to }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (data.version) {
+        versionNote(`Downloading KnoxMap ${data.version} from GitHub...`);
+        await waitForVersion(data.version);
+      } else {
+        versionNote('You are on the newest one already.');
+        $('#updateNote').hidden = true;
+        versionDot('');
+      }
+    } catch (err) {
+      versionNote(err.message, 'bad');
+    }
+    openVersions(true);
+  }
+
   async function openVersions(keepNote) {
     const list = $('#versionList');
     list.innerHTML = '<li class="hint">Asking GitHub…</li>';
@@ -491,6 +536,8 @@ const fx = (() => {
       return;
     }
     list.innerHTML = '';
+    newestStable = data.stable;
+    showChannel(data.channel, data.managed);
     const newest = data.releases.find(r => r.latest);
     if (data.managed && newest && !newest.current && !keepNote) {
       // The one thing most people opened this menu to do, before the list of
@@ -532,6 +579,12 @@ const fx = (() => {
         tag.textContent = 'newest';
         row.append(tag);
       }
+      if (item.prerelease) {
+        const tag = document.createElement('span');
+        tag.className = 'tag';
+        tag.textContent = 'unstable';
+        row.append(tag);
+      }
       if (!item.current) {
         const older = versionBefore(versionParts(item.version), versionParts(data.current));
         const button = document.createElement('button');
@@ -568,9 +621,14 @@ const fx = (() => {
       openVersions();
     });
     menu.querySelector('.version-menu-close').addEventListener('click', close);
+    for (const b of menu.querySelectorAll('#versionChannel button')) {
+      b.addEventListener('click', () => switchChannel(b.dataset.channel));
+    }
     document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
     document.addEventListener('click', e => {
-      if (!menu.hidden && !menu.contains(e.target) && !badge.contains(e.target)) close();
+      // The menu asks before a step back: answering is not a click away from it.
+      if (!menu.hidden && !menu.contains(e.target) && !badge.contains(e.target)
+          && !e.target.closest?.('.ws-dialog')) close();
     });
   }
 

@@ -1,3 +1,14 @@
+## Unreleased
+
+- **Switch between stable releases and unstable builds from the version menu.**
+  Click the version at the top and pick one: the newest of that kind downloads
+  and goes in on restart, and you can switch back the same way. An unstable
+  build is now offered newer stable releases too; it only ever looked for
+  another unstable one. The menu no longer runs off the side of a small window.
+- **Cafe tables, chairs and potted plants stay off the road.** On Italian maps
+  they were put out on any paving by a shop or a block of flats, streets, car
+  parks and gravel drives included. **Build again to see it.**
+
 ## 1.8.7.9.3
 
 > **Unstable pre-release from `development`** — uses its own pre-release update channel (`updater.py`) so regular stable releases (`1.8.7.9`) never pull from `development`.
