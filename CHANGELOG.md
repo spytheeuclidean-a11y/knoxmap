@@ -1,13 +1,57 @@
-## Unreleased
+## 1.8.8
 
-- **Switch between stable releases and unstable builds from the version menu.**
+- **Switch between stable releases and unstable builds from the version menu** (#306).
   Click the version at the top and pick one: the newest of that kind downloads
-  and goes in on restart, and you can switch back the same way. An unstable
-  build is now offered newer stable releases too; it only ever looked for
-  another unstable one. The menu no longer runs off the side of a small window.
-- **Cafe tables, chairs and potted plants stay off the road.** On Italian maps
-  they were put out on any paving by a shop or a block of flats, streets, car
-  parks and gravel drives included. **Build again to see it.**
+  and goes in on restart, and you can switch back the same way. Stable releases
+  and pre-release builds stay on separate channels (`updater.py`).
+- **Cafe tables, chairs and potted plants stay off the road** (#306). On
+  Italian maps they were put out on any paving by a shop or a block of flats,
+  streets, car parks and gravel drives included. **Build again to see it.**
+- **Fixed missing lifts, inaccessible shed rooms and lost ground-floor venues** (#307)
+  on constrained footprints.
+- **Planning diagnostics report** (#308). Records planning decisions for mapped
+  entrances and layout findings (`knoxbuild/planning.py`).
+- **Keep mapped apartment entrances on their sections** (#309) and route
+  secondary main doors to their matching section.
+- **Loot rework and player-controlled loot zones.**
+  - Global `loot_density` slider and drawn per-zone loot overrides
+    (`knoxbuild/zones.py`, `KnoxMapLootZones_<id>.lua`).
+  - Firearms policy (`knoxbuild/guns.py`), guaranteed caches, per-category loot
+    multipliers, item-level balancing (`trim_filler`, `loot_paint`,
+    `loot_vehicle_parts`, `loot_generators`), smart building-to-room
+    specialization, essential building quotas (`pharmacy`, `hardware`,
+    `bookstore`, `clinic`, `mechanic`, `gas_station`), and `<map>_loot_audit.json`.
+- **Fixed missing buildings in `fill_gaps` and central blocks.**
+  - Validated/repaired Microsoft & Overture candidate polygons and guarded GEOS
+    `TopologyException` in `generator/overture.py` (recovers 830 missing
+    buildings on Manfredonia).
+  - Kept `PALE_CONCRETE` sidewalks as pavement (`weight 1`) under
+    `road_hierarchy` (`knoxbuild/street_context.py`).
+  - Kept large mistagged `building=roof` footprints (>= 80 m², excluding fuel,
+    shelter, parking, and bicycle parking).
+  - Split long shallow coastal strips (`< 5m` deep, `>= 22m` long, `>= 5x` aspect).
+- **Fixed obsolete shoreline tiles, chunked piers, and finger piers.**
+  - Replaced obsolete `floors_exterior_natural_01_12` (`Gravel Dirt`) with
+    `lightgravel` in `worlded/patch_rules_roads.py`.
+  - Built global structures (piers, bridges, monuments, campanili) once during
+    chunked builds so all structure lots are preserved.
+  - Snapped branching marina finger piers onto rotated parent pier decks.
+- **Thin apartment basements keep hallways walkable.** `knoxbuild/basements.py`
+  now subtracts upstairs staircase footprints when checking room connectivity
+  before placing a basement stairwell.
+- **Compact kitchen fallbacks across all profiles.** Removed the
+  `interior.plan_rules` gate on `_kitchen_corner` and `_kitchen_table` so small
+  houses reliably receive a fridge, sink, stove, table, and chairs.
+- **Refactored window placement** into `knoxbuild/layout/windows.py`.
+- **Outdoor chairs, flat entrances, Italian campanili, roofs, and speedups.**
+  - Outdoor chairs face their table; no bins/benches/bushes on outdoor furniture.
+  - Street doors of blocks of flats open into their corridor or a lobby.
+  - Italian bell towers are stone campanili and squares use grey stone setts.
+  - Basement stairs stand against a wall behind a wall and a door.
+  - One job at a time per map; irregular buildings get one wing-based roof plan;
+    porches keep house walls behind them without knoxlots cell workers.
+  - Parallel terrain chunks and better building worker balancing make generation
+    and building 2–3x faster and deterministic.
 
 ## 1.8.7.9.3
 
@@ -39,59 +83,6 @@
   - Added `.github/workflows/blood.yml` (Windows, Linux, macOS; `BLOOD_CPU=generic`).
 - **Separate pre-release updater channel.** Stable 4-part builds strictly reject GitHub pre-releases; 5-part unstable builds (`1.8.7.9.1`) skip `latest` and pull only from pre-releases. `.github/workflows/release.yml` marks 5-part tags `--prerelease --latest=false` titled `<version> (unstable)`.
 - Includes all changes previously under `## Unreleased` (outdoor chairs, Italian bell towers & grey setts, basement stair placement, one job per map, wing-based roofs, porch walls, parallel terrain/building speedups, deterministic street gaps).
-
-## Unreleased
-
-- **Outdoor chairs face their table.** Cafe tables, porches, back yards and
-  chairs set out in pairs picked the wrong one of the four chair tiles.
-- **No bin, bench or bush on top of outdoor furniture.** Cafe tables on Italian
-  maps and the props round shops and flats did not look at each other's
-  squares.
-- **The street door of a block of flats opens into its corridor or a lobby.**
-  It used to go into whatever room faced the street, usually somebody's living
-  room. A lobby now runs from the street, or from the mapped entrance, to the
-  corridor; where one would leave no room for a flat, the door is at the end
-  of the corridor. Hotels use the corridor or reception. Extra doors follow
-  the same rule. **Maps with flats change.**
-- **Italian bell towers are stone campanili.** A church's steeple and a mapped
-  bell tower were stacks of concrete ramp blocks. On Italian maps they have
-  four stone walls, an arched belfry and a clay roof, and a church next to a
-  mapped bell tower no longer gets a second one. Generate the map again to
-  change a mapped tower; Build is enough for the rest.
-- **Italian squares are laid with grey stone setts**, not yellow sandstone slabs.
-- **Basement stairs are always against a wall, behind a wall and a door.**
-  Where no stairwell fitted, the flight came up as an open hole in the middle
-  of a room: about one house basement in five. Stairs can now stand along an
-  outside wall too, and the few houses with no place even then go without a
-  basement. The stairwell also keeps clear of the stairs up and of the lift
-  door, which it could wall across. **Maps with basements change.**
-- **One job at a time on a map.** Generate, Build or Compile asked for again
-  while the same window was still working on that map ran both at once, writing
-  the same files. The second is now refused, and a Stop meant for the first is
-  no longer lost.
-- **Irregular buildings get one roof plan instead of a roof on every piece.** A
-  footprint of many parts had ridges side by side like a saw, gables of
-  different heights, and a gable on each step of a diagonal wall. Each wing now
-  has one ridge along it, all of one pitch and height, and the steps are a low
-  flat roof. A building too deep for that, or with too many wings, has a flat
-  roof. Rectangular buildings, and ones whose wings already met end-on, keep
-  the roofs they had.
-  **Maps with such buildings change; Build again to see it.**
-- **A porch no longer takes the house wall behind it** when the map is compiled
-  without knoxlots' own cell workers. knoxlots already kept it (#295).
-- **Terrain and buildings are made two to three times faster**, more on bigger
-  maps, and come out the same.
-  - Maps past 12 x 12 cells have their terrain chunks drawn several at once, one
-    a CPU core as far as free memory goes. `KNOXMAP_RENDER_WORKERS` sets the
-    number; 1 draws them one after another as before.
-  - The biggest buildings are shared out between the worker processes one at a
-    time and first. Sixteen of them went to one worker, and the rest stood idle
-    until it was done.
-  - Road surfaces, room sizes, furniture, footprints, outlines and yards are
-    worked out with far less repeated work.
-- **The same map comes out the same every time.** Houses put into gaps along
-  streets, and what followed from them, were a little different on every
-  Generate, because the kinds of road were gone through in no fixed order.
 
 ## 1.8.7.9
 
