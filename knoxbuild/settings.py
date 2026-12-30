@@ -129,6 +129,7 @@ class Settings:
     # "scarce" disables gun counters (x0.25), "armed" enables worldwide (x2.0).
     firearms_policy: str = "auto"
     # Per-category loot multipliers (0.0..3.0; 1.0 = vanilla, no extra Lua).
+    loot_density: float = 1.0
     loot_food: float = 1.0
     loot_weapons: float = 1.0
     loot_medical: float = 1.0
@@ -381,6 +382,7 @@ LIMITS = {
     "cache_tools": (0, 1),
     "cache_survival": (0, 1),
     "firearms_policy": (0, 4),
+    "loot_density": (0.0, 3.0),
     "loot_food": (0.0, 3.0),
     "loot_weapons": (0.0, 3.0),
     "loot_medical": (0.0, 3.0),

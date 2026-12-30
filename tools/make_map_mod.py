@@ -1151,6 +1151,7 @@ def package(project_dir: str, name: str, mod_id: str,
     reset_loot = write_reset_loot(mod_root)
     gun_cache = write_gun_cache(project_dir, mod_root, mod_id)
     loot_mults = None
+    loot_zone_count = 0
     try:
         import json as _json
         from knoxbuild import loot as _loot, regional as _regional
@@ -1161,6 +1162,7 @@ def package(project_dir: str, name: str, mod_id: str,
                 _settings = _Settings.from_dict(_json.load(_fh))
             _country = _regional.map_country(project_dir, os.path.basename(project_dir))
             loot_mults = _loot.write_loot_lua(mod_root, mod_id, _settings, country=_country)
+        loot_zone_count = _loot.write_zone_loot_lua(project_dir, mod_root, mod_id)
     except Exception:  # noqa: BLE001 - optional loot multiplier Lua never blocks packaging
         loot_mults = None
     extra_names = [os.path.basename(e) for e in extras]
@@ -1199,6 +1201,8 @@ def package(project_dir: str, name: str, mod_id: str,
     if loot_mults:
         extra_names.append("custom loot multipliers (" + ", ".join(
             f"{k}={v:g}x" for k, v in sorted(loot_mults.items())) + ")")
+    if loot_zone_count:
+        extra_names.append(f"{loot_zone_count} drawn loot zone(s)")
     if big_map:
         extra_names.append("HOW TO PLAY.txt - a map this size needs more memory "
                            "than the game gives itself; the file says how")

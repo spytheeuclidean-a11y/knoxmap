@@ -36,6 +36,7 @@ const SETTING_LABELS = {
   cache_tools:         ['Guaranteed tools cache', 'On leaves a sledgehammer, saw, hammer, nails and crowbar in a warehouse/hardware/shed, or a house.'],
   cache_survival:      ['Guaranteed survival cache', 'On leaves a backpack, walkie-talkie, starter skill books and water bottle in a school/office/house.'],
   firearms_policy:     ['Firearms policy', 'Controls supercenter gun counters and weapon/ammo spawn multipliers across the map.'],
+  loot_density:        ['Overall loot multiplier', 'Scales how full containers spawn (0.0 = empty, 1.0 = vanilla, 2.0 = double, 3.0 = packed). Great for drawing high-loot or picked-clean zones on the map.'],
   loot_food:           ['Food loot', 'Multiplier for food and kitchen containers (1.0 = vanilla).'],
   loot_weapons:        ['Weapons & ammo loot', 'Multiplier for firearms, ammo, army and police containers (1.0 = vanilla).'],
   loot_medical:        ['Medical loot', 'Multiplier for hospitals, clinics, pharmacies and first-aid containers.'],
@@ -123,7 +124,7 @@ const SETTING_GROUPS = {
     main: ['zombies_per_resident', 'spawn_density', 'firearms_policy', 'guaranteed_rifle'],
     advanced: [
       ['Guaranteed caches', ['cache_medical', 'cache_generator', 'cache_tools', 'cache_survival']],
-      ['Loot multipliers', ['trim_filler', 'loot_paint', 'loot_vehicle_parts', 'loot_generators',
+      ['Loot multipliers', ['loot_density', 'trim_filler', 'loot_paint', 'loot_vehicle_parts', 'loot_generators',
                             'loot_food', 'loot_weapons', 'loot_medical', 'loot_tools',
                             'loot_mechanics', 'loot_books', 'loot_clothing', 'loot_survival']],
       ['Essential building quotas', ['min_pharmacy', 'min_hardware', 'min_bookstore',

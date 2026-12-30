@@ -192,5 +192,41 @@ class ItemBalancingAndAuditTests(unittest.TestCase):
         self.assertFalse(any("car batteries" in w for w in post["warnings"]))
 
 
+class DrawnLootZonesTests(unittest.TestCase):
+    def test_zones_expose_loot_overrides_and_emit_lua(self):
+        from generator.rendering.projection import Projector
+        from knoxbuild import zones
+
+        ids = {entry["id"] for entry in zones.overridable()}
+        for key in ("loot_density", "trim_filler", "loot_paint", "loot_vehicle_parts", "loot_generators"):
+            self.assertIn(key, ids)
+
+        proj = Projector.build(40.0, -85.0, 40.005, -84.995, 1.0, 0.0)
+        raw = [{
+            "name": "High Loot Core",
+            "ring": [(-84.999, 40.001), (-84.996, 40.001), (-84.996, 40.004), (-84.999, 40.004)],
+            "settings": {"loot_density": 2.5, "loot_paint": 0.1, "loot_vehicle_parts": 2.0},
+        }, {
+            "name": "Plain District",
+            "ring": [(-84.999, 40.001), (-84.996, 40.001), (-84.996, 40.004)],
+            "settings": {"max_levels": 4},
+        }]
+        cleaned = zones.clean(raw)
+        rules = loot.build_zone_loot_rules(cleaned, proj, (10, 20), 300)
+        self.assertEqual(len(rules), 1)
+        self.assertEqual(rules[0]["name"], "High Loot Core")
+        self.assertEqual(rules[0]["density"], 2.5)
+        self.assertEqual(rules[0]["paint"], 0.1)
+        self.assertEqual(rules[0]["vehicle_parts"], 2.0)
+
+        lua = loot.render_zone_loot_lua("TestMap", rules)
+        self.assertIsNotNone(lua)
+        self.assertIn("inPoly", lua)
+        self.assertIn("OnFillContainer", lua)
+        self.assertIn("density = 2.500", lua)
+        self.assertIn("paint = 0.100", lua)
+        self.assertIn("vehicleParts = 2.000", lua)
+
+
 if __name__ == "__main__":
     unittest.main()
