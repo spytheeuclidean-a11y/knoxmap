@@ -52,6 +52,11 @@ def _long_access(width, height, mask, street, runs, portals, blocked, approach_e
     interior = [[(mask is None or mask[y][x]) and (x, y) not in facade and (x, y) not in reserved
                  for x in range(width)] for y in range(height)]
     spine = _pick_corridor(width, height, interior, random.Random(0), (LANDING_WIDTH,))
+    if lift and spine is None:
+        # A bent footprint can fit a local lift lobby even when no straight
+        # hall spans most of the block. Keep the usual route and wing checks.
+        spine = _pick_corridor(width, height, interior, random.Random(0), (LANDING_WIDTH,),
+                               min_length=LANDING_LENGTH + SHAFT_SIZE + 1)
     if spine is None:
         return None
     along_y = (spine[3] - spine[1]) > (spine[2] - spine[0])

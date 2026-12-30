@@ -2530,7 +2530,7 @@ NARROW_CORRIDOR_WIDTHS = (2, 3, 3, 3, 4)
 
 
 def _pick_corridor(width: int, height: int, mask: list[list[bool]] | None,
-                   rng: random.Random, widths=CORRIDOR_WIDTHS
+                   rng: random.Random, widths=CORRIDOR_WIDTHS, *, min_length=None
                    ) -> tuple[int, int, int, int] | None:
     """A corridor through the floor, with room for the stairs inside it.
 
@@ -2566,6 +2566,8 @@ def _pick_corridor(width: int, height: int, mask: list[list[bool]] | None,
     if not extent:
         return None
     needed = max(STAIR_RUN + 2, int(0.6 * (extent[-1] - extent[0] + 1)))
+    if min_length is not None:
+        needed = max(STAIR_RUN + 2, min_length)
 
     best = None
     for start in range(MIN_ROOM, across - wide - MIN_ROOM + 1):

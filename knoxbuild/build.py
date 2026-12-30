@@ -2194,6 +2194,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                           road_hierarchy, fp.x0, fp.y0, fp.width, fp.height,
                           street_side(fp.x0, fp.y0, fp.width, fp.height)))),
                   stock_venues=levels >= 2 and bool(uses))
+              if not measured and btag == "yes" and uses:
+                  apartment_sites[len(jobs)] = replace(apartment_sites[len(jobs)], inferred_storeys=True)
               # The joined plan replaces these stock row placements. Keep
               # their slots in the basement draw so later lots keep theirs.
               stock_units = row_units(fp, special, btag, len(uses), metres_per_tile,
