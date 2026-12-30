@@ -25,6 +25,10 @@
     smart building-to-room specialization, and `<map>_loot_audit.json`.
   - Removed the redundant `cache_*`, `loot_*`, `trim_filler`, and `min_*`
     sliders/quotas.
+- **Attached garage chance setting (`garage_chance`).** Adjust the share of
+  eligible houses that receive an attached garage (`0.0`–`1.0`, default `0.4`)
+  under **Buildings → Advanced → Garages**. At the default, regional profiles
+  (`GB`, `JP`) keep their own share.
 - **Fixed missing buildings in `fill_gaps` and central blocks.**
   - Validated/repaired Microsoft & Overture candidate polygons and guarded GEOS
     `TopologyException` in `generator/overture.py` (recovers 830 missing
