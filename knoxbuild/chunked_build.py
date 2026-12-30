@@ -399,10 +399,18 @@ def build_chunked(
         say("Stitching quadrants together", 0.88)
         set_origin(map_origin)
         from . import loot as _loot
+        spec_counts = _loot.specialize_rows(all_rows)
+        if spec_counts:
+            print("loot roles            : " + ", ".join(
+                f"{k}={v}" for k, v in sorted(spec_counts.items())))
         promoted = _loot.apply_quotas(all_rows, settings)
         if promoted:
             print("loot quotas           : " + ", ".join(
                 f"{q} +{len(files)}" for q, files in sorted(promoted.items())))
+        audit = _loot.write_audit(out_dir, map_name, all_rows)
+        if audit["warnings"]:
+            for warn in audit["warnings"]:
+                print(f"loot warning          : {warn}")
         gun_cache = guns.write_caches(
             out_dir, map_name,
             guns.choose_caches(all_rows, gunshops, stores, settings),

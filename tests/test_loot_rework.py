@@ -137,5 +137,60 @@ class BuildingQuotasTests(unittest.TestCase):
         self.assertEqual(s.cache_medical, 1)
 
 
+class ItemBalancingAndAuditTests(unittest.TestCase):
+    def test_trim_filler_and_item_tuning_lua(self):
+        s = Settings(trim_filler=1)
+        tuning = loot.effective_item_tuning(s)
+        self.assertTrue(tuning["trim_filler"])
+        self.assertEqual(tuning["paint"], 0.25)
+        self.assertEqual(tuning["vehicle_parts"], 1.75)
+        self.assertEqual(tuning["generators"], 1.75)
+
+        lua = loot.render_loot_lua("City", loot.effective_multipliers(s), item_tuning=tuning)
+        self.assertIsNotNone(lua)
+        self.assertIn("PAINT_MULT = 0.250", lua)
+        self.assertIn("VEHICLE_MULT = 1.750", lua)
+        self.assertIn("GENERATOR_MULT = 1.750", lua)
+        self.assertIn("Base.CarBattery1", lua)
+        self.assertIn("Base.Generator", lua)
+        self.assertIn("Base%.Paint", lua)
+
+    def test_specialize_rows_assigns_vanilla_pz_rooms(self):
+        rows = [
+            _row("a.tbx", "shop", name="Officina Rossi"),
+            _row("b.tbx", "shop", name="Farmacia Centrale"),
+            _row("c.tbx", "shop", name="Ferramenta Bianchi"),
+            _row("d.tbx", "shop", name="Panificio Verde"),
+            _row("e.tbx", "shop", name="Plain Shop"),
+        ]
+        counts = loot.specialize_rows(rows)
+        self.assertEqual(rows[0]["loot_role"], "mechanic")
+        self.assertEqual(rows[1]["loot_role"], "pharmacystorage")
+        self.assertEqual(rows[2]["loot_role"], "toolstore")
+        self.assertEqual(rows[3]["loot_role"], "bakery")
+        self.assertNotIn("loot_role", rows[4])
+        self.assertEqual(counts["mechanic"], 1)
+
+    def test_mechanic_and_gas_quotas_plus_audit_warnings(self):
+        rows = [
+            _row("ind1.tbx", "industrial", 20, 20),
+            _row("shop1.tbx", "shop", 16, 12),
+        ]
+        # Before quotas: audit flags all missing essentials
+        pre = loot.audit_loot(rows)
+        self.assertEqual(pre["counts"]["mechanic"], 0)
+        self.assertEqual(pre["counts"]["gas_station"], 0)
+        self.assertTrue(any("car batteries" in w for w in pre["warnings"]))
+
+        s = Settings(min_mechanic=1, min_gas_station=1)
+        promoted = loot.apply_quotas(rows, s)
+        self.assertEqual(promoted["mechanic"], ["ind1.tbx"])
+        self.assertEqual(promoted["gas_station"], ["shop1.tbx"])
+        post = loot.audit_loot(rows)
+        self.assertEqual(post["counts"]["mechanic"], 1)
+        self.assertEqual(post["counts"]["gas_station"], 1)
+        self.assertFalse(any("car batteries" in w for w in post["warnings"]))
+
+
 if __name__ == "__main__":
     unittest.main()

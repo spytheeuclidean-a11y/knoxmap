@@ -2632,10 +2632,18 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     gun_cache = None
     if _stitch_out is None:
         from . import loot as _loot
+        spec_counts = _loot.specialize_rows(rows)
+        if spec_counts:
+            print("loot roles            : " + ", ".join(
+                f"{k}={v}" for k, v in sorted(spec_counts.items())))
         promoted = _loot.apply_quotas(rows, settings)
         if promoted:
             print("loot quotas           : " + ", ".join(
                 f"{q} +{len(files)}" for q, files in sorted(promoted.items())))
+        audit = _loot.write_audit(out_dir, map_name, rows)
+        if audit["warnings"]:
+            for warn in audit["warnings"]:
+                print(f"loot warning          : {warn}")
         gun_cache = guns.write_caches(
             out_dir, map_name,
             guns.choose_caches(rows, gunshops, stores, settings),

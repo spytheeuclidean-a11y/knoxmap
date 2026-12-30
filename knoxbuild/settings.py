@@ -137,11 +137,18 @@ class Settings:
     loot_books: float = 1.0
     loot_clothing: float = 1.0
     loot_survival: float = 1.0
+    # Targeted utility & junk controls (knoxbuild/loot.py):
+    loot_paint: float = 1.0
+    loot_vehicle_parts: float = 1.0
+    loot_generators: float = 1.0
+    trim_filler: int = 0
     # Minimum essential building quotas promoted from generic shops when missing.
     min_pharmacy: int = 0
     min_hardware: int = 0
     min_bookstore: int = 0
     min_clinic: int = 0
+    min_mechanic: int = 0
+    min_gas_station: int = 0
     # The most buildings the whole map may hold; 0 is no ceiling at all.
     #
     # A big map paved with houses is a big map nobody wants to cross: the
@@ -382,10 +389,16 @@ LIMITS = {
     "loot_books": (0.0, 3.0),
     "loot_clothing": (0.0, 3.0),
     "loot_survival": (0.0, 3.0),
+    "loot_paint": (0.0, 2.0),
+    "loot_vehicle_parts": (0.0, 3.0),
+    "loot_generators": (0.0, 3.0),
+    "trim_filler": (0, 1),
     "min_pharmacy": (0, 5),
     "min_hardware": (0, 5),
     "min_bookstore": (0, 5),
     "min_clinic": (0, 5),
+    "min_mechanic": (0, 5),
+    "min_gas_station": (0, 5),
     # MIN_ROOM in layout.py is 3, and a building has to hold at least one room
     # plus its walls. MAX_BUILDING_DIMENSION in the reader is 300.
     "min_size": (3, 40),
