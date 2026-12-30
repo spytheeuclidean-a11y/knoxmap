@@ -2126,6 +2126,9 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
                                     narrow_stairs=True)
           elif region == "it":
               profile = replace(profile, region="it")
+          if ((special or "house") == "house"
+                  and abs(settings.garage_chance - 0.4) > 1e-6):
+              profile = replace(profile, garage_share=settings.garage_chance)
           if region == "ru" and special == "apartment" and not hotel:
               profile = replace(profile, classic_fallback=sections_asked)
               if profile.apartment_balconies is None:

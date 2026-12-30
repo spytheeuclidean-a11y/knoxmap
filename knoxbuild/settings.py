@@ -225,6 +225,9 @@ class Settings:
     # The share of houses with a cellar; a quarter of it in China, Japan and
     # Korea. Schools, hospitals, military bases and the like always get one.
     basement_share: float = 0.4
+    # Share of eligible houses given an attached garage (0.0..1.0).
+    # At the default (0.4), regional profiles (GB/JP) keep their own share.
+    garage_chance: float = 0.4
     # How many levels a military base may go down; 0 is no basements at all.
     # Build 42's lowest level is -32.
     max_basement_depth: int = 8
@@ -395,6 +398,7 @@ LIMITS = {
     "style_oddity": (0.0, 1.0),
     "parking_density": (0.0, 4.0),
     "basement_share": (0.0, 1.0),
+    "garage_chance": (0.0, 1.0),
     "max_basement_depth": (0, 32),
     # Not a range at all - the page asks /api/settings for the options -
     # but every knob gets an entry so the settings form can be built blind.
