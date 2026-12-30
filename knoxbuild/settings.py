@@ -118,6 +118,30 @@ class Settings:
     # has no army checkpoint in it, so the game's rifles - which spawn from
     # army and police loot - may have nowhere at all to appear.
     guaranteed_rifle: int = 1
+    # Starter/landmark guaranteed caches (knoxbuild/guns.py + guncache.lua).
+    cache_medical: int = 0
+    cache_generator: int = 0
+    cache_tools: int = 0
+    cache_survival: int = 0
+    # Firearms policy across the map (knoxbuild/loot.py, gun_counter.py):
+    # "auto" keeps existing behavior, "realistic" restricts non-US gun counters
+    # and halves weapons/ammo, "vanilla" allows gun counters worldwide,
+    # "scarce" disables gun counters (x0.25), "armed" enables worldwide (x2.0).
+    firearms_policy: str = "auto"
+    # Per-category loot multipliers (0.0..3.0; 1.0 = vanilla, no extra Lua).
+    loot_food: float = 1.0
+    loot_weapons: float = 1.0
+    loot_medical: float = 1.0
+    loot_tools: float = 1.0
+    loot_mechanics: float = 1.0
+    loot_books: float = 1.0
+    loot_clothing: float = 1.0
+    loot_survival: float = 1.0
+    # Minimum essential building quotas promoted from generic shops when missing.
+    min_pharmacy: int = 0
+    min_hardware: int = 0
+    min_bookstore: int = 0
+    min_clinic: int = 0
     # The most buildings the whole map may hold; 0 is no ceiling at all.
     #
     # A big map paved with houses is a big map nobody wants to cross: the
@@ -262,6 +286,7 @@ class Settings:
                         "project_russia_tiles": PROJECT_RUSSIA_TILES_OPTIONS,
                         "height_mix": HEIGHT_MIX_OPTIONS,
                         "gun_counter": GUN_COUNTER_OPTIONS,
+                        "firearms_policy": FIREARMS_POLICY_OPTIONS,
                         "landcover": LANDCOVER_OPTIONS,
                         "elevation": ELEVATION_OPTIONS,
                         "hospitals": HOSPITALS_OPTIONS,
@@ -344,6 +369,23 @@ LIMITS = {
     "fill_gaps": (0, 1),
     "fill_frontage": (0, 2),
     "guaranteed_rifle": (0, 1),
+    "cache_medical": (0, 1),
+    "cache_generator": (0, 1),
+    "cache_tools": (0, 1),
+    "cache_survival": (0, 1),
+    "firearms_policy": (0, 4),
+    "loot_food": (0.0, 3.0),
+    "loot_weapons": (0.0, 3.0),
+    "loot_medical": (0.0, 3.0),
+    "loot_tools": (0.0, 3.0),
+    "loot_mechanics": (0.0, 3.0),
+    "loot_books": (0.0, 3.0),
+    "loot_clothing": (0.0, 3.0),
+    "loot_survival": (0.0, 3.0),
+    "min_pharmacy": (0, 5),
+    "min_hardware": (0, 5),
+    "min_bookstore": (0, 5),
+    "min_clinic": (0, 5),
     # MIN_ROOM in layout.py is 3, and a building has to hold at least one room
     # plus its walls. MAX_BUILDING_DIMENSION in the reader is 300.
     "min_size": (3, 40),
@@ -401,6 +443,7 @@ BUILDING_ALIGNMENT_OPTIONS = ("real", "smart", "rectilinear", "rectangle")
 APARTMENT_LAYOUT_OPTIONS = ("classic", "auto", "landing", "corridor")
 APARTMENT_GROUND_FLOOR_OPTIONS = ("auto", "residential", "mixed")
 GUN_COUNTER_OPTIONS = ("off", "ammunition", "long_guns", "everything")
+FIREARMS_POLICY_OPTIONS = ("auto", "realistic", "vanilla", "scarce", "armed")
 ARCH_STYLE_OPTIONS = ("auto", "cn", "off")
 PROJECT_RUSSIA_TILES_OPTIONS = ("auto", "on", "off")
 HEIGHT_MIX_OPTIONS = ("auto", "low", "middle", "tall", "even")

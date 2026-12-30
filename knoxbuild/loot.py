@@ -1,0 +1,256 @@
+"""Player-controlled loot distribution, firearms policy, and building quotas.
+
+Project Zomboid stores no items inside `.tbx` files — container contents come
+from `ProceduralDistributions.list` keyed on room names and container types.
+This module handles three levers KnoxMap controls:
+
+1. **Firearms policy** (`Settings.firearms_policy`):
+   - `auto`: keep existing KnoxMap behavior (US supercenters get gun counters).
+   - `realistic`: US keeps full gun counter; non-US disables supercenter gun
+     counters and halves weapon/ammo spawn weights.
+   - `vanilla`: PZ Kentucky rules everywhere (gun counters allowed worldwide).
+   - `scarce`: melee-focused (no gun counters, weapons/ammo x0.25).
+   - `armed`: heavy arms (gun counters worldwide, weapons/ammo x2.0).
+
+2. **Per-category loot multipliers** (`Settings.loot_*`):
+   Emitted as a small idempotent server-side Lua file
+   (`media/lua/server/KnoxMap/KnoxMapLoot_<id>.lua`) that adjusts matching
+   `ProceduralDistributions.list` item weights during `OnPostDistributionMerge`.
+   When all multipliers are `1.0`, no Lua file is emitted.
+
+3. **Minimum essential building quotas** (`Settings.min_pharmacy`,
+   `min_hardware`, `min_bookstore`, `min_clinic`):
+   When a real OSM town lacks an essential loot building type, promotes
+   generic commercial buildings so players are not stranded without key supplies.
+"""
+from __future__ import annotations
+
+import os
+import re
+
+CATEGORIES = (
+    "food",
+    "weapons",
+    "medical",
+    "tools",
+    "mechanics",
+    "books",
+    "clothing",
+    "survival",
+)
+
+QUOTA_TYPES = ("pharmacy", "hardware", "bookstore", "clinic")
+
+# Lowercase substrings matched against ProceduralDistributions.list keys.
+CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "food": (
+        "grocery", "supermarket", "fridge", "freezer", "kitchen", "pantry",
+        "bakery", "butcher", "produce", "cafe", "restaurant", "diner",
+        "pizza", "spiffo", "convenience", "bar_", "bartender", "cereal",
+    ),
+    "weapons": (
+        "gunstore", "armysurplus", "armyhangar", "armystorage", "police",
+        "ammobox", "ammo", "weapon", "firearm", "hunting", "swat",
+        "prison", "guard", "security",
+    ),
+    "medical": (
+        "medical", "hospital", "clinic", "pharmacy", "doctor", "nurse",
+        "medicine", "firstaid", "ambulance", "dentist", "vet",
+    ),
+    "tools": (
+        "tool", "hardware", "carpentry", "construction", "wood", "shed",
+        "workshop", "warehouse", "factory", "metalwork", "electrical",
+        "plumbing", "logging", "lumber",
+    ),
+    "mechanics": (
+        "mechanic", "garage", "gasstore", "gasstorage", "auto", "car",
+        "tire", "vehicle", "engine", "gasoline",
+    ),
+    "books": (
+        "book", "library", "school", "classroom", "office", "magazine",
+        "newspaper", "comic", "university", "college",
+    ),
+    "clothing": (
+        "cloth", "wardrobe", "dresser", "laundry", "boutique", "shoe",
+        "apparel", "tailor", "locker", "bedroom",
+    ),
+    "survival": (
+        "camping", "survival", "fishing", "garden", "farm", "seed",
+        "tent", "backpack", "ranger", "hiking", "outdoor",
+    ),
+}
+
+# Keywords in building kind / name / style to count already-present quota roles.
+QUOTA_MATCHERS: dict[str, tuple[str, ...]] = {
+    "pharmacy": ("pharmacy", "chemist", "drugstore", "apothecary", "farmacia"),
+    "hardware": ("hardware", "diy", "tool", "ironmonger", "ferramenta", "brico"),
+    "bookstore": ("bookstore", "bookshop", "books", "library", "libreria", "libri"),
+    "clinic": ("clinic", "hospital", "medical", "doctor", "health", "clinica", "ospedale"),
+}
+
+
+def effective_multipliers(settings, country: str | None = None) -> dict[str, float]:
+    """Compute final per-category multipliers combining sliders and firearms_policy."""
+    out: dict[str, float] = {}
+    for cat in CATEGORIES:
+        raw = float(getattr(settings, f"loot_{cat}", 1.0))
+        out[cat] = max(0.0, min(3.0, raw))
+
+    policy = (getattr(settings, "firearms_policy", "auto") or "auto").lower()
+    if policy == "scarce":
+        out["weapons"] *= 0.25
+    elif policy == "armed":
+        out["weapons"] *= 2.0
+    elif policy == "realistic" and (country or "").upper() != "US":
+        out["weapons"] *= 0.5
+
+    out["weapons"] = max(0.0, min(3.0, round(out["weapons"], 3)))
+    for cat in CATEGORIES:
+        out[cat] = round(out[cat], 3)
+    return out
+
+
+def _lua_string(text: str) -> str:
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    return f'"{escaped}"'
+
+
+def render_loot_lua(mod_id: str, multipliers: dict[str, float]) -> str | None:
+    """Return server Lua adjusting ProceduralDistributions, or None if all 1.0."""
+    active = {k: float(v) for k, v in multipliers.items()
+              if k in CATEGORY_KEYWORDS and abs(float(v) - 1.0) > 1e-6}
+    if not active:
+        return None
+
+    lines = [
+        "-- Generated by KnoxMap: per-category loot multipliers for this map.",
+        "KnoxMapLoot = KnoxMapLoot or { applied = {} }",
+        f"local MOD_ID = {_lua_string(mod_id)}",
+        "local MULTIPLIERS = {",
+    ]
+    for cat in sorted(active):
+        lines.append(f"    {cat} = {active[cat]:.3f},")
+    lines += [
+        "}",
+        "local KEYWORDS = {",
+    ]
+    for cat in sorted(active):
+        kws = ", ".join(_lua_string(kw) for kw in CATEGORY_KEYWORDS[cat])
+        lines.append(f"    {cat} = {{ {kws} }},")
+    lines += [
+        "}",
+        "",
+        "local function matchCategory(distName)",
+        "    local lower = string.lower(tostring(distName or ''))",
+        "    for cat, kws in pairs(KEYWORDS) do",
+        "        for _, kw in ipairs(kws) do",
+        "            if string.find(lower, kw, 1, true) then",
+        "                return cat",
+        "            end",
+        "        end",
+        "    end",
+        "    return nil",
+        "end",
+        "",
+        "local function applyLootMultipliers()",
+        "    if KnoxMapLoot.applied[MOD_ID] then return end",
+        "    if not ProceduralDistributions or not ProceduralDistributions.list then return end",
+        "    KnoxMapLoot.applied[MOD_ID] = true",
+        "    local changed = 0",
+        "    for distName, entry in pairs(ProceduralDistributions.list) do",
+        "        local cat = matchCategory(distName)",
+        "        if cat and type(entry) == 'table' and type(entry.items) == 'table' then",
+        "            local mult = MULTIPLIERS[cat]",
+        "            local items = entry.items",
+        "            for i = 2, #items, 2 do",
+        "                if type(items[i]) == 'number' then",
+        "                    items[i] = math.max(0, items[i] * mult)",
+        "                end",
+        "            end",
+        "            changed = changed + 1",
+        "        end",
+        "    end",
+        "    print('KnoxMap: applied loot multipliers for ' .. MOD_ID .. ' (' .. tostring(changed) .. ' tables)')",
+        "end",
+        "",
+        "if Events and Events.OnPostDistributionMerge then",
+        "    Events.OnPostDistributionMerge.Add(applyLootMultipliers)",
+        "end",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def write_loot_lua(mod_root: str, mod_id: str, settings, country: str | None = None) -> dict[str, float] | None:
+    """Write or remove `KnoxMapLoot_<safe_id>.lua` inside the mod package."""
+    lua_dir = os.path.join(mod_root, "common", "media", "lua", "server", "KnoxMap")
+    safe_id = re.sub(r"[^A-Za-z0-9_]", "_", mod_id) or "map"
+    out_path = os.path.join(lua_dir, f"KnoxMapLoot_{safe_id}.lua")
+    if os.path.exists(out_path):
+        os.remove(out_path)
+
+    mults = effective_multipliers(settings, country=country)
+    lua_src = render_loot_lua(mod_id, mults)
+    if lua_src is None:
+        return None
+
+    os.makedirs(lua_dir, exist_ok=True)
+    with open(out_path, "w", encoding="utf-8") as fh:
+        fh.write(lua_src)
+    return {k: v for k, v in mults.items() if abs(v - 1.0) > 1e-6}
+
+
+def _row_matches_quota(row: dict, quota: str) -> bool:
+    hay = " ".join([
+        str(row.get("kind") or ""),
+        str(row.get("building") or ""),
+        str(row.get("name") or ""),
+        str(row.get("loot_role") or ""),
+    ]).lower()
+    if quota == "clinic" and row.get("kind") in ("medical", "hospital"):
+        return True
+    return any(kw in hay for kw in QUOTA_MATCHERS[quota])
+
+
+def apply_quotas(rows: list[dict], settings) -> dict[str, list[str]]:
+    """Promote generic commercial buildings to satisfy min_* quotas.
+
+    Modifies matching candidate rows in place by setting `row["loot_role"]`
+    (and upgrading `kind` to `"medical"` for clinic quotas). Returns a dict
+    mapping quota name -> list of promoted building filenames.
+    """
+    promoted: dict[str, list[str]] = {}
+    used_files: set[str] = set()
+
+    # Prefer mid-to-large generic shops/commercial buildings, deterministic order.
+    candidates = [
+        r for r in rows
+        if r.get("kind") in ("shop", "commercial", "retail")
+        and not r.get("loot_role")
+        and not any(_row_matches_quota(r, q) for q in QUOTA_TYPES)
+    ]
+    candidates.sort(key=lambda r: (-(r.get("width", 0) * r.get("height", 0)), str(r.get("file", ""))))
+
+    for quota in QUOTA_TYPES:
+        want = int(getattr(settings, f"min_{quota}", 0) or 0)
+        if want <= 0:
+            continue
+        have = sum(1 for r in rows if _row_matches_quota(r, quota))
+        need = want - have
+        if need <= 0:
+            continue
+        added: list[str] = []
+        for cand in candidates:
+            fname = str(cand.get("file") or "")
+            if fname in used_files:
+                continue
+            cand["loot_role"] = quota
+            if quota == "clinic":
+                cand["kind"] = "medical"
+            used_files.add(fname)
+            added.append(fname)
+            if len(added) >= need:
+                break
+        if added:
+            promoted[quota] = added
+    return promoted

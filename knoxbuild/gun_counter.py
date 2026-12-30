@@ -70,10 +70,18 @@ DOOR = {"category": "doors", "tiles": {"West": "fixtures_doors_01_032", "North":
 
 
 def wanted(settings, country: str | None, tiles: int) -> str | None:
-    """The option a store of this many squares gets, or None: off, not a supercenter, or not on
-    a map Generate recorded as the United States."""
+    """The option a store of this many squares gets, or None.
+
+    Respects `settings.firearms_policy`:
+    - `auto` / `realistic`: United States maps only (existing behavior).
+    - `vanilla` / `armed`: allowed worldwide in supercenters.
+    - `scarce`: disabled everywhere.
+    """
     from .grocery_stores import tier
-    if settings.gun_counter not in OPTIONS[1:] or (country or "").upper() != "US":
+    policy = (getattr(settings, "firearms_policy", "auto") or "auto").lower()
+    if settings.gun_counter not in OPTIONS[1:] or policy == "scarce":
+        return None
+    if policy in ("auto", "realistic") and (country or "").upper() != "US":
         return None
     return settings.gun_counter if tier(range(tiles))[1] == "supercenter" else None
 

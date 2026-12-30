@@ -489,7 +489,8 @@ def api_settings():
         "types": {f.name: ("enum" if f.name in (
                               "building_alignment", "arch_style", "project_russia_tiles", "height_mix",
                               "landcover", "elevation", "hospitals", "winter_look",
-                              "apartment_layout", "apartment_ground_floor", "gun_counter")
+                              "apartment_layout", "apartment_ground_floor", "gun_counter",
+                              "firearms_policy")
                            else "text" if f.name in ("region_override", "building_mix")
                            else "int" if f.type in (int, "int") else "float")
                   for f in fields(Settings)},
@@ -520,6 +521,11 @@ def api_settings():
                             ["ammunition", "Ammunition (cabinets only)"],
                             ["long_guns", "Rifles and shotguns (glass), ammunition (cabinets)"],
                             ["everything", "Everything, with handguns"]],
+            "firearms_policy": [["auto", "Auto (US gun counters only)"],
+                                ["realistic", "Realistic for region (less guns outside US)"],
+                                ["vanilla", "Vanilla PZ / Kentucky (worldwide)"],
+                                ["scarce", "Scarce / melee focus (x0.25, no counters)"],
+                                ["armed", "Armed / heavy (x2.0, worldwide)"]],
             # Enrichment layers (knoxdata/).
             "landcover": [["worldcover", "ESA WorldCover"],
                           ["osm", "OpenStreetMap only"], ["off", "Off"]],

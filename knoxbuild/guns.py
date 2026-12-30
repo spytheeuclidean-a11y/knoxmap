@@ -39,6 +39,39 @@ ITEMS = ["Base.AssaultRifle", "Base.556Clip", "Base.556Clip", "Base.556Box"]
 # a kind but a use, and is matched separately.
 PRIORITY = ("military", "police", "gunshop", "house")
 
+# Additional opt-in guaranteed starter/landmark caches (knoxbuild/settings.py).
+CACHE_SPECS: dict[str, dict] = {
+    "rifle": {
+        "setting": "guaranteed_rifle",
+        "priority": PRIORITY,
+        "items": ITEMS,
+    },
+    "medical": {
+        "setting": "cache_medical",
+        "priority": ("medical", "hospital", "pharmacy", "house"),
+        "items": ["Base.FirstAidKit", "Base.Bandage", "Base.Bandage",
+                  "Base.Antibiotics", "Base.SutureNeedle", "Base.Disinfectant"],
+    },
+    "generator": {
+        "setting": "cache_generator",
+        "priority": ("garage", "industrial", "shed", "house"),
+        "items": ["Base.Generator", "Base.PetrolCan", "Base.ElectronicsMag4",
+                  "Base.Wrench"],
+    },
+    "tools": {
+        "setting": "cache_tools",
+        "priority": ("hardware", "industrial", "shed", "house"),
+        "items": ["Base.Sledgehammer", "Base.Saw", "Base.Hammer",
+                  "Base.NailsBox", "Base.Crowbar"],
+    },
+    "survival": {
+        "setting": "cache_survival",
+        "priority": ("school", "office", "house"),
+        "items": ["Base.Bag_ALICEpack", "Base.WalkieTalkie4",
+                  "Base.BookFarming1", "Base.BookCarpentry1", "Base.WaterBottleFull"],
+    },
+}
+
 # A survivor's house is on the edge of town, not in the middle of the high
 # street: of the houses big enough to be worth the walk, the one furthest out.
 # This is the share of houses, by size, considered at all.
@@ -128,3 +161,78 @@ def write(out_dir: str, map_name: str, pick: dict | None,
     }
     knoxfiles.write(path, out, indent=2, ensure_ascii=False)
     return out
+
+
+def _choose_for(rows: list[dict], priority: tuple[str, ...],
+                gunshops: set[str], used: set[str]) -> dict | None:
+    pool = [r for r in rows if r["file"] not in used] or rows
+    if not pool:
+        return None
+    for want in priority:
+        if want == "gunshop":
+            here = [r for r in pool if r["file"] in gunshops]
+        elif want == "house":
+            pick = _survivor(pool)
+            here = [pick] if pick else []
+        else:
+            here = [r for r in pool if r["kind"] == want or r.get("loot_role") == want]
+        if here:
+            return dict(_biggest(here) if want != "house" else here[0],
+                        _found_as=want)
+    return dict(_biggest(pool), _found_as="any")
+
+
+def choose_caches(rows: list[dict], gunshops: set[str],
+                  stores: set[str] = frozenset(),
+                  settings=None) -> list[dict]:
+    """Choose distinct buildings for every enabled guaranteed cache."""
+    if settings is None:
+        pick = choose(rows, gunshops, stores)
+        return [dict(pick, _cache_key="rifle", _items=ITEMS)] if pick else []
+    available = [r for r in rows if r["file"] not in stores]
+    if not available:
+        return []
+    used: set[str] = set()
+    picks: list[dict] = []
+    for key, spec in CACHE_SPECS.items():
+        if not int(getattr(settings, spec["setting"], 0) or 0):
+            continue
+        pick = _choose_for(available, spec["priority"], gunshops, used)
+        if pick is None:
+            continue
+        used.add(pick["file"])
+        picks.append(dict(pick, _cache_key=key, _items=list(spec["items"])))
+    return picks
+
+
+def write_caches(out_dir: str, map_name: str, picks: list[dict],
+                 world_origin: tuple[int, int], cell_size: int) -> dict | None:
+    """Write all chosen caches to `<map_name>_guncache.json` (backward compatible)."""
+    path = os.path.join(out_dir, f"{map_name}_guncache.json")
+    if not picks:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return None
+    ox, oy = world_origin[0] * cell_size, world_origin[1] * cell_size
+    entries = []
+    for p in picks:
+        key = p.get("_cache_key", "rifle")
+        entries.append({
+            "cache": key,
+            "map": map_name,
+            "kind": p.get("_found_as", p.get("kind")),
+            "building": p["file"],
+            "name": p.get("name") or "",
+            "x": int(ox + p["tile_x"]),
+            "y": int(oy + p["tile_y"]),
+            "w": int(p["width"]),
+            "h": int(p["height"]),
+            "items": list(p.get("_items") or ITEMS),
+        })
+    primary = dict(entries[0])
+    if len(entries) > 1 or primary.get("cache") != "rifle":
+        primary["caches"] = entries
+    knoxfiles.write(path, primary, indent=2, ensure_ascii=False)
+    return primary

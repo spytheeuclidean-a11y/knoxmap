@@ -2631,9 +2631,14 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
     from .world import CELL_SIZE
     gun_cache = None
     if _stitch_out is None:
-        gun_cache = guns.write(
+        from . import loot as _loot
+        promoted = _loot.apply_quotas(rows, settings)
+        if promoted:
+            print("loot quotas           : " + ", ".join(
+                f"{q} +{len(files)}" for q, files in sorted(promoted.items())))
+        gun_cache = guns.write_caches(
             out_dir, map_name,
-            guns.choose(rows, gunshops, stores) if settings.guaranteed_rifle else None,
+            guns.choose_caches(rows, gunshops, stores, settings),
             origin(), CELL_SIZE)
     say("Front paths, yards and porch lights", 0.62)
     from .yards import paint_paths

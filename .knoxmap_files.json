@@ -191,6 +191,7 @@
     "knoxbuild/layout/oriented.py",
     "knoxbuild/layout/shops.py",
     "knoxbuild/layout_preview.py",
+    "knoxbuild/loot.py",
     "knoxbuild/lua/guncache.lua",
     "knoxbuild/lua/resetloot.lua",
     "knoxbuild/mapstate.py",

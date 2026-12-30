@@ -398,9 +398,14 @@ def build_chunked(
         workers.close()
         say("Stitching quadrants together", 0.88)
         set_origin(map_origin)
-        gun_cache = guns.write(
+        from . import loot as _loot
+        promoted = _loot.apply_quotas(all_rows, settings)
+        if promoted:
+            print("loot quotas           : " + ", ".join(
+                f"{q} +{len(files)}" for q, files in sorted(promoted.items())))
+        gun_cache = guns.write_caches(
             out_dir, map_name,
-            guns.choose(all_rows, gunshops, stores) if settings.guaranteed_rifle else None,
+            guns.choose_caches(all_rows, gunshops, stores, settings),
             origin(), CELL_SIZE,
         )
 
