@@ -31,30 +31,7 @@ const SETTING_LABELS = {
   fill_frontage:       ['Fill gaps in streets', 'Builds buildings missing from a street that has buildings beside the gap, matching their neighbours (width, depth, set-back, storeys) where there is room. Choose whether to also extend the ends of rows or only fill gaps between existing buildings.'],
   true_map:            ['True map generation', 'On builds every address as mapped. Off keeps the real roads, rivers, woods and terrain, but leaves out half the houses and grows the rest into proper homes with yards. Named places are always built, at the game’s size.'],
   guaranteed_rifle:    ['Guaranteed rifle', 'On leaves one military rifle on the map: in an army building if there is one, else the police station, else a gun shop, else a house on the edge of town. A real town has no checkpoints for one to spawn in.'],
-  cache_medical:       ['Guaranteed medical cache', 'On leaves a trauma kit, bandages, antibiotics and suture needle in a hospital/clinic/pharmacy, or a house if none exist.'],
-  cache_generator:     ['Guaranteed generator cache', 'On leaves a generator, gas can, How to Use Generators magazine and wrench in a garage/industrial building, or a house.'],
-  cache_tools:         ['Guaranteed tools cache', 'On leaves a sledgehammer, saw, hammer, nails and crowbar in a warehouse/hardware/shed, or a house.'],
-  cache_survival:      ['Guaranteed survival cache', 'On leaves a backpack, walkie-talkie, starter skill books and water bottle in a school/office/house.'],
   firearms_policy:     ['Firearms policy', 'Controls supercenter gun counters and weapon/ammo spawn multipliers across the map.'],
-  loot_density:        ['Overall loot multiplier', 'Scales how full containers spawn (0.0 = empty, 1.0 = vanilla, 2.0 = double, 3.0 = packed). Great for drawing high-loot or picked-clean zones on the map.'],
-  loot_food:           ['Food loot', 'Multiplier for food and kitchen containers (1.0 = vanilla).'],
-  loot_weapons:        ['Weapons & ammo loot', 'Multiplier for firearms, ammo, army and police containers (1.0 = vanilla).'],
-  loot_medical:        ['Medical loot', 'Multiplier for hospitals, clinics, pharmacies and first-aid containers.'],
-  loot_tools:          ['Tools & carpentry loot', 'Multiplier for hardware, warehouses, workshops and sheds.'],
-  loot_mechanics:      ['Mechanics & fuel loot', 'Multiplier for garages, mechanics and gas stations.'],
-  loot_books:          ['Books & media loot', 'Multiplier for bookstores, libraries, schools and offices.'],
-  loot_clothing:       ['Clothing loot', 'Multiplier for wardrobes, dressers, laundry and clothing stores.'],
-  loot_survival:       ['Survival & camping loot', 'Multiplier for camping, farming, seeds and outdoor gear.'],
-  loot_paint:          ['Paint loot', 'Scales Base.Paint* outside paint and hardware stores (lower to reduce paint spam in garages/sheds).'],
-  loot_vehicle_parts:  ['Car batteries & auto parts', 'Boosts or reduces car batteries, chargers, tire pumps, jacks and lug wrenches in garages/mechanics/gas stations.'],
-  loot_generators:     ['Generators & mag', 'Boosts or reduces generators, How to Use Generators magazines and gas cans in garages/sheds/warehouses.'],
-  trim_filler:         ['Trim paint & boost utilities', 'On cuts paint outside paint/hardware stores (<=0.25x) and boosts scarce car batteries/generators (>=1.75x) in fitting buildings.'],
-  min_pharmacy:        ['Minimum pharmacies', 'If the map lacks pharmacies, promotes generic commercial buildings to meet this count.'],
-  min_hardware:        ['Minimum hardware stores', 'If the map lacks hardware stores, promotes generic commercial buildings to meet this count.'],
-  min_bookstore:       ['Minimum bookstores', 'If the map lacks bookstores, promotes generic commercial buildings to meet this count.'],
-  min_clinic:          ['Minimum clinics', 'If the map lacks clinics/hospitals, promotes generic commercial buildings to meet this count.'],
-  min_mechanic:        ['Minimum mechanic shops', 'If the map lacks mechanic shops, promotes generic commercial/industrial/garage buildings so car batteries & parts spawn.'],
-  min_gas_station:     ['Minimum gas stations', 'If the map lacks gas stations, promotes generic commercial/industrial buildings so fuel & jerry cans spawn.'],
   min_size:            ['Smallest building', 'Buildings narrower than this many tiles are left out.'],
   align_streets:       ['Align map to streets', 'On turns the map so the main street grid runs along the tiles - no staircase roads. Off keeps north up.'],
   rotate_degrees:      ['Turn the map', 'Manual map rotation in degrees. This is added to any automatic street alignment.'],
@@ -123,12 +100,6 @@ const SETTING_GROUPS = {
     title: 'Gameplay',
     main: ['zombies_per_resident', 'spawn_density', 'firearms_policy', 'guaranteed_rifle'],
     advanced: [
-      ['Guaranteed caches', ['cache_medical', 'cache_generator', 'cache_tools', 'cache_survival']],
-      ['Loot multipliers', ['loot_density', 'trim_filler', 'loot_paint', 'loot_vehicle_parts', 'loot_generators',
-                            'loot_food', 'loot_weapons', 'loot_medical', 'loot_tools',
-                            'loot_mechanics', 'loot_books', 'loot_clothing', 'loot_survival']],
-      ['Essential building quotas', ['min_pharmacy', 'min_hardware', 'min_bookstore',
-                                     'min_clinic', 'min_mechanic', 'min_gas_station']],
       ['Zombies', ['m2_per_person']],
       ['Vehicles', ['parking_density']],
     ],
@@ -469,6 +440,24 @@ function buildSettingsForm(values) {
   let open = null;
   try { open = localStorage.getItem(TAB_KEY); } catch (e) { /* no storage */ }
   openSettingTab(body.querySelector(`[data-tab="${open}"]`) ? open : settingTabs()[0][0]);
+  const gpPanel = body.querySelector('#setting-panel-gameplay');
+  if (gpPanel && !gpPanel.querySelector('#lootEditorTrigger')) {
+    const row = document.createElement('div');
+    row.className = 'setting loot-editor-row';
+    row.innerHTML = `<div class="setting-head"><span class="setting-label">Per-building loot editor</span>
+        <span id="lootEditorCount" class="hint">Vanilla</span></div>
+      <p class="hint">Edit spawn weights or add any item (even ones that never spawn there) by category &amp; subtype.</p>
+      <input type="hidden" id="lootOverridesInput" data-key="loot_overrides" />
+      <button type="button" id="lootEditorTrigger" class="btn btn-small">Customize Loot by Building…</button>`;
+    const input = row.querySelector('#lootOverridesInput');
+    const raw = values.loot_overrides ?? settingsMeta.defaults.loot_overrides ?? '';
+    input.value = typeof raw === 'string' ? raw : (raw ? JSON.stringify(raw) : '');
+    row.querySelector('#lootEditorTrigger').addEventListener('click', () => {
+      if (window.KnoxLootEditor) window.KnoxLootEditor.open();
+    });
+    gpPanel.appendChild(row);
+    if (window.KnoxLootEditor) window.KnoxLootEditor.sync(input.value);
+  }
   fx.wireSettings(body);
   markChangedTabs();
   runListSearch('advanced-body');
@@ -550,7 +539,9 @@ function readSettings() {
     }
     // Blank means "whatever the preset says" rather than zero.
     if (el.value.trim() !== '') {
-      out[el.dataset.key] = (el.tagName === 'SELECT' || el.type === 'text') ? el.value : parseFloat(el.value);
+      out[el.dataset.key] = (el.tagName === 'SELECT' || el.type === 'text' || el.type === 'hidden')
+        ? el.value
+        : parseFloat(el.value);
     }
   }
   return out;

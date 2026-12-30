@@ -39,36 +39,12 @@ ITEMS = ["Base.AssaultRifle", "Base.556Clip", "Base.556Clip", "Base.556Box"]
 # a kind but a use, and is matched separately.
 PRIORITY = ("military", "police", "gunshop", "house")
 
-# Additional opt-in guaranteed starter/landmark caches (knoxbuild/settings.py).
+# Guaranteed caches placed by choose_caches/write_caches.
 CACHE_SPECS: dict[str, dict] = {
     "rifle": {
         "setting": "guaranteed_rifle",
         "priority": PRIORITY,
         "items": ITEMS,
-    },
-    "medical": {
-        "setting": "cache_medical",
-        "priority": ("medical", "hospital", "pharmacy", "house"),
-        "items": ["Base.FirstAidKit", "Base.Bandage", "Base.Bandage",
-                  "Base.Antibiotics", "Base.SutureNeedle", "Base.Disinfectant"],
-    },
-    "generator": {
-        "setting": "cache_generator",
-        "priority": ("garage", "industrial", "shed", "house"),
-        "items": ["Base.Generator", "Base.PetrolCan", "Base.ElectronicsMag4",
-                  "Base.Wrench"],
-    },
-    "tools": {
-        "setting": "cache_tools",
-        "priority": ("hardware", "industrial", "shed", "house"),
-        "items": ["Base.Sledgehammer", "Base.Saw", "Base.Hammer",
-                  "Base.NailsBox", "Base.Crowbar"],
-    },
-    "survival": {
-        "setting": "cache_survival",
-        "priority": ("school", "office", "house"),
-        "items": ["Base.Bag_ALICEpack", "Base.WalkieTalkie4",
-                  "Base.BookFarming1", "Base.BookCarpentry1", "Base.WaterBottleFull"],
     },
 }
 

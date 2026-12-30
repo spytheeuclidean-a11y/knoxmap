@@ -2644,10 +2644,6 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
         if spec_counts:
             print("loot roles            : " + ", ".join(
                 f"{k}={v}" for k, v in sorted(spec_counts.items())))
-        promoted = _loot.apply_quotas(rows, settings)
-        if promoted:
-            print("loot quotas           : " + ", ".join(
-                f"{q} +{len(files)}" for q, files in sorted(promoted.items())))
         audit = _loot.write_audit(out_dir, map_name, rows)
         if audit["warnings"]:
             for warn in audit["warnings"]:

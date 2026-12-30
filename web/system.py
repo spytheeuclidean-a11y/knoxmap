@@ -868,3 +868,12 @@ def api_workshop_check():
     results = workshop_check.check(os.path.join(make_map_mod.default_mods_dir(), mod_id),
                                    str(map_dir) if map_dir else None)
     return jsonify({"results": results, **workshop_check.summary(results)})
+
+
+@bp.route("/api/loot/catalog")
+def api_loot_catalog():
+    """Return Project Zomboid's ProceduralDistributions catalog grouped by POI category."""
+    from knoxbuild import loot_catalog
+
+    force = request.args.get("refresh") in ("1", "true", "yes")
+    return jsonify(loot_catalog.load_catalog(force=force))

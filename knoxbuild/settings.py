@@ -118,38 +118,14 @@ class Settings:
     # has no army checkpoint in it, so the game's rifles - which spawn from
     # army and police loot - may have nowhere at all to appear.
     guaranteed_rifle: int = 1
-    # Starter/landmark guaranteed caches (knoxbuild/guns.py + guncache.lua).
-    cache_medical: int = 0
-    cache_generator: int = 0
-    cache_tools: int = 0
-    cache_survival: int = 0
     # Firearms policy across the map (knoxbuild/loot.py, gun_counter.py):
     # "auto" keeps existing behavior, "realistic" restricts non-US gun counters
     # and halves weapons/ammo, "vanilla" allows gun counters worldwide,
     # "scarce" disables gun counters (x0.25), "armed" enables worldwide (x2.0).
     firearms_policy: str = "auto"
-    # Per-category loot multipliers (0.0..3.0; 1.0 = vanilla, no extra Lua).
-    loot_density: float = 1.0
-    loot_food: float = 1.0
-    loot_weapons: float = 1.0
-    loot_medical: float = 1.0
-    loot_tools: float = 1.0
-    loot_mechanics: float = 1.0
-    loot_books: float = 1.0
-    loot_clothing: float = 1.0
-    loot_survival: float = 1.0
-    # Targeted utility & junk controls (knoxbuild/loot.py):
-    loot_paint: float = 1.0
-    loot_vehicle_parts: float = 1.0
-    loot_generators: float = 1.0
-    trim_filler: int = 0
-    # Minimum essential building quotas promoted from generic shops when missing.
-    min_pharmacy: int = 0
-    min_hardware: int = 0
-    min_bookstore: int = 0
-    min_clinic: int = 0
-    min_mechanic: int = 0
-    min_gas_station: int = 0
+    # Per-building-subtype item loot overrides (JSON string: {dist: {itemId: weight}}).
+    # Edited via the Building Loot Editor modal (knoxbuild/loot_catalog.py).
+    loot_overrides: str = ""
     # The most buildings the whole map may hold; 0 is no ceiling at all.
     #
     # A big map paved with houses is a big map nobody wants to cross: the
@@ -307,6 +283,12 @@ class Settings:
                 if value in enum_options[name]:
                     kept[name] = value
                 continue
+            if name == "loot_overrides":
+                import json as _json
+                from .loot import parse_loot_overrides
+                parsed = parse_loot_overrides(raw)
+                kept[name] = _json.dumps(parsed, separators=(",", ":"), sort_keys=True) if parsed else ""
+                continue
             if name == "building_mix":
                 # Checked by parsing it: anything that yields no shares at
                 # all is junk and the map keeps its own mix.
@@ -377,30 +359,7 @@ LIMITS = {
     "fill_gaps": (0, 1),
     "fill_frontage": (0, 2),
     "guaranteed_rifle": (0, 1),
-    "cache_medical": (0, 1),
-    "cache_generator": (0, 1),
-    "cache_tools": (0, 1),
-    "cache_survival": (0, 1),
     "firearms_policy": (0, 4),
-    "loot_density": (0.0, 3.0),
-    "loot_food": (0.0, 3.0),
-    "loot_weapons": (0.0, 3.0),
-    "loot_medical": (0.0, 3.0),
-    "loot_tools": (0.0, 3.0),
-    "loot_mechanics": (0.0, 3.0),
-    "loot_books": (0.0, 3.0),
-    "loot_clothing": (0.0, 3.0),
-    "loot_survival": (0.0, 3.0),
-    "loot_paint": (0.0, 2.0),
-    "loot_vehicle_parts": (0.0, 3.0),
-    "loot_generators": (0.0, 3.0),
-    "trim_filler": (0, 1),
-    "min_pharmacy": (0, 5),
-    "min_hardware": (0, 5),
-    "min_bookstore": (0, 5),
-    "min_clinic": (0, 5),
-    "min_mechanic": (0, 5),
-    "min_gas_station": (0, 5),
     # MIN_ROOM in layout.py is 3, and a building has to hold at least one room
     # plus its walls. MAX_BUILDING_DIMENSION in the reader is 300.
     "min_size": (3, 40),

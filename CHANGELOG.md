@@ -13,14 +13,18 @@
   entrances and layout findings (`knoxbuild/planning.py`).
 - **Keep mapped apartment entrances on their sections** (#309) and route
   secondary main doors to their matching section.
-- **Loot rework and player-controlled loot zones.**
-  - Global `loot_density` slider and drawn per-zone loot overrides
-    (`knoxbuild/zones.py`, `KnoxMapLootZones_<id>.lua`).
-  - Firearms policy (`knoxbuild/guns.py`), guaranteed caches, per-category loot
-    multipliers, item-level balancing (`trim_filler`, `loot_paint`,
-    `loot_vehicle_parts`, `loot_generators`), smart building-to-room
-    specialization, essential building quotas (`pharmacy`, `hardware`,
-    `bookstore`, `clinic`, `mechanic`, `gas_station`), and `<map>_loot_audit.json`.
+- **Building Loot Editor** (replaces legacy multiplier/quota/cache sliders).
+  - Open **Gameplay → Customize Loot by Building…** to edit spawn weights by
+    **Category → Subtype → Item** directly from your installed Project Zomboid
+    `ProceduralDistributions.lua` (Build 42: 1,387 tables, 3,131 unique items).
+  - Always-visible **Add any item** bar sorted alphabetically (`A–Z`, `Z–A`,
+    `ID`) lets you inject any item — including items that never spawned there
+    and custom/mod `Base.*` IDs — via `table.insert` in `KnoxMapLoot_<id>.lua`
+    without rebuilding the map.
+  - Keeps **Firearms policy** (`knoxbuild/guns.py`), **Guaranteed rifle**,
+    smart building-to-room specialization, and `<map>_loot_audit.json`.
+  - Removed the redundant `cache_*`, `loot_*`, `trim_filler`, and `min_*`
+    sliders/quotas.
 - **Fixed missing buildings in `fill_gaps` and central blocks.**
   - Validated/repaired Microsoft & Overture candidate polygons and guarded GEOS
     `TopologyException` in `generator/overture.py` (recovers 830 missing

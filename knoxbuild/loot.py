@@ -12,31 +12,22 @@ This module handles five levers KnoxMap controls:
    - `scarce`: melee-focused (no gun counters, weapons/ammo x0.25).
    - `armed`: heavy arms (gun counters worldwide, weapons/ammo x2.0).
 
-2. **Per-category loot multipliers** (`Settings.loot_*`):
-   Emitted as a small idempotent server-side Lua file
-   (`media/lua/server/KnoxMap/KnoxMapLoot_<id>.lua`) that adjusts matching
-   `ProceduralDistributions.list` item weights during `OnPostDistributionMerge`.
+2. **Per-building-subtype item overrides** (`Settings.loot_overrides`):
+   Edited via the Building Loot Editor (`knoxbuild/loot_catalog.py`) and
+   emitted into `media/lua/server/KnoxMap/KnoxMapLoot_<id>.lua` to update
+   existing weights or inject new items into `ProceduralDistributions.list`
+   during `OnPostDistributionMerge`.
 
-3. **Per-item utility & paint balancing** (`loot_paint`, `loot_vehicle_parts`,
-   `loot_generators`, `trim_filler`):
-   Dials down `Base.Paint*` outside paint/hardware stores and boosts scarce
-   car batteries, battery chargers, auto tools, generators, and generator
-   magazines in the specific garage/mechanic/gas/warehouse tables where players
-   expect to find them.
-
-4. **Smart building-to-room specialization** (`specialize_rows`):
+3. **Smart building-to-room specialization & sanity audit**
+   (`specialize_rows`, `audit_loot`):
    Maps real OSM names/tags to specific vanilla PZ room names (`mechanic`,
    `garagestorage`, `gasstorage`, `toolstore`, `pharmacystorage`, `bakery`,
-   `cafe`, `butcher`, `bar`, `camping`, `sportstore`, `hunting`).
-
-5. **Minimum essential building quotas & loot sanity audit** (`apply_quotas`,
-   `audit_loot`):
-   Promotes generic commercial buildings when a real OSM map lacks key supply
-   types (`pharmacy`, `hardware`, `bookstore`, `clinic`, `mechanic`,
-   `gas_station`) and writes a summary/warnings report (`<map>_loot_audit.json`).
+   `cafe`, `butcher`, `bar`, `camping`, `sportstore`, `hunting`) and writes
+   `<map>_loot_audit.json`.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 
@@ -126,65 +117,17 @@ ROOM_SPECIALIZATIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("hunting", ("hunting", "caccia", "archery", "tackle")),
 )
 
-# Item-level tuning lists for KnoxMapLoot_<id>.lua.
-VEHICLE_ITEMS = (
-    "Base.CarBattery1",
-    "Base.CarBattery2",
-    "Base.CarBattery3",
-    "Base.CarBatteryCharger",
-    "Base.TirePump",
-    "Base.Jack",
-    "Base.LugWrench",
-    "Base.Wrench",
-)
-GENERATOR_ITEMS = (
-    "Base.Generator",
-    "Base.ElectronicsMag4",
-    "Base.PetrolCan",
-)
-VEHICLE_DIST_KEYWORDS = ("mechanic", "garage", "gasstorage", "gasstore", "auto", "car")
-GENERATOR_DIST_KEYWORDS = ("garage", "shed", "warehouse", "industrial", "electric", "gasstorage")
-PAINT_HOME_KEYWORDS = ("paint", "hardware", "toolstore")
-
-
 def effective_multipliers(settings, country: str | None = None) -> dict[str, float]:
-    """Compute final per-category multipliers combining density, sliders, and firearms_policy."""
-    density = max(0.0, min(3.0, float(getattr(settings, "loot_density", 1.0))))
-    out: dict[str, float] = {}
-    for cat in CATEGORIES:
-        raw = float(getattr(settings, f"loot_{cat}", 1.0)) * density
-        out[cat] = max(0.0, min(3.0, raw))
-
+    """Compute category multipliers driven by `firearms_policy`."""
+    out: dict[str, float] = {cat: 1.0 for cat in CATEGORIES}
     policy = (getattr(settings, "firearms_policy", "auto") or "auto").lower()
     if policy == "scarce":
-        out["weapons"] *= 0.25
+        out["weapons"] = 0.25
     elif policy == "armed":
-        out["weapons"] *= 2.0
+        out["weapons"] = 2.0
     elif policy == "realistic" and (country or "").upper() != "US":
-        out["weapons"] *= 0.5
-
-    out["weapons"] = max(0.0, min(3.0, round(out["weapons"], 3)))
-    for cat in CATEGORIES:
-        out[cat] = round(out[cat], 3)
+        out["weapons"] = 0.5
     return out
-
-
-def effective_item_tuning(settings) -> dict[str, float | bool]:
-    """Compute item-level utility & paint tuning settings."""
-    trim = bool(int(getattr(settings, "trim_filler", 0) or 0))
-    paint = max(0.0, min(2.0, float(getattr(settings, "loot_paint", 1.0))))
-    veh = max(0.0, min(3.0, float(getattr(settings, "loot_vehicle_parts", 1.0))))
-    gen = max(0.0, min(3.0, float(getattr(settings, "loot_generators", 1.0))))
-    if trim:
-        paint = min(paint, 0.25)
-        veh = max(veh, 1.75)
-        gen = max(gen, 1.75)
-    return {
-        "trim_filler": trim,
-        "paint": round(paint, 3),
-        "vehicle_parts": round(veh, 3),
-        "generators": round(gen, 3),
-    }
 
 
 def _lua_string(text: str) -> str:
@@ -192,27 +135,58 @@ def _lua_string(text: str) -> str:
     return f'"{escaped}"'
 
 
+def parse_loot_overrides(raw) -> dict[str, dict[str, float]]:
+    """Normalize `loot_overrides` (JSON string or dict) to `{dist: {item_id: weight}}`."""
+    if not raw:
+        return {}
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return {}
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return {}
+    elif isinstance(raw, dict):
+        data = raw
+    else:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    out: dict[str, dict[str, float]] = {}
+    for dist_id, item_map in data.items():
+        if not isinstance(dist_id, str) or not dist_id.strip() or not isinstance(item_map, dict):
+            continue
+        cleaned: dict[str, float] = {}
+        for item_id, val in item_map.items():
+            if not isinstance(item_id, str) or not item_id.strip():
+                continue
+            try:
+                w = float(val)
+            except (TypeError, ValueError):
+                continue
+            if w != w or w < 0:
+                continue
+            cleaned[item_id.strip()] = round(min(20.0, w), 4)
+        if cleaned:
+            out[dist_id.strip()] = cleaned
+    return out
+
+
 def render_loot_lua(
     mod_id: str,
     multipliers: dict[str, float],
-    item_tuning: dict[str, float | bool] | None = None,
+    subtype_overrides: dict[str, dict[str, float]] | None = None,
 ) -> str | None:
     """Return server Lua adjusting ProceduralDistributions, or None if all defaults."""
     active = {k: float(v) for k, v in multipliers.items()
               if k in CATEGORY_KEYWORDS and abs(float(v) - 1.0) > 1e-6}
-    tuning = item_tuning or {"trim_filler": False, "paint": 1.0,
-                             "vehicle_parts": 1.0, "generators": 1.0}
-    has_item_tuning = (
-        bool(tuning.get("trim_filler"))
-        or abs(float(tuning.get("paint", 1.0)) - 1.0) > 1e-6
-        or abs(float(tuning.get("vehicle_parts", 1.0)) - 1.0) > 1e-6
-        or abs(float(tuning.get("generators", 1.0)) - 1.0) > 1e-6
-    )
-    if not active and not has_item_tuning:
+    overrides = parse_loot_overrides(subtype_overrides)
+    if not active and not overrides:
         return None
 
     lines = [
-        "-- Generated by KnoxMap: per-category & item-level loot tuning for this map.",
+        "-- Generated by KnoxMap: firearms policy & per-building loot overrides.",
         "KnoxMapLoot = KnoxMapLoot or { applied = {} }",
         f"local MOD_ID = {_lua_string(mod_id)}",
         "local MULTIPLIERS = {",
@@ -228,14 +202,15 @@ def render_loot_lua(
         lines.append(f"    {cat} = {{ {kws} }},")
     lines += [
         "}",
-        f"local PAINT_MULT = {float(tuning.get('paint', 1.0)):.3f}",
-        f"local VEHICLE_MULT = {float(tuning.get('vehicle_parts', 1.0)):.3f}",
-        f"local GENERATOR_MULT = {float(tuning.get('generators', 1.0)):.3f}",
-        "local PAINT_HOME = { " + ", ".join(_lua_string(k) for k in PAINT_HOME_KEYWORDS) + " }",
-        "local VEHICLE_DISTS = { " + ", ".join(_lua_string(k) for k in VEHICLE_DIST_KEYWORDS) + " }",
-        "local GENERATOR_DISTS = { " + ", ".join(_lua_string(k) for k in GENERATOR_DIST_KEYWORDS) + " }",
-        "local VEHICLE_ITEMS = { " + ", ".join(_lua_string(k) for k in VEHICLE_ITEMS) + " }",
-        "local GENERATOR_ITEMS = { " + ", ".join(_lua_string(k) for k in GENERATOR_ITEMS) + " }",
+        "local SUBTYPE_OVERRIDES = {",
+    ]
+    for dist_id in sorted(overrides):
+        lines.append(f"    [{_lua_string(dist_id)}] = {{")
+        for item_id, w in sorted(overrides[dist_id].items()):
+            lines.append(f"        [{_lua_string(item_id)}] = {float(w):.4f},")
+        lines.append("    },")
+    lines += [
+        "}",
         "",
         "local function hasAny(lower, kws)",
         "    for _, kw in ipairs(kws) do",
@@ -252,67 +227,54 @@ def render_loot_lua(
         "    return nil",
         "end",
         "",
-        "local function boostItems(items, wanted, mult, floorWeight)",
-        "    local seen = {}",
-        "    for i = 1, #items - 1, 2 do",
-        "        local name = items[i]",
-        "        if type(name) == 'string' and wanted[name] then",
-        "            seen[name] = true",
-        "            if type(items[i + 1]) == 'number' then",
-        "                items[i + 1] = math.max(0, items[i + 1] * mult)",
-        "            end",
-        "        end",
-        "    end",
-        "    if mult > 1.0 then",
-        "        for name, _ in pairs(wanted) do",
-        "            if not seen[name] then",
-        "                table.insert(items, name)",
-        "                table.insert(items, floorWeight * mult)",
-        "            end",
-        "        end",
-        "    end",
-        "end",
-        "",
         "local function applyLootMultipliers()",
         "    if KnoxMapLoot.applied[MOD_ID] then return end",
         "    if not ProceduralDistributions or not ProceduralDistributions.list then return end",
         "    KnoxMapLoot.applied[MOD_ID] = true",
-        "    local vehSet, genSet = {}, {}",
-        "    for _, n in ipairs(VEHICLE_ITEMS) do vehSet[n] = true end",
-        "    for _, n in ipairs(GENERATOR_ITEMS) do genSet[n] = true end",
         "    local changed = 0",
-        "    for distName, entry in pairs(ProceduralDistributions.list) do",
+        "    if next(MULTIPLIERS) ~= nil then",
+        "        for distName, entry in pairs(ProceduralDistributions.list) do",
+        "            if type(entry) == 'table' and type(entry.items) == 'table' then",
+        "                local cat = matchCategory(distName)",
+        "                if cat then",
+        "                    local items = entry.items",
+        "                    local mult = MULTIPLIERS[cat]",
+        "                    for i = 2, #items, 2 do",
+        "                        if type(items[i]) == 'number' then",
+        "                            items[i] = math.max(0, items[i] * mult)",
+        "                        end",
+        "                    end",
+        "                    changed = changed + 1",
+        "                end",
+        "            end",
+        "        end",
+        "    end",
+        "    for distName, itemMap in pairs(SUBTYPE_OVERRIDES) do",
+        "        local entry = ProceduralDistributions.list[distName]",
         "        if type(entry) == 'table' and type(entry.items) == 'table' then",
-        "            local lower = string.lower(tostring(distName or ''))",
         "            local items = entry.items",
-        "            local touched = false",
-        "            local cat = matchCategory(distName)",
-        "            if cat then",
-        "                local mult = MULTIPLIERS[cat]",
-        "                for i = 2, #items, 2 do",
-        "                    if type(items[i]) == 'number' then",
-        "                        items[i] = math.max(0, items[i] * mult)",
-        "                    end",
-        "                end",
-        "                touched = true",
-        "            end",
-        "            if PAINT_MULT ~= 1.0 and not hasAny(lower, PAINT_HOME) then",
-        "                for i = 1, #items - 1, 2 do",
-        "                    if type(items[i]) == 'string' and string.find(items[i], '^Base%.Paint') and type(items[i + 1]) == 'number' then",
-        "                        items[i + 1] = math.max(0, items[i + 1] * PAINT_MULT)",
-        "                        touched = true",
+        "            local found = {}",
+        "            for i = 1, #items - 1, 2 do",
+        "                local name = items[i]",
+        "                if type(name) == 'string' then",
+        "                    local norm = string.find(name, '.', 1, true) and name or ('Base.' .. name)",
+        "                    local w = itemMap[name]",
+        "                    if w == nil then w = itemMap[norm] end",
+        "                    if w ~= nil then",
+        "                        items[i + 1] = math.max(0, w)",
+        "                        found[name] = true",
+        "                        found[norm] = true",
         "                    end",
         "                end",
         "            end",
-        "            if VEHICLE_MULT ~= 1.0 and hasAny(lower, VEHICLE_DISTS) then",
-        "                boostItems(items, vehSet, VEHICLE_MULT, 1.5)",
-        "                touched = true",
+        "            for itemId, w in pairs(itemMap) do",
+        "                local norm = string.find(itemId, '.', 1, true) and itemId or ('Base.' .. itemId)",
+        "                if not found[itemId] and not found[norm] and w > 0 then",
+        "                    table.insert(items, itemId)",
+        "                    table.insert(items, w)",
+        "                end",
         "            end",
-        "            if GENERATOR_MULT ~= 1.0 and hasAny(lower, GENERATOR_DISTS) then",
-        "                boostItems(items, genSet, GENERATOR_MULT, 0.8)",
-        "                touched = true",
-        "            end",
-        "            if touched then changed = changed + 1 end",
+        "            changed = changed + 1",
         "        end",
         "    end",
         "    print('KnoxMap: applied loot tuning for ' .. MOD_ID .. ' (' .. tostring(changed) .. ' tables)')",
@@ -335,8 +297,8 @@ def write_loot_lua(mod_root: str, mod_id: str, settings, country: str | None = N
         os.remove(out_path)
 
     mults = effective_multipliers(settings, country=country)
-    tuning = effective_item_tuning(settings)
-    lua_src = render_loot_lua(mod_id, mults, item_tuning=tuning)
+    overrides = parse_loot_overrides(getattr(settings, "loot_overrides", ""))
+    lua_src = render_loot_lua(mod_id, mults, subtype_overrides=overrides)
     if lua_src is None:
         return None
 
@@ -344,10 +306,8 @@ def write_loot_lua(mod_root: str, mod_id: str, settings, country: str | None = N
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write(lua_src)
     summary = {k: v for k, v in mults.items() if abs(v - 1.0) > 1e-6}
-    for key in ("paint", "vehicle_parts", "generators"):
-        val = float(tuning[key])
-        if abs(val - 1.0) > 1e-6:
-            summary[key] = val
+    if overrides:
+        summary["subtype_overrides"] = sum(len(v) for v in overrides.values())
     return summary
 
 
@@ -388,44 +348,6 @@ def _row_matches_quota(row: dict, quota: str) -> bool:
     return any(kw in hay for kw in QUOTA_MATCHERS[quota])
 
 
-def apply_quotas(rows: list[dict], settings) -> dict[str, list[str]]:
-    """Promote generic commercial buildings to satisfy min_* quotas."""
-    promoted: dict[str, list[str]] = {}
-    used_files: set[str] = set()
-
-    candidates = [
-        r for r in rows
-        if r.get("kind") in ("shop", "commercial", "retail", "industrial", "garage")
-        and not r.get("loot_role")
-        and not any(_row_matches_quota(r, q) for q in QUOTA_TYPES)
-    ]
-    candidates.sort(key=lambda r: (-(r.get("width", 0) * r.get("height", 0)), str(r.get("file", ""))))
-
-    for quota in QUOTA_TYPES:
-        want = int(getattr(settings, f"min_{quota}", 0) or 0)
-        if want <= 0:
-            continue
-        have = sum(1 for r in rows if _row_matches_quota(r, quota))
-        need = want - have
-        if need <= 0:
-            continue
-        added: list[str] = []
-        for cand in candidates:
-            fname = str(cand.get("file") or "")
-            if fname in used_files:
-                continue
-            cand["loot_role"] = "gasstorage" if quota == "gas_station" else quota
-            if quota == "clinic":
-                cand["kind"] = "medical"
-            used_files.add(fname)
-            added.append(fname)
-            if len(added) >= need:
-                break
-        if added:
-            promoted[quota] = added
-    return promoted
-
-
 def audit_loot(rows: list[dict]) -> dict:
     """Count essential loot-bearing building roles and flag scarce categories."""
     counts = {q: sum(1 for r in rows if _row_matches_quota(r, q)) for q in QUOTA_TYPES}
@@ -452,12 +374,7 @@ def write_audit(out_dir: str, map_name: str, rows: list[dict]) -> dict:
     return report
 
 
-ZONE_LOOT_KEYS = (
-    "loot_density", "trim_filler", "loot_paint", "loot_vehicle_parts",
-    "loot_generators", "loot_food", "loot_weapons", "loot_medical",
-    "loot_tools", "loot_mechanics", "loot_books", "loot_clothing",
-    "loot_survival",
-)
+ZONE_LOOT_KEYS = ("loot_overrides",)
 
 
 def build_zone_loot_rules(zones: list[dict], proj,
@@ -519,8 +436,6 @@ def render_zone_loot_lua(mod_id: str, rules: list[dict]) -> str | None:
         "-- Generated by KnoxMap: hand-drawn per-zone loot overrides.",
         "KnoxMapLootZones = KnoxMapLootZones or { zones = {}, done = {} }",
         f"local MOD_ID = {_lua_string(mod_id)}",
-        "local VEHICLE_ITEMS = { " + ", ".join(_lua_string(i) for i in VEHICLE_ITEMS) + " }",
-        "local GENERATOR_ITEMS = { " + ", ".join(_lua_string(i) for i in GENERATOR_ITEMS) + " }",
     ]
     for r in rules:
         pts = ", ".join(f"{{ {x}, {y} }}" for x, y in r["poly"])

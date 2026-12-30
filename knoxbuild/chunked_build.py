@@ -408,10 +408,6 @@ def build_chunked(
         if spec_counts:
             print("loot roles            : " + ", ".join(
                 f"{k}={v}" for k, v in sorted(spec_counts.items())))
-        promoted = _loot.apply_quotas(all_rows, settings)
-        if promoted:
-            print("loot quotas           : " + ", ".join(
-                f"{q} +{len(files)}" for q, files in sorted(promoted.items())))
         audit = _loot.write_audit(out_dir, map_name, all_rows)
         if audit["warnings"]:
             for warn in audit["warnings"]:

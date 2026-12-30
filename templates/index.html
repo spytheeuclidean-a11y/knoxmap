@@ -766,6 +766,87 @@
   </div>
 </div>
 
+<!-- Building Loot Editor: Category -> Subtype -> Item Table Editor -->
+<div id="lootEditor" hidden>
+  <div class="board-bar le-bar">
+    <strong>Building Loot Editor</strong>
+    <span id="leSourceNote" class="hint"></span>
+    <span class="board-spacer"></span>
+    <span id="leTotalBadge" class="hint">0 overrides</span>
+    <button type="button" id="leRefresh" class="btn btn-small">Refresh PZ</button>
+    <button type="button" id="leToggleOut" class="btn btn-small">View Diff</button>
+    <button type="button" id="leResetAll" class="btn btn-small" disabled>Reset All</button>
+    <button type="button" id="leClose" class="btn btn-primary btn-small">Done</button>
+  </div>
+  <div class="le-body">
+    <aside class="le-col">
+      <div class="le-col-head">1. Category</div>
+      <div id="leCategories" class="le-list"></div>
+    </aside>
+    <aside class="le-col">
+      <div class="le-col-head">2. Subtype</div>
+      <div id="leSubtypes" class="le-list"></div>
+    </aside>
+    <div class="le-main">
+      <div class="le-main-head">
+        <div>
+          <strong id="leCrumb"></strong>
+          <div class="hint">Edits save automatically into this map's settings (no rebuild needed — re-install to apply).</div>
+        </div>
+        <button type="button" id="leResetSub" class="btn btn-small" disabled>Reset Subtype</button>
+      </div>
+      <div class="le-add-bar">
+        <div class="le-add-top">
+          <span>Add any item to <code id="leAddTarget"></code> <span class="hint">(even if it never spawns here)</span></span>
+          <span class="hint">Sorted alphabetically · custom/mod IDs supported</span>
+        </div>
+        <div class="le-add-controls">
+          <input id="leGlobalSearch" type="search" placeholder="Search item name or type Base.ItemId…" autocomplete="off" />
+          <label class="hint">Sort
+            <select id="leGlobalSort">
+              <option value="az" selected>A–Z</option>
+              <option value="za">Z–A</option>
+              <option value="id">ID</option>
+            </select>
+          </label>
+          <label class="hint">Weight
+            <input id="leAddWeight" type="number" min="0.1" max="20" step="0.25" value="2.0" />
+          </label>
+          <button type="button" id="leAddCustomBtn" class="btn btn-primary btn-small" disabled>+ Add to Location</button>
+        </div>
+        <div id="leGlobalResults" class="le-add-grid"></div>
+      </div>
+      <div class="le-filter-bar">
+        <input id="leItemSearch" type="search" placeholder="Filter this location's items…" autocomplete="off" />
+        <div class="le-seg">
+          <button type="button" data-filter="all" class="le-filter-btn is-on">All</button>
+          <button type="button" data-filter="added" class="le-filter-btn">Added</button>
+          <button type="button" data-filter="modified" class="le-filter-btn">Modified</button>
+        </div>
+        <span id="leItemCount" class="hint"></span>
+      </div>
+      <div class="le-table-wrap">
+        <table class="le-table">
+          <thead>
+            <tr><th>Item</th><th class="le-num">Vanilla</th><th>Spawn Weight</th><th class="le-actions">Actions</th></tr>
+          </thead>
+          <tbody id="leItemRows"></tbody>
+        </table>
+        <div id="leEmpty" class="hint le-empty" hidden>No items match the current filter.</div>
+      </div>
+      <div id="leOutputPanel" class="le-output" hidden>
+        <div class="le-output-head">
+          <div class="le-seg">
+            <button type="button" data-tab="json" class="le-out-tab is-on">settings.json</button>
+            <button type="button" data-tab="lua" class="le-out-tab">KnoxMapLoot.lua</button>
+          </div>
+        </div>
+        <pre id="leOutputCode"></pre>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="toasts" aria-live="polite"></div>
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
@@ -773,6 +854,7 @@
 <script src="/static/js/fx.js"></script>
 <script src="/static/js/draw.js"></script>
 <script src="/static/js/settings.js"></script>
+<script src="/static/js/loot_editor.js"></script>
 <script src="/static/js/app.js"></script>
 <script src="/static/js/drawing_board.js"></script>
 <script src="/static/js/building_editor.js"></script>

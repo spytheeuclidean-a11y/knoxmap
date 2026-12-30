@@ -52,10 +52,7 @@ OVERRIDABLE = (
     # --- what is around it ---
     "tree_density", "parking_density",
     # --- loot inside this drawn zone ---
-    "loot_density", "trim_filler", "loot_paint", "loot_vehicle_parts",
-    "loot_generators", "loot_food", "loot_weapons", "loot_medical",
-    "loot_tools", "loot_mechanics", "loot_books", "loot_clothing",
-    "loot_survival",
+    "loot_overrides",
 )
 
 # A zone may also pin the walls its buildings are built in - "the estate on
