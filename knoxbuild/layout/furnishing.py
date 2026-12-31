@@ -2039,6 +2039,9 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                     and r.kind == "kitchen"):
                 _kitchen_corner(plan, idx, slots, occupied, no_go, wishlist, side_rank,
                                 keeps_open)
+            # A Russian flat's kitchen has room for this table only before the rest is in.
+            if r.kind == "kitchen" and getattr(interior, "plan_rules", None):
+                _kitchen_table(plan, idx, occupied, no_go, keeps_open)
         if studio:
             interiors.bed_against_wall(plan, idx, r, slots, occupied, no_go,
                                        pal.get("bed", "bed"), "nightstand", keeps_open, placement_rng)

@@ -235,6 +235,26 @@ class QuadrantBuildTests(unittest.TestCase):
             self.assertIn(rows[0]["file"], pzw)
             self.assertTrue(os.path.isfile(os.path.join(tmp, "buildings", rows[0]["file"])))
 
+    def test_a_bell_tower_is_told_where_the_buildings_stand(self):
+        # They were looked for as dicts, and are Placements: the ground came out empty.
+        from knoxbuild.structures import italian_steeples
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch("knoxbuild.structures.build_structures", return_value=([], {})) as built:
+            rows, _pzw = self._seam_town(tmp, [(-14, 6), (6, 26)])
+        occupied = built.call_args.kwargs["occupied"]
+        lots = np.zeros_like(occupied)
+        for r in rows:
+            x, y, w, h = (int(r[k]) for k in ("tile_x", "tile_y", "width", "height"))
+            self.assertTrue(occupied[y:y + h, x:x + w].any(), r["file"])
+            lots[y:y + h, x:x + w] = True
+        self.assertFalse((occupied & ~lots).any(), "ground taken where no building stands")
+        # A tower mapped just inside a wall is built outside it.
+        x, y, h = (int(rows[0][k]) for k in ("tile_x", "tile_y", "height"))
+        tower = italian_steeples([], [[x + 5, y + h - 1, 6]], occupied)
+        floor = {(t[0], t[1]) for t in tower if t[3] == "Floor"}
+        self.assertTrue(floor)
+        self.assertFalse(any(occupied[ty, tx] for tx, ty in floor))
+
     def test_stitched_placements_preserve_levels_and_negative_base_level(self):
         from knoxbuild.world import Placement, render_pzw
 

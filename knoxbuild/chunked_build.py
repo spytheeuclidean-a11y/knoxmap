@@ -15,6 +15,7 @@ import shutil
 from collections import Counter
 from dataclasses import replace
 
+import numpy as np
 from PIL import Image
 
 import knoxfiles
@@ -209,6 +210,7 @@ def build_chunked(
     # (x0, y0, mask) in map tiles of every building a finished part kept: the
     # parts after it build around them (build's _taken).
     taken: list = []
+    pitches: list = []      # the sports pitches, the same way
 
     src_bmp = os.path.join(out_dir, f"{map_name}.bmp")
     src_veg = os.path.join(out_dir, f"{map_name}_veg.bmp")
@@ -390,6 +392,8 @@ def build_chunked(
             for x0, y0, mask, storeys, kind in stitch.get("peopled", ()):
                 all_peopled.append((x0 + hx0, y0 + hy0, mask, storeys, kind))
                 taken.append((x0 + hx0, y0 + hy0, mask))
+            for x0, y0, x1, y1 in stitch.get("pitches", ()):
+                pitches.append((x0 + hx0, y0 + hy0, np.ones((y1 - y0, x1 - x0), dtype=bool)))
             for ring, kind, name in stitch.get("outlines", ()):
                 all_outlines.append(([(px + hx0, py + hy0) for px, py in ring], kind, name))
             for gf in stitch.get("gunshops", ()):
@@ -446,20 +450,16 @@ def build_chunked(
 
         from .structures import build_structures
         rus_graves = map_region == "ru" and not settings.vanilla_tiles
-        struct_occ = None
-        if all_placements:
-            import numpy as np
-            mw = int(info.get("width_tiles") or info["cells_x"] * 300)
-            mh = int(info.get("height_tiles") or info["cells_y"] * 300)
-            struct_occ = np.zeros((mh, mw), dtype=bool)
-            for _name, px, py, pw, ph in (
-                (p.get("name"), int(p["x"]), int(p["y"]), int(p.get("w", 1)), int(p.get("h", 1)))
-                for p in all_placements if isinstance(p, dict) and "x" in p and "y" in p
-            ):
-                x0, y0 = max(0, px), max(0, py)
-                x1, y1 = min(mw, px + pw), min(mh, py + ph)
-                if x1 > x0 and y1 > y0:
-                    struct_occ[y0:y1, x0:x1] = True
+        # What a bell tower keeps off: the buildings by their own outline, not by their
+        # lots, which take in yards and fences and would leave a tower no room at all.
+        mw = int(info.get("width_tiles") or info["cells_x"] * CELL_SIZE)
+        mh = int(info.get("height_tiles") or info["cells_y"] * CELL_SIZE)
+        struct_occ = np.zeros((mh, mw), dtype=bool)
+        for x0, y0, mask in taken + pitches:
+            cx0, cy0 = max(0, x0), max(0, y0)
+            cx1, cy1 = min(mw, x0 + mask.shape[1]), min(mh, y0 + mask.shape[0])
+            if cx1 > cx0 and cy1 > cy0:
+                struct_occ[cy0:cy1, cx0:cx1] |= mask[cy0 - y0:cy1 - y0, cx0 - x0:cx1 - x0]
         structure_placements, raised = build_structures(
             out_dir, map_name, bdir, ru_monuments=rus_graves,
             region=map_region, occupied=struct_occ,

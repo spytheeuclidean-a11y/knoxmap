@@ -1,3 +1,13 @@
+## Unreleased
+
+- **Piers mapped from the sea end keep their side piers.** A side pier near the
+  far end was joined near the shore instead.
+- **Italian bell towers keep off buildings and pitches on very large maps.**
+- **Kitchens in Russian flats have their table and chairs again**, and other
+  kitchens no longer get a second table.
+- **The Zones tab opens again**, and asks once more if its settings could not be
+  read. Loot overrides are no longer offered there as a box for a number.
+
 ## 1.8.8.1
 
 - **Fixed missing dividing walls in large buildings and mansions.** In

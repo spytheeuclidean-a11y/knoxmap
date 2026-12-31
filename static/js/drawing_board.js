@@ -1036,7 +1036,8 @@ function zoneTip(zone, i) {
 let zonePresets = [];      // the hand-built buildings a zone can draw from
 
 async function loadZoneMeta() {
-  if (zoneMeta) return zoneMeta;
+  // An empty list is what a failed request left: ask again.
+  if (zoneMeta && zoneMeta.settings.length) return zoneMeta;
   try {
     const res = await fetch('/api/zones');
     const data = res.ok ? await res.json() : null;
@@ -1267,7 +1268,7 @@ function drawZoneEditor() {
         'Every building made in this zone gets these walls. Left as it is, the map\'s own choice is used.')}</div>
     ${presetBox}
     <p class="hint">Leave a box empty and the map's own setting is used there.</p>
-    ${zoneMeta.settings.map(s => `<div class="zone-row zone-setting"
+    ${zoneMeta.settings.filter(s => s.type !== 'text').map(s => `<div class="zone-row zone-setting"
       data-find="${escapeHtml(s.id)}">${zoneInfoName(SETTING_LABELS[s.id]
         ? SETTING_LABELS[s.id][0] : s.id, SETTING_LABELS[s.id] && SETTING_LABELS[s.id][1])}
       ${zoneSwitchable(s)

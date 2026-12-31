@@ -232,8 +232,36 @@ class ForTheWindow(unittest.TestCase):
         for entry in zones.overridable():
             with self.subTest(entry["id"]):
                 self.assertIn(entry["id"], known)
+                if entry.get("type") == "text":
+                    self.assertIsInstance(known[entry["id"]], str)
+                    continue
                 self.assertIn(entry["id"], LIMITS)
                 self.assertLessEqual(entry["min"], entry["max"])
+
+
+class ZoneLoot(unittest.TestCase):
+    """loot_overrides is JSON text among numbers: the Zones tab failed on it."""
+
+    def test_the_window_gets_its_settings(self):
+        import app
+        answer = app.app.test_client().get("/api/zones")
+        self.assertEqual(answer.status_code, 200)
+        kinds = {s["id"]: s.get("type") for s in answer.get_json()["settings"]}
+        self.assertEqual(kinds["loot_overrides"], "text")
+
+    def test_overrides_are_kept_and_reach_the_lua(self):
+        import json
+
+        from knoxbuild import loot
+        ring = [[0, 0], [50, 0], [50, 50], [0, 50], [0, 0]]
+        text = json.dumps({"KitchenDryFood": {"Base.Axe": 5}})
+        kept = zones.clean([{"name": "z", "ring": ring, "settings": {"loot_overrides": text}}])
+        self.assertEqual(json.loads(kept[0]["settings"]["loot_overrides"]), json.loads(text))
+        proj = type("P", (), {"to_px": staticmethod(lambda lat, lon: (lon, lat))})
+        lua = loot.render_zone_loot_lua("m", loot.build_zone_loot_rules(kept, proj, (0, 0), 300))
+        self.assertIn('["Base.Axe"] = 5.0000', lua)
+        for gone in ("VEHICLE_ITEMS", "GENERATOR_ITEMS"):
+            self.assertNotIn(gone, lua)
 
 
 if __name__ == "__main__":

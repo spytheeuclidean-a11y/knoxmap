@@ -807,8 +807,9 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
         near = on_pier(orig_line.buffer(width / 2, cap_style=2))
         start, end = orig_line.coords[0], orig_line.coords[-1]
         snap_shift = (0.0, 0.0)
+        backwards = False            # laid from the way's last point
         if not dry(start) and dry(end):
-            start, end = end, start
+            start, end, backwards = end, start, True
         elif not dry(start) and not dry(end) and placed_lines:
             # Find whichever endpoint was originally connected to an earlier pier
             # and snap it onto that pier's rotated line using normalized distance
@@ -825,6 +826,7 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
                         best = (d, (snapped.x, snapped.y), other, pt)
             if best is not None:
                 start, end, old_start = best[1], best[2], best[3]
+                backwards = old_start == orig_line.coords[-1]
                 snap_shift = (start[0] - old_start[0], start[1] - old_start[1])
         dx, dy = end[0] - start[0], end[1] - start[1]
         angle = square_turn(math.atan2(dy, dx))
@@ -832,7 +834,9 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
         heading = math.atan2(dy, dx) + angle
         end = (start[0] + reach * math.cos(heading), start[1] + reach * math.sin(heading))
         line = LineString([start, end])
-        placed_lines.append((orig_line, line))
+        # Both run the same way, or a finger 80% of the way out along a pier
+        # mapped from the sea end would be joined 20% of the way out.
+        placed_lines.append((LineString(orig_line.coords[::-1]) if backwards else orig_line, line))
         feat.geometry = [proj.to_latlon(*start), proj.to_latlon(*end)]
         if abs(snap_shift[0]) > 1e-6 or abs(snap_shift[1]) > 1e-6:
             from shapely.affinity import translate as _translate

@@ -136,6 +136,31 @@ class Railed(unittest.TestCase):
         self.assertTrue(plan.piers[0].intersects(plan.piers[1]),
                         "branching finger pier detached from spine pier")
 
+    def test_a_finger_joins_where_it_is_mapped_whichever_way_the_spine_is_drawn(self):
+        mid, y0, y1 = self.w // 2, self.h * 0.3, self.h * 0.9
+        spine = [self.proj.to_latlon(mid, y0), self.proj.to_latlon(mid + 25, y1)]
+        joint = (mid + 20, y0 + 0.8 * (y1 - y0))              # 80% of the way out
+        for points in (spine, spine[::-1]):
+            finger = OSMFeature(7, "way", {"man_made": "pier"},
+                                [self.proj.to_latlon(*joint),
+                                 self.proj.to_latlon(joint[0] + 30, joint[1] - 4)])
+            # A second finger off the end of the first, longer than it.
+            tip = OSMFeature(8, "way", {"man_made": "pier"},
+                             [self.proj.to_latlon(joint[0] + 64, joint[1] + 2),
+                              self.proj.to_latlon(joint[0] + 30, joint[1] - 4)])
+            plan = structures.Plan()
+            structures.plan_piers(
+                {"coastline": [_sea(self.proj)],
+                 "pier": [tip, finger, OSMFeature(6, "way", {"man_made": "pier"}, points)]},
+                self.proj, 1.0, lambda _f, _k: 3.0, plan)
+            x, y = self.proj.to_px(*finger.geometry[0])
+            self.assertAlmostEqual(x, mid, delta=1)
+            self.assertAlmostEqual(y, joint[1], delta=4)
+            end = self.proj.to_px(*finger.geometry[1])
+            self.assertAlmostEqual(end[1], y, delta=1)         # still runs out sideways
+            join = self.proj.to_px(*tip.geometry[0])
+            self.assertLess(abs(join[0] - end[0]) + abs(join[1] - end[1]), 1.5)
+
 
 class HutOnThePier(unittest.TestCase):
     def test_a_hut_wider_than_the_deck_stands_on_it_and_is_not_railed_through(self):
