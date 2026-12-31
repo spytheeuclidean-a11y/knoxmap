@@ -1,3 +1,18 @@
+## 1.8.8.1
+
+- **Fixed missing dividing walls in large buildings and mansions.** In
+  `knoxbuild/tbx.py`, every interior boundary shared by two different room IDs
+  with the same game `<room Name="...">` (such as `bathroom`/`bathroom`,
+  `hall`/`hall`, `office`/`office`, or `storage`/`storage`) is now emitted as
+  an explicit `<object type="wall">` carrying the room's `InteriorTile`, `Tile`,
+  and `InteriorTrim`, preventing `BuildingEd`/`PZWorldEd` from merging them and
+  dropping the wall.
+- **Fixed trees spawning inside building footprints and courtyard recesses.**
+  `knoxbuild/yards.py` now checks `TREE_CLEAR_TILES` clearance against
+  `occupied` in `_dress_non_home_surroundings()` and `_dress_open_yards()`, and
+  re-runs `_clear_trees_near_walls(veg, occ)` at the end of `paint_paths()`
+  after all planting passes finish.
+
 ## 1.8.8
 
 - **Switch between stable releases and unstable builds from the version menu** (#306).
