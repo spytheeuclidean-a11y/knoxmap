@@ -323,8 +323,13 @@ def only_missing(candidates: list[OSMFeature],
             try:
                 overlap = here.intersection(
                     unary_union([existing[i] for i in hits])).area
-            except Exception:  # noqa: BLE001 - one bad intersection must not drop all gap-fill buildings
-                continue
+            except Exception:  # noqa: BLE001 - fall back to pairwise intersection per neighbor
+                overlap = 0.0
+                for i in hits:
+                    try:
+                        overlap += here.intersection(existing[i]).area
+                    except Exception:  # noqa: BLE001 - skip only the bad neighbor polygon
+                        continue
             if overlap >= OVERLAP_SHARE * here.area:
                 continue
         kept.append(cand)

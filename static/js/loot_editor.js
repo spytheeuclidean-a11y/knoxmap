@@ -371,8 +371,12 @@
     if (!modal) return;
     $('leClose')?.addEventListener('click', closeLootEditor);
     $('leRefresh')?.addEventListener('click', async () => {
-      await ensureCatalog(true);
-      renderAll();
+      try {
+        await ensureCatalog(true);
+        renderAll();
+      } catch (err) {
+        $('leSourceNote').textContent = `Could not refresh loot catalog: ${err.message}`;
+      }
     });
     $('leGlobalSearch')?.addEventListener('input', renderGlobalAdd);
     $('leGlobalSearch')?.addEventListener('keydown', e => {

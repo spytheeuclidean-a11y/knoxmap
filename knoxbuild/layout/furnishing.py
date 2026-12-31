@@ -2039,10 +2039,6 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                     and r.kind == "kitchen"):
                 _kitchen_corner(plan, idx, slots, occupied, no_go, wishlist, side_rank,
                                 keeps_open)
-            if r.kind == "kitchen" and (
-                    getattr(interior, "plan_rules", None)
-                    or not any("table" in role for role, *_ in plan.furniture[start:])):
-                _kitchen_table(plan, idx, occupied, no_go, keeps_open)
         if studio:
             interiors.bed_against_wall(plan, idx, r, slots, occupied, no_go,
                                        pal.get("bed", "bed"), "nightstand", keeps_open, placement_rng)
@@ -2062,6 +2058,11 @@ def _furnish(plan: Plan, storey_rng: random.Random,
                 [x for x in wishlist if FR.priority(x, r.kind) != FR.ESSENTIAL
                  and not (_is_wall_piece(x) and x != SWITCH)], r.kind):
             place(role)
+        # Fallback table only after centre() and wishlist placement have run,
+        # so non-compact kitchens keep their planned table layout.
+        if r.kind == "kitchen" and not commercial_kitchen and not any(
+                "table" in role for role, *_ in plan.furniture[start:]):
+            _kitchen_table(plan, idx, occupied, no_go, keeps_open)
 
         if commercial_kitchen:
             # Steel counters, and no wall cupboards or microwave. A working

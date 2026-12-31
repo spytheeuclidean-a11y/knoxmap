@@ -539,11 +539,12 @@ function readSettings() {
       out[el.dataset.key] = el.checked ? 1 : 0;
       continue;
     }
-    // Blank means "whatever the preset says" rather than zero.
-    if (el.value.trim() !== '') {
-      out[el.dataset.key] = (el.tagName === 'SELECT' || el.type === 'text' || el.type === 'hidden')
-        ? el.value
-        : parseFloat(el.value);
+    // Blank means "whatever the preset says" rather than zero; keep string
+    // fields (like loot_overrides / building_mix) so clearing them is tracked.
+    if (el.tagName === 'SELECT' || el.type === 'text' || el.type === 'hidden') {
+      out[el.dataset.key] = el.value;
+    } else if (el.value.trim() !== '') {
+      out[el.dataset.key] = parseFloat(el.value);
     }
   }
   return out;

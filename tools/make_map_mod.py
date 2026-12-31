@@ -1162,9 +1162,15 @@ def package(project_dir: str, name: str, mod_id: str,
                 _settings = _Settings.from_dict(_json.load(_fh))
             _country = _regional.map_country(project_dir, os.path.basename(project_dir))
             loot_mults = _loot.write_loot_lua(mod_root, mod_id, _settings, country=_country)
-        loot_zone_count = _loot.write_zone_loot_lua(project_dir, mod_root, mod_id)
-    except Exception:  # noqa: BLE001 - optional loot multiplier Lua never blocks packaging
+    except Exception as exc:  # noqa: BLE001 - optional loot multiplier Lua never blocks packaging
+        print(f"warning: loot Lua skipped ({exc})")
         loot_mults = None
+    try:
+        from knoxbuild import loot as _loot
+        loot_zone_count = _loot.write_zone_loot_lua(project_dir, mod_root, mod_id)
+    except Exception as exc:  # noqa: BLE001 - optional zone loot Lua never blocks packaging
+        print(f"warning: zone loot Lua skipped ({exc})")
+        loot_zone_count = 0
     extra_names = [os.path.basename(e) for e in extras]
     if n_spawns:
         extra_names.append(f"spawnpoints.lua ({n_spawns} spawn points)")

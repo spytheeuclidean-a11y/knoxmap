@@ -380,30 +380,13 @@ ZONE_LOOT_KEYS = ("loot_overrides",)
 def build_zone_loot_rules(zones: list[dict], proj,
                           world_origin: tuple[int, int],
                           cell_size: int) -> list[dict]:
-    """Project drawn zones with non-default loot settings into world tile polygons."""
+    """Project drawn zones with `loot_overrides` into world tile polygons."""
     ox, oy = world_origin[0] * cell_size, world_origin[1] * cell_size
     rules: list[dict] = []
     for idx, zone in enumerate(zones):
         zset = zone.get("settings") or {}
-        if not any(k in zset for k in ZONE_LOOT_KEYS):
-            continue
-        density = max(0.0, min(3.0, float(zset.get("loot_density", 1.0))))
-        trim = bool(int(zset.get("trim_filler", 0) or 0))
-        paint = max(0.0, min(2.0, float(zset.get("loot_paint", 1.0))))
-        veh = max(0.0, min(3.0, float(zset.get("loot_vehicle_parts", 1.0))))
-        gen = max(0.0, min(3.0, float(zset.get("loot_generators", 1.0))))
-        if trim:
-            paint = min(paint, 0.25)
-            veh = max(veh, 1.75)
-            gen = max(gen, 1.75)
-        cats = {
-            c: round(max(0.0, min(3.0, float(zset.get(f"loot_{c}", 1.0)))), 3)
-            for c in CATEGORIES
-            if abs(float(zset.get(f"loot_{c}", 1.0)) - 1.0) > 1e-6
-        }
-        if (abs(density - 1.0) <= 1e-6 and abs(paint - 1.0) <= 1e-6
-                and abs(veh - 1.0) <= 1e-6 and abs(gen - 1.0) <= 1e-6
-                and not cats):
+        overrides = parse_loot_overrides(zset.get("loot_overrides"))
+        if not overrides:
             continue
         ring_px = []
         for lon, lat in zone.get("ring") or ():
@@ -419,17 +402,13 @@ def build_zone_loot_rules(zones: list[dict], proj,
             "min_x": min(xs), "max_x": max(xs),
             "min_y": min(ys), "max_y": max(ys),
             "poly": ring_px,
-            "density": round(density, 3),
-            "paint": round(paint, 3),
-            "vehicle_parts": round(veh, 3),
-            "generators": round(gen, 3),
-            "categories": cats,
+            "overrides": overrides,
         })
     return rules
 
 
 def render_zone_loot_lua(mod_id: str, rules: list[dict]) -> str | None:
-    """Return server Lua applying drawn loot zones in `OnFillContainer`."""
+    """Return server Lua applying drawn zone `loot_overrides` in `OnFillContainer`."""
     if not rules:
         return None
     lines = [
@@ -439,7 +418,13 @@ def render_zone_loot_lua(mod_id: str, rules: list[dict]) -> str | None:
     ]
     for r in rules:
         pts = ", ".join(f"{{ {x}, {y} }}" for x, y in r["poly"])
-        cat_kv = ", ".join(f"{k} = {v:.3f}" for k, v in sorted(r["categories"].items()))
+        ov_lines = []
+        for dist_id, item_map in sorted(r["overrides"].items()):
+            items_kv = ", ".join(
+                f"[{_lua_string(iid)}] = {float(w):.4f}"
+                for iid, w in sorted(item_map.items())
+            )
+            ov_lines.append(f"[{_lua_string(dist_id)}] = {{ {items_kv} }}")
         lines += [
             "table.insert(KnoxMapLootZones.zones, {",
             f"    id = {_lua_string(mod_id + '_' + r['id'])},",
@@ -447,11 +432,7 @@ def render_zone_loot_lua(mod_id: str, rules: list[dict]) -> str | None:
             f"    minX = {r['min_x']}, maxX = {r['max_x']},",
             f"    minY = {r['min_y']}, maxY = {r['max_y']},",
             f"    poly = {{ {pts} }},",
-            f"    density = {r['density']:.3f},",
-            f"    paint = {r['paint']:.3f},",
-            f"    vehicleParts = {r['vehicle_parts']:.3f},",
-            f"    generators = {r['generators']:.3f},",
-            f"    categories = {{ {cat_kv} }},",
+            f"    overrides = {{ {', '.join(ov_lines)} }},",
             "})",
         ]
     lines += [
@@ -497,48 +478,29 @@ def render_zone_loot_lua(mod_id: str, rules: list[dict]) -> str | None:
         "    if not okS or not sq then return end",
         "    local x, y = sq:getX(), sq:getY()",
         "    local z = zoneAt(x, y)",
-        "    if not z then return end",
+        "    if not z or not z.overrides then return end",
         "    local key = tostring(x) .. ',' .. tostring(y) .. ':' .. tostring(kind or '')",
         "    local done = ModData.getOrCreate('KnoxMapLootZones')",
         "    if done[key] then return end",
         "    done[key] = true",
         "    local items = container:getItems()",
         "    if not items then return end",
-        "    -- Paint trimming inside the zone",
-        "    if z.paint < 1.0 then",
-        "        for i = items:size() - 1, 0, -1 do",
-        "            local it = items:get(i)",
-        "            if it and string.find(tostring(it:getFullType() or ''), '^Base%.Paint') and ZombRandFloat(0, 1) > z.paint then",
-        "                container:Remove(it)",
-        "            end",
-        "        end",
-        "    end",
-        "    -- Overall density multiplier (remove when <1, duplicate within capacity when >1)",
-        "    local d = z.density",
-        "    if d < 1.0 then",
-        "        for i = items:size() - 1, 0, -1 do",
-        "            if ZombRandFloat(0, 1) > d then container:Remove(items:get(i)) end",
-        "        end",
-        "    elseif d > 1.0 and items:size() > 0 then",
-        "        local extra = math.floor(items:size() * (d - 1.0) + 0.5)",
-        "        local orig = items:size()",
-        "        for _ = 1, math.min(extra, 12) do",
-        "            local pick = items:get(ZombRand(orig))",
-        "            if pick and container:hasRoomFor(nil, pick:getWeight()) then",
-        "                container:AddItem(pick:getFullType())",
-        "            end",
-        "        end",
-        "    end",
-        "    -- Targeted vehicle parts / generator drops in garages, sheds, warehouses",
         "    local rn = string.lower(tostring(roomName or ''))",
-        "    if z.vehicleParts > 1.0 and (string.find(rn, 'garage') or string.find(rn, 'mechanic') or string.find(rn, 'gas')) then",
-        "        if ZombRandFloat(0, 1) < math.min(0.8, 0.25 * z.vehicleParts) then",
-        "            container:AddItem(VEHICLE_ITEMS[ZombRand(#VEHICLE_ITEMS) + 1])",
-        "        end",
-        "    end",
-        "    if z.generators > 1.0 and (string.find(rn, 'garage') or string.find(rn, 'shed') or string.find(rn, 'warehouse')) then",
-        "        if ZombRandFloat(0, 1) < math.min(0.5, 0.12 * z.generators) then",
-        "            container:AddItem(GENERATOR_ITEMS[ZombRand(#GENERATOR_ITEMS) + 1])",
+        "    for distName, itemMap in pairs(z.overrides) do",
+        "        if rn == '' or string.find(rn, string.lower(distName), 1, true) or string.find(string.lower(distName), rn, 1, true) then",
+        "            for itemId, w in pairs(itemMap) do",
+        "                if w <= 0 then",
+        "                    for i = items:size() - 1, 0, -1 do",
+        "                        local it = items:get(i)",
+        "                        local ft = it and tostring(it:getFullType() or '') or ''",
+        "                        if ft == itemId or ('Base.' .. ft) == itemId then",
+        "                            container:Remove(it)",
+        "                        end",
+        "                    end",
+        "                elseif ZombRandFloat(0, 1) < math.min(0.95, w * 0.15) then",
+        "                    container:AddItem(itemId)",
+        "                end",
+        "            end",
         "        end",
         "    end",
         "end",

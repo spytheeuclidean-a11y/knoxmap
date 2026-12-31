@@ -1038,12 +1038,19 @@ let zonePresets = [];      // the hand-built buildings a zone can draw from
 async function loadZoneMeta() {
   if (zoneMeta) return zoneMeta;
   try {
-    zoneMeta = await (await fetch('/api/zones')).json();
+    const res = await fetch('/api/zones');
+    const data = res.ok ? await res.json() : null;
+    if (data && Array.isArray(data.settings) && Array.isArray(data.styles)) {
+      zoneMeta = data;
+    } else {
+      zoneMeta = { settings: [], styles: [] };
+    }
   } catch {
     zoneMeta = { settings: [], styles: [] };
   }
   try {
-    zonePresets = (await (await fetch('/api/presets/buildings')).json()).presets || [];
+    const res = await fetch('/api/presets/buildings');
+    zonePresets = res.ok ? ((await res.json()).presets || []) : [];
   } catch {
     zonePresets = [];
   }

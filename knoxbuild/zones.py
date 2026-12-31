@@ -66,11 +66,19 @@ STYLE_KEY = "wall_style"
 PRESETS_KEY = "presets"
 
 
+# Non-numeric zone settings (validated as JSON strings, not in settings.LIMITS).
+STRING_OVERRIDABLE = frozenset({"loot_overrides"})
+
+
 def overridable() -> list[dict]:
     """The settings a zone may set, with their limits, for the window."""
     base = Settings().to_dict()
     out = []
     for name in OVERRIDABLE:
+        if name in STRING_OVERRIDABLE:
+            out.append({"id": name, "default": base[name],
+                        "type": "text", "int": False})
+            continue
         lo, hi = LIMITS[name]
         out.append({"id": name, "default": base[name],
                     "min": lo, "max": hi,
@@ -111,6 +119,14 @@ def clean(raw) -> list[dict]:
         values = {}
         for key, value in _table(item.get("settings")).items():
             if key not in OVERRIDABLE:
+                continue
+            if key in STRING_OVERRIDABLE:
+                if key == "loot_overrides":
+                    import json as _json
+                    from .loot import parse_loot_overrides
+                    parsed = parse_loot_overrides(value)
+                    if parsed:
+                        values[key] = _json.dumps(parsed, separators=(",", ":"), sort_keys=True)
                 continue
             try:
                 number = float(value)

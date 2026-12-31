@@ -446,8 +446,23 @@ def build_chunked(
 
         from .structures import build_structures
         rus_graves = map_region == "ru" and not settings.vanilla_tiles
+        struct_occ = None
+        if all_placements:
+            import numpy as np
+            mw = int(info.get("width_tiles") or info["cells_x"] * 300)
+            mh = int(info.get("height_tiles") or info["cells_y"] * 300)
+            struct_occ = np.zeros((mh, mw), dtype=bool)
+            for _name, px, py, pw, ph in (
+                (p.get("name"), int(p["x"]), int(p["y"]), int(p.get("w", 1)), int(p.get("h", 1)))
+                for p in all_placements if isinstance(p, dict) and "x" in p and "y" in p
+            ):
+                x0, y0 = max(0, px), max(0, py)
+                x1, y1 = min(mw, px + pw), min(mh, py + ph)
+                if x1 > x0 and y1 > y0:
+                    struct_occ[y0:y1, x0:x1] = True
         structure_placements, raised = build_structures(
-            out_dir, map_name, bdir, ru_monuments=rus_graves, region=map_region,
+            out_dir, map_name, bdir, ru_monuments=rus_graves,
+            region=map_region, occupied=struct_occ,
         )
         if structure_placements:
             all_placements.extend(structure_placements)

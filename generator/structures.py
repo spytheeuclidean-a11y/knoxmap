@@ -791,31 +791,41 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
         on_land = dry(line.coords[0]) or dry(line.coords[-1])
         open_piers.append((not on_land, -line.length, feat, rails, line))
 
-    # Anchor piers that leave dry land first (longest first) so branching
-    # marina finger piers can snap onto their rotated parent deck instead of
-    # drifting off into open water when each way turns independently.
-    open_piers.sort(key=lambda item: (item[0], item[1]))
-    for _wet, _neg_len, feat, rails, orig_line in open_piers:
+    # Anchor piers that leave dry land first (longest first), then iteratively
+    # attach wet piers that connect to any already-placed pier (so multi-hop
+    # marina branches never run before their parent deck).
+    land_piers = sorted((p for p in open_piers if not p[0]), key=lambda item: item[1])
+    wet_piers = sorted((p for p in open_piers if p[0]), key=lambda item: item[1])
+    ordered_piers = list(land_piers)
+    remaining_wet = list(wet_piers)
+
+    def _place_pier(item):
+        _wet, _neg_len, feat, rails, orig_line = item
         width = max(1.0, way_width(feat, "pier") / meters_per_tile)
         # One straight run square to the grid, from where it leaves the bank:
         # at its real few degrees off square it stepped like a road.
         near = on_pier(orig_line.buffer(width / 2, cap_style=2))
         start, end = orig_line.coords[0], orig_line.coords[-1]
+        snap_shift = (0.0, 0.0)
         if not dry(start) and dry(end):
             start, end = end, start
         elif not dry(start) and not dry(end) and placed_lines:
             # Find whichever endpoint was originally connected to an earlier pier
-            # and snap it onto that pier's rotated line so T-junctions stay joined.
+            # and snap it onto that pier's rotated line using normalized distance
+            # along the original parent line so T-junctions stay joined.
             best = None
+            old_start = start
             for pt, other in ((start, end), (end, start)):
                 p = Point(pt)
                 for p_orig, p_rot in placed_lines:
                     d = p.distance(p_orig)
                     if d <= join_reach and (best is None or d < best[0]):
-                        snapped = p_rot.interpolate(p_rot.project(p))
-                        best = (d, (snapped.x, snapped.y), other)
+                        frac = p_orig.project(p, normalized=True)
+                        snapped = p_rot.interpolate(frac, normalized=True)
+                        best = (d, (snapped.x, snapped.y), other, pt)
             if best is not None:
-                start, end = best[1], best[2]
+                start, end, old_start = best[1], best[2], best[3]
+                snap_shift = (start[0] - old_start[0], start[1] - old_start[1])
         dx, dy = end[0] - start[0], end[1] - start[1]
         angle = square_turn(math.atan2(dy, dx))
         reach = math.hypot(dx, dy)
@@ -824,17 +834,28 @@ def plan_piers(buckets: dict, proj, meters_per_tile: float, way_width,
         line = LineString([start, end])
         placed_lines.append((orig_line, line))
         feat.geometry = [proj.to_latlon(*start), proj.to_latlon(*end)]
+        if abs(snap_shift[0]) > 1e-6 or abs(snap_shift[1]) > 1e-6:
+            from shapely.affinity import translate as _translate
+            near = [(f, _translate(h, xoff=snap_shift[0], yoff=snap_shift[1])) for f, h in near]
         if abs(angle) > 1e-6:
             near = [(f, turn(f, h, angle, start)) for f, h in near]
-        # The shape, the line down it and how wide it is - the three things
-        # rail_water reads. Appending the shape by itself crashed the whole
-        # render on any map with a pier on it, and left the landward end
-        # unaccounted for even in principle: the line and the width are what
-        # tell that pass where the ends are, so that the end on the bank is
-        # the one left open.
         deck = take_in_huts(line.buffer(width / 2, cap_style=2), near)
         plan.water_rails.append((deck, line, width, False, rails))
         plan.piers.append(deck)
+
+    for item in ordered_piers:
+        _place_pier(item)
+    while remaining_wet:
+        pick_idx = None
+        for i, item in enumerate(remaining_wet):
+            orig_line = item[4]
+            pts = (Point(orig_line.coords[0]), Point(orig_line.coords[-1]))
+            if any(pt.distance(p_orig) <= join_reach for pt in pts for p_orig, _ in placed_lines):
+                pick_idx = i
+                break
+        if pick_idx is None:
+            pick_idx = 0
+        _place_pier(remaining_wet.pop(pick_idx))
 
 
 def pier_areas(plan: Plan, proj) -> list:

@@ -678,6 +678,7 @@ def _place_windows(building: "Building", kind: str | None,
             have = [e for e in front_edges if e in set(storey.windows)]
             spots = [e for e in front_edges
                      if e not in doors and e not in storey.party and e not in have
+                     and e not in storey.railing and e not in storey.open_edge
                      and (e[0], e[1]) not in on_corner]
             hung_over = set()
             while len(have) < want and spots:

@@ -491,7 +491,7 @@ def api_settings():
                               "landcover", "elevation", "hospitals", "winter_look",
                               "apartment_layout", "apartment_ground_floor", "gun_counter",
                               "firearms_policy")
-                           else "text" if f.name in ("region_override", "building_mix")
+                           else "text" if f.name in ("region_override", "building_mix", "loot_overrides")
                            else "int" if f.type in (int, "int") else "float")
                   for f in fields(Settings)},
         "options": {
