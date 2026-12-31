@@ -79,7 +79,10 @@ class PublicStalls(unittest.TestCase):
                 x, y = int(obj["x"]), int(obj["y"])
                 ox, oy = (x - 1, y) if obj["dir"] == "N" else (x, y - 1)
                 self.assertTrue(0 <= ox < plan.width and 0 <= oy < plan.height)
-                self.assertEqual(plan.grid[y][x], plan.grid[oy][ox])
+                # Inside one room, or between two the game gives one name: the
+                # wall it would leave out there is written down (tbx.render_tbx).
+                here, there = (plan.rooms[plan.grid[b][a] - 1].kind for a, b in ((x, y), (ox, oy)))
+                self.assertEqual(layout.ROOM_NAME.get(here, here), layout.ROOM_NAME.get(there, there))
 
     def test_homes_keep_regular_bathrooms(self):
         room = layout.Room(0, 0, 7, 5, kind="bathroom")

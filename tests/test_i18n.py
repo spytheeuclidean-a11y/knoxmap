@@ -19,7 +19,7 @@ class TranslationTemplates(unittest.TestCase):
             r'C:\Users\you\Zomboid', r'E: or E:\Games\Steam',
             'File → BMP To TMX → All Cells…', 'File → Generate Lots 8x8 → All Cells…',
             'leaflet-bar leaflet-control lasso-control', 'toast bad problem',
-            'Setup.bat', '1:1', 'Discord', 'USGS 3DEP', 'Geofabrik',
+            'Setup.bat', 'KnoxMapLoot.lua', '1:1', 'Discord', 'USGS 3DEP', 'Geofabrik',
             'Ctrl+Shift+Z', 'Overpass API', 'HIFLD', 'Ctrl+Z', 'ESA WorldCover',
         }
         english = {line.partition(' = ')[0].strip()

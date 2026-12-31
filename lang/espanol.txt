@@ -1268,3 +1268,4 @@ The in-game map (M) is missing. Install the map again. If it is still missing, s
 The selection limits where features are generated: = La selección delimita dónde se generan los elementos:
 Update the installed map with the latest compiled files = Actualizar el mapa instalado con los archivos de la última compilación
 Server configured: = Servidor configurado:
+Garages = Garajes

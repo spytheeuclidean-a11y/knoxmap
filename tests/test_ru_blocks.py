@@ -212,6 +212,8 @@ class OtherRegionsUnchanged(unittest.TestCase):
                 "4475c782fa741af53edeb338cd0db64b9cb771cbcd4cb5159258ffdb9394ac26",
                 # the classic block's street door goes into a lobby, not a flat
                 "fa88d4b64cbfa1b5216dbd862bfb95aad33f71e18d652a7c43b9ced93878abbb",
+                # a wall between two rooms of one game name; one table a kitchen, set last
+                "a8f7ea7dd4962bc0d0007d7b37e3c8acaa18367fda08d844c908dfd6fc2ceab2",
             },
         )
 

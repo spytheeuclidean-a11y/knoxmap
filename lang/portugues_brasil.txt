@@ -915,3 +915,4 @@ Installed {cells} cells to {modRoot}. Enable "{title}" in the game's Mods menu, 
 The selection limits where features are generated: = A seleção delimita onde os elementos são gerados:
 Update the installed map with the latest compiled files = Atualizar o mapa instalado com os arquivos da última compilação
 Server configured: = Servidor configurado:
+Garages = Garagens

@@ -115,7 +115,9 @@ class RussianSheds(unittest.TestCase):
 
 
 class Unchanged(unittest.TestCase):
-    """Values recorded from the code before the Russian branches went in."""
+    """Values recorded before the Russian branches went in. The streets again on
+    2026-12-31: no tree is planted near a wall any more (1.8.8.1), and what is
+    dressed after a tree left out draws other numbers."""
 
     def test_gb_and_default_unchanged(self):
         self.assertEqual(_h([yard_plan(6 + 10 * n, 6 + 7 * n) for n in range(12)]),
@@ -142,8 +144,8 @@ class Unchanged(unittest.TestCase):
                 self.assertEqual(sheds(country), before[country], country)
 
 
-STREETS = {("gb", False): "4c2306ebb0e82591", ("gb", True): "a1716cf9397b37f9",
-           (None, False): "7e93fc3285a615bd", (None, True): "768b9fd633b7bd95"}
+STREETS = {("gb", False): "e9c61fc9d72f3fd5", ("gb", True): "7f7e3621de335eed",
+           (None, False): "952b13c6aa7ff94b", (None, True): "dc0702f0c115eabf"}
 
 
 if __name__ == "__main__":

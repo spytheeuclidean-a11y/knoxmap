@@ -92,6 +92,8 @@ PRESET_ERRORS = (
 EXTRA_MESSAGES = (
     # The version menu's switch and tag: short words other lines have inside them.
     "Stable", "Unstable", "unstable",
+    # A heading in the Buildings settings, found only as part of longer lines.
+    "Garages",
     "Set percentages by building type, for example house=40 and shop=15. Leave blank to use the OpenStreetMap mix, or enter “preset” for a typical town. Unavailable shares go to other types. Types: house, apartment, shop, industrial, garage, farm, school, medical, police, church, civic, other.",
     '{count} tiles',
     '{rooms} rooms, {doors} doorways, {windows} windows, {furniture} things in them - as it will be built.',
