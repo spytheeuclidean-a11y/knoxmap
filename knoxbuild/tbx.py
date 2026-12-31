@@ -1172,7 +1172,7 @@ def render_tbx(plan: Plan | Building, name: str,
                         ("type", "wall"), ("length", length), ("InteriorTile", w_idx),
                         ("ExteriorTrim", 0), ("InteriorTrim", t_idx),
                         ("x", wx), ("y", wy), ("dir", "N" if d == "W" else "W"),
-                        ("Tile", w_idx)]) + "/>")
+                        ("Tile", 0)]) + "/>")
 
         # The three doors _widen_vehicle_entry cut into one wide opening are
         # still three door objects - BuildingEd has no object that spans more
