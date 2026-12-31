@@ -863,6 +863,11 @@ def _dress_non_home_surroundings(
         trees = 0
         for cx_, cy_ in tree_candidates:
             if (is_grass(cx_, cy_) and can_veg(cx_, cy_)
+                    and not any(
+                        0 <= cx_ + nx < w and 0 <= cy_ + ny < h and occupied[cy_ + ny, cx_ + nx]
+                        for nx in range(-TREE_CLEAR_TILES, TREE_CLEAR_TILES + 1)
+                        for ny in range(-TREE_CLEAR_TILES, TREE_CLEAR_TILES + 1)
+                    )
                     and not any(abs(cx_ - dx_) + abs(cy_ - dy_) <= 4 for dx_, dy_ in door_pts)
                     and all(
                         0 <= cx_ + nx < w and 0 <= cy_ + ny < h
@@ -1034,6 +1039,12 @@ def _dress_open_yards(
             if len(placed_trees) >= n_trees:
                 break
             if any(abs(tx - px_) + abs(ty - py_) < 5 for px_, py_ in placed_trees):
+                continue
+            if any(
+                0 <= tx + nx < w and 0 <= ty + ny < h and occupied[ty + ny, tx + nx]
+                for nx in range(-TREE_CLEAR_TILES, TREE_CLEAR_TILES + 1)
+                for ny in range(-TREE_CLEAR_TILES, TREE_CLEAR_TILES + 1)
+            ):
                 continue
             if can_grass(tx, ty) and clear_neighbors(tx, ty):
                 veg[ty, tx] = C.TREE_SMALL if yrng.random() < 0.65 else C.TREES
@@ -2588,6 +2599,9 @@ def paint_paths(out_dir: str, map_name: str, rows: list[dict], occupied,
         )
 
     if veg is not None:
+        # Clear any trees planted inside footprints or too close to walls by
+        # later passes (yard trees, dachas, non-home surroundings, open yards).
+        _clear_trees_near_walls(veg, occ)
         # No tree or bush grows in a doorway, driveway, or carport.
         for x, y in driveway_clear.union(fronts or ()):
             if 0 <= x < w and 0 <= y < h:
