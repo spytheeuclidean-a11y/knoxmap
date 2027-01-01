@@ -1,12 +1,31 @@
-## Unreleased
+## 1.8.8.2
 
-- **Piers mapped from the sea end keep their side piers.** A side pier near the
-  far end was joined near the shore instead.
-- **Italian bell towers keep off buildings and pitches on very large maps.**
+- **Fixed `1.8.8.1` dropping buildings during compile validation** (`5ffaebf`).
+  Explicit interior walls emitted between adjacent same-name rooms now set
+  `Tile="0"` instead of an `interior_walls` index, fixing the
+  `wall Tile is interior_walls, not exterior_walls` rejection that dropped
+  buildings before compile.
+- **Piers mapped from the sea end keep their side piers** (`9befe69`, `dd57984`).
+  A side pier near the far end was joined near the shore instead; pier huts now
+  translate with snapped finger piers, and multi-hop wet piers snap in order.
+- **Italian bell towers keep off buildings and pitches on very large maps**
+  (`9befe69`, `dd57984`).
 - **Kitchens in Russian flats have their table and chairs again**, and other
-  kitchens no longer get a second table.
+  kitchens no longer get a second table (`9befe69`, `dd57984`).
 - **The Zones tab opens again**, and asks once more if its settings could not be
-  read. Loot overrides are no longer offered there as a box for a number.
+  read. Loot overrides are no longer offered there as a box for a number, and
+  drawn-zone `loot_overrides` are wired without dead multiplier references
+  (`9befe69`, `dd57984`).
+- **Additional audit fixes & translations** (`dd57984`, `ed3b184`):
+  - Track adding/clearing blank text/hidden settings (incl. `loot_overrides`,
+    `building_mix`, `region_override`) on opened maps.
+  - Exclude `railing`/`open_edge` from narrow-terrace window spots; fall back to
+    pairwise intersections on Overture `TopologyException`.
+  - Classify `loot_overrides` as `"text"` in `/api/settings`, use `_map_dir()`
+    in `/api/forecast`, isolate loot/zone Lua writers in `make_map_mod.py`, and
+    guard `Refresh PZ` in `loot_editor.js`.
+  - Updated language templates/translations (`english.txt`, `russian.txt`,
+    `espanol.txt`, `portugues_brasil.txt`) and test baselines.
 
 ## 1.8.8.1
 
