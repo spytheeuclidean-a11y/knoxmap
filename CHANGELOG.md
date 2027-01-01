@@ -1,3 +1,19 @@
+## 1.8.8.3
+
+**Build your map again to get these fixes.**
+
+- **Fixed missing walls and floating doors on big maps** (`d0f863d`). When a
+  map has more rooms than the game can save, KnoxMap joins some of them, and
+  the walls between them went too, mostly in mansions and large Russian maps.
+  Those walls now stay, and none of them crosses a basement staircase.
+- **Russian maps without the Project Russia mod** no longer use the mod's wall
+  tiles for rooms, which showed as missing walls (`d0f863d`).
+- **Garages no longer take a wall off the house next door** (`d0f863d`). A
+  small garage is widened to fit a car only where the ground is free;
+  otherwise it keeps its mapped size.
+- **Balconies on Russian blocks keep their walls, rails and glass** where a
+  porch roof meets them (`d0f863d`).
+
 ## 1.8.8.2
 
 - **Fixed `1.8.8.1` dropping buildings during compile validation** (`5ffaebf`).
