@@ -111,6 +111,43 @@ class Garages(unittest.TestCase):
         self.assertEqual(a, b)
 
 
+class DetachedGarageBesideAHouse(unittest.TestCase):
+    """A garage is widened to five tiles to hold a car, but only onto free
+    ground: grown into the house next door, one of the two lost its walls."""
+
+    def test_no_room_of_a_garage_lies_in_the_building_next_door(self):
+        import xml.etree.ElementTree as ET
+        from collections import Counter
+
+        from knoxbuild.buildtiles import parse_tbx
+        from knoxbuild.settings import Settings
+        from tests.basement_town import build_town
+        from tools.selftest import box, way
+
+        garages = [way({"building": "garage"}, box(*b)) for b in (
+            (55, 112, 58, 118),                             # a tile off a house's west wall
+            (212, 140, 215, 146), (216, 140, 219, 146),     # two side by side
+            (300, 150, 303, 156))]                          # on its own
+        with TemporaryDirectory() as tmp:
+            out = build_town(os.path.join(tmp, "town"), Settings(seed=1, basement_share=0.0),
+                             extra=garages, compile_lots=False)
+            rooms, sizes = Counter(), []
+            for cell in ET.parse(os.path.join(out, "town.pzw")).getroot().iter("cell"):
+                for lot in cell.iter("lot"):
+                    with open(os.path.join(out, lot.get("map")), encoding="utf-8") as f:
+                        b = parse_tbx(f.read())
+                    x0 = int(cell.get("x")) * 300 + int(lot.get("x"))
+                    y0 = int(cell.get("y")) * 300 + int(lot.get("y"))
+                    grid = b.floors[0].rooms
+                    rooms.update((x0 + x, y0 + y) for y, row in enumerate(grid)
+                                 for x, r in enumerate(row) if r > 0)
+                    if {r.get("InternalName") for r in b.rooms} == {"garage"}:
+                        sizes.append((b.width, b.height))
+        self.assertEqual([p for p, n in rooms.items() if n > 1], [])
+        # One of each pair keeps its mapped size; the ones with room take a car.
+        self.assertEqual((sizes.count((3, 6)), sizes.count((5, 6))), (2, 2))
+
+
 class Drive(unittest.TestCase):
     def test_a_house_drive_starts_at_its_garage_door_not_its_front_door(self):
         with TemporaryDirectory() as directory:

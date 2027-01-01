@@ -653,6 +653,7 @@ pub fn compose(old: &mut Stack, mut new: Stack, room: bool) {
         // Keep an earlier building's wall (and its door, window, shutters,
         // trim and grime) when a roomless lot — a porch, deck or carport —
         // lays a floor beside it. The new floor goes underneath the wall.
+        // A balcony's front is painted tiles: low walls, rails and glass.
         let mut kept_wall = Vec::new();
         for item in old.drain(..) {
             if matches!(
@@ -667,7 +668,9 @@ pub fn compose(old: &mut Stack, mut new: Stack, room: bool) {
                     | "wall_grime_north"
                     | "openings"
                     | "curtains_nw"
-            ) {
+            ) || (item.0 == "painted"
+                && (structure(&item.1) || item.1.starts_with("fixtures_windows")))
+            {
                 kept_wall.push(item);
             }
         }
@@ -804,5 +807,55 @@ mod tests {
         );
         assert_eq!(square[0].1.as_ref(), "floors_exterior_tilesandstone_01_0");
         assert_eq!(square[6].1.as_ref(), "walls_detailing_02_2");
+    }
+
+    #[test]
+    fn a_roomless_floor_goes_under_the_balcony_front_it_meets() {
+        let mut square = vec![
+            ("floor", Tile::from("deck")),
+            ("painted", Tile::from("walls_exterior_house_low_01_24")),
+            ("painted", Tile::from("fencing_01_2")),
+            ("painted", Tile::from("fixtures_windows_white_17")),
+            ("painted", Tile::from("trashcontainers_01_24")),
+        ];
+        compose(
+            &mut square,
+            vec![("floor", Tile::from("roofs_01_22"))],
+            false,
+        );
+        assert_eq!(
+            square.iter().map(|(_, t)| t.as_ref()).collect::<Vec<_>>(),
+            [
+                "roofs_01_22",
+                "walls_exterior_house_low_01_24",
+                "fencing_01_2",
+                "fixtures_windows_white_17",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_lamp_or_plant_beside_a_mod_wall_stays() {
+        for wall in [
+            "RUS_Walls_house_08_1",
+            "RUS_Exterior_Walls_22_0",
+            "podjezd_walls_outside_1_1",
+            "location_trailer_01_3",
+        ] {
+            let mut square = vec![
+                ("walls_north", Tile::from(wall)),
+                ("wall_furniture_nw", Tile::from("lighting_outdoor_01_2")),
+            ];
+            compose(
+                &mut square,
+                vec![("painted", Tile::from("f_bushes_1_0"))],
+                false,
+            );
+            finish(&mut square);
+            assert_eq!(
+                square.iter().map(|(_, t)| t.as_ref()).collect::<Vec<_>>(),
+                [wall, "lighting_outdoor_01_2", "f_bushes_1_0"]
+            );
+        }
     }
 }

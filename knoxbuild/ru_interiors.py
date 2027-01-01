@@ -37,7 +37,8 @@ def ru_interior(has_mod: bool) -> InteriorProfile:
     if has_mod:
         for room, role, chance in RU_MOD_ADDS:
             wishlists["house"][room]["add"].append((role, chance))
-    return InteriorProfile(floors=dict(RU_FLOORS), wishlists=wishlists, walls=dict(RU_WALLS),
+    return InteriorProfile(floors=dict(RU_FLOORS), wishlists=wishlists,
+                           walls=dict(RU_WALLS) if has_mod else {},
                            plan_rules={s: dict(r) for s, r in RU_PLAN_RULES.items()},
                            placement={r: dict(v) for r, v in RU_PLACEMENT.items()
                                       if has_mod or not r.startswith("rus_")})

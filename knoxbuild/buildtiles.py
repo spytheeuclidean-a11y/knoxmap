@@ -527,6 +527,13 @@ WALL_CHANNELS = {"walls", "walls_west", "walls_north", "walls_se",
                  "openings", "curtains_nw"}
 
 
+def _stands(channel: str, tile: str) -> bool:
+    """Part of a wall. A balcony's front (ru_balconies.py) is painted tiles: low walls,
+    rails and the glass over them."""
+    return channel in WALL_CHANNELS or (
+        channel == "painted" and (_structure(tile) or tile.startswith("fixtures_windows")))
+
+
 def compose_lots(lots, on_footprint=None) -> dict[tuple[int, int, int], list[str]]:
     """Compose (building, x, y, base level) placements in project order.
 
@@ -554,7 +561,7 @@ def compose_lots(lots, on_footprint=None) -> dict[tuple[int, int, int], list[str
                     old = world.get(pos, [])
                     if "floor" in channels:     # a floor tile (a flat roof is one) takes the square
                         old = [item for item in new if item[0] == "floor"] + \
-                              [item for item in old if item[0] in WALL_CHANNELS]
+                              [item for item in old if _stands(*item)]
                         new = [item for item in new if item[0] != "floor"]
                         channels.discard("floor")
                     elif any(layer == "floor" for layer, _ in old):

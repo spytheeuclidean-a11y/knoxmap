@@ -11,7 +11,7 @@ from knoxbuild.audit import audit, basement_unreached
 from knoxbuild.basements import (BasementSpec, HOUSE_BASEMENTS, STAIR_ROOMS, Underground,
                                  _house_basement, _inside, basement_style,
                                  find_stair_spot, levels_for, plan_basement, render_basement, reserve, tier)
-from knoxbuild.buildtiles import parse_tbx
+from knoxbuild.buildtiles import level_layers, parse_tbx
 from knoxbuild.layout import _blocks as layout_blocks, build_building
 from knoxbuild.buildheader import placed_rooms
 from knoxbuild.settings import Settings
@@ -216,6 +216,38 @@ class Planning(unittest.TestCase):
             self.assertFalse([r for r in roles if r.startswith("coin_")], seed)
             self.assertLessEqual(roles.count("washer"), 1, seed)
         self.assertGreater(found, 0)
+
+    def test_a_thinned_house_keeps_no_wall_across_its_cellar_stairs(self):
+        """thin_building leaves the walls of the rooms it joins standing; one
+        ran across the stairs cut into the joined room."""
+        from knoxbuild.layout import _is_wall_piece, thin_building
+        from knoxbuild.layout.assemble import _wall_edge
+        from knoxbuild.tbx import render_tbx
+        cut = 0
+        for seed in range(30):
+            parent = build_building(24, 18, levels=2, kind="house", seed=seed, street="S")
+            thin_building(parent, len(parent.rooms) // 2)
+            g = parent.storeys[0]
+            kept = set(g.kept_walls)
+            b = plan_basement(parent, house_spec(parent), seed, Settings())
+            if b is None:
+                continue
+            _g, _n, _top, cells, _doors = self.stair_room(parent, b)
+            across = {(x, y, d) for x, y, d in kept
+                      if {(x, y), (x, y - 1) if d == "N" else (x - 1, y)} <= cells}
+            cut += bool(across)
+            self.assertFalse(across & g.kept_walls, seed)
+            # Nothing is left hanging where the wall was.
+            hung = [f for f in g.furniture if _is_wall_piece(f[0])
+                    and _wall_edge(*f[1:4]) in across]
+            self.assertEqual(hung, [], seed)
+            self.assertFalse(across & g.wall_pieces, seed)
+            self.assertEqual(kept - across, g.kept_walls, seed)
+            layers = level_layers(parse_tbx(render_tbx(parent, "t")), 0)
+            for x, y, d in across:
+                walls = {"walls", "walls_west" if d == "W" else "walls_north"}
+                self.assertFalse(walls & {c for c, _t in layers[(x, y)]}, (seed, x, y, d))
+        self.assertGreater(cut, 0)
 
     def stair_room(self, parent, b):
         """The ground floor's room holding the flight's top squares, its

@@ -181,7 +181,8 @@ class QuadrantBuildTests(unittest.TestCase):
 
     def _seam_town(self, tmp, spans):
         """A 4x4-cell map built in four parts, with a 16-tile-deep house over
-        each (x0, x1) given relative to the seam between parts 0 and 1.
+        each (x0, x1) given relative to the seam between parts 0 and 1; a third
+        item is its building tag, if not a house.
         Returns the placements CSV rows and the .pzw text."""
         south, west = 40.0, 20.0
         dlat = 1050 / 111320.0
@@ -192,11 +193,11 @@ class QuadrantBuildTests(unittest.TestCase):
         proj = Projector.build(south, west, south + dlat, west + dlon, 1.0)
         seam = chunked_build._quadrant_boxes(4, 4, proj.width, proj.height)[2][1][1]
         road_y = proj.to_px(south + 0.5 * dlat, west)[1]
-        for idx, (x0, x1) in enumerate(spans, 2):
+        for idx, (x0, x1, *tag) in enumerate(spans, 2):
             x0, x1, y0, y1 = seam + x0, seam + x1, road_y - 30, road_y - 14
             ring = [proj.to_latlon(x, y) for x, y in
                     [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]]
-            feats.append(OSMFeature(idx, "way", {"building": "house"}, ring))
+            feats.append(OSMFeature(idx, "way", {"building": tag[0] if tag else "house"}, ring))
         renderer.render(feats, south, west, south + dlat, west + dlon,
                         meters_per_tile=1.0, output_dir=tmp, map_name="qmap")
         placement.save(tmp, (0, 0), standalone_flag=True)
@@ -223,6 +224,14 @@ class QuadrantBuildTests(unittest.TestCase):
             overlap_x = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
             overlap_y = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
             self.assertFalse(overlap_x > 0 and overlap_y > 0, f"lots overlap: {a} {b}")
+
+    def test_a_garage_widened_over_a_seam_is_built_around(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows, _pzw = self._seam_town(tmp, [(-4, 0, "garage"), (0, 20)])
+            at = {r["building"]: r for r in rows}
+            garage = parse_tbx(Path(tmp, "buildings", at["garage"]["file"]).read_text(encoding="utf-8"))
+            self.assertEqual(garage.width, 5)
+            self.assertLessEqual(int(at["garage"]["tile_x"]) + garage.width, int(at["house"]["tile_x"]))
 
     def test_house_centred_past_a_seam_with_its_corner_before_it_is_kept(self):
         # Part 1 builds this house (its centre is past the seam), but its lot's

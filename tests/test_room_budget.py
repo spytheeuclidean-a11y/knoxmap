@@ -53,13 +53,62 @@ class ThinningOneStorey(unittest.TestCase):
         self.assertEqual(owned, set(range(1, len(plan.rooms) + 1)))
 
     def test_the_walls_doors_and_windows_stay_where_they_were(self):
-        plan = self.house()
+        from knoxbuild import buildtiles, tbx
+        from tools import validate_tbx
+
+        building = build_building(28, 18, levels=2, seed=5, kind="house")
+        plan = building.storeys[0]
         doors, windows = list(plan.doors), list(plan.windows)
         furniture = list(plan.furniture)
-        layout.thin_plan(plan, 6)
+        # Every interior room-boundary edge present before thinning must still
+        # produce a wall tile after thinning.
+        def room_at(grid, x, y):
+            return grid[y][x] if 0 <= x < len(grid[0]) and 0 <= y < len(grid) else 0
+
+        before_edges = set()
+        skip = set(plan.open_edge) | set(plan.railing) | set(getattr(plan, "garage_door_tiles", ()))
+        for y in range(plan.height):
+            for x in range(plan.width):
+                r = room_at(plan.grid, x, y)
+                if not r:
+                    continue
+                if x > 0 and room_at(plan.grid, x - 1, y) not in (0, r) and (x, y, "W") not in skip:
+                    before_edges.add((x, y, "W"))
+                if y > 0 and room_at(plan.grid, x, y - 1) not in (0, r) and (x, y, "N") not in skip:
+                    before_edges.add((x, y, "N"))
+
+        merged = layout.thin_building(building, 8)
+        self.assertGreater(merged, 0)
         self.assertEqual(plan.doors, doors)
         self.assertEqual(plan.windows, windows)
         self.assertEqual(plan.furniture, furniture)
+        self.assertTrue(plan.kept_walls)
+
+        xml = tbx.render_tbx(building, "thinned_mansion")
+        with tempfile.NamedTemporaryFile("w", suffix=".tbx", delete=False, encoding="utf-8") as tf:
+            tf.write(xml)
+            tf_path = tf.name
+        try:
+            self.assertEqual(validate_tbx.check(tf_path), [])
+        finally:
+            os.unlink(tf_path)
+
+        tb = buildtiles.parse_tbx(xml)
+        layers = buildtiles.level_layers(tb, 0)
+        for x, y, d in before_edges:
+            ch_want = ("walls", "walls_west" if d == "W" else "walls_north")
+            self.assertTrue(
+                any(ch in ch_want and tn for ch, tn in layers.get((x, y), [])),
+                f"thinned building lost {d} wall at ({x}, {y}): {layers.get((x, y), [])}",
+            )
+        for x, y, d in doors:
+            if (x, y, d) in getattr(plan, "garage_door_tiles", ()):
+                continue
+            ch_want = ("walls", "walls_west" if d == "W" else "walls_north")
+            self.assertTrue(
+                any(ch in ch_want and tn for ch, tn in layers.get((x, y), [])),
+                f"thinned building has floating door ({x}, {y}, {d}): {layers.get((x, y), [])}",
+            )
 
     def test_a_plan_drawn_by_hand_is_left_alone(self):
         plan = self.house()

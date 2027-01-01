@@ -331,6 +331,18 @@ class AdditionalBuildingRulesTests(unittest.TestCase):
             tiles = compose_lots([(house, 0, 0, 0), (porch, 4, 1, 0)])[(4, 1, 0)]
         self.assertEqual(tiles, ["porch_floor", "ew_0", "tr_0", "gr_0", "porch_post"])
 
+    def test_a_porch_roof_goes_under_the_balcony_front_it_meets(self):
+        from knoxbuild.buildtiles import compose_lots
+
+        balcony, porch = (parse_tbx(tbx(1, 1, [(grid(1, 1, fill=0), [])])) for _ in range(2))
+        front = ["walls_exterior_house_low_01_24", "fencing_01_2", "fixtures_windows_white_17"]
+        stacks = {id(balcony): {(0, 0): [("floor", "deck")] + [("painted", t) for t in front]
+                                + [("painted", "trashcontainers_01_24")]},
+                  id(porch): {(0, 0): [("floor", "roofs_01_22")]}}
+        with mock.patch("knoxbuild.buildtiles.level_layers", side_effect=lambda b, z: stacks[id(b)]):
+            tiles = compose_lots([(balcony, 0, 0, 1), (porch, 0, 0, 1)])[(0, 0, 1)]
+        self.assertEqual(tiles, ["roofs_01_22", *front])
+
 
 if __name__ == "__main__":
     unittest.main()

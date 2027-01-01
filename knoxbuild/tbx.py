@@ -1131,40 +1131,52 @@ def render_tbx(plan: Plan | Building, name: str,
                     ("x", x), ("y", y), ("dir", "N" if d == "W" else "W"),
                     ("Tile", band_idx)]) + "/>")
 
-        # When two adjacent rooms share the same game Name (e.g. bathroom next
-        # to bathroom or hall next to hall in a large mansion), BuildingEd /
-        # PZWorldEd can merge them by name and drop the dividing wall. Emit
-        # explicit wall objects along those shared edges so every compiler
-        # keeps the wall.
+        # Emit explicit wall objects wherever room adjacency alone will not
+        # keep a dividing wall:
+        # 1. Adjacent rooms sharing the same game Name (e.g. bathroom next to
+        #    bathroom or hall next to hall), which BuildingEd / PZWorldEd can
+        #    merge by name.
+        # 2. Walls preserved by thin_plan() (`storey.kept_walls`) when two
+        #    rooms were merged in the grid to stay within PZ's 10 MB save
+        #    buffer, so doors and wall furniture keep their walls.
         if storey.rooms:
             from .layout import ROOM_NAME
-            skip_same = set(storey.railing) | set(storey.open_edge)
+            skip_explicit = (set(storey.railing) | set(storey.open_edge)
+                             | set(getattr(storey, "garage_door_tiles", ())))
+            seen_explicit: set[tuple[int, int, str]] = set()
             by_style: dict[tuple[int, int], list[tuple[int, int, str]]] = {}
             sh, sw = len(storey.grid), len(storey.grid[0]) if storey.grid else 0
+
+            def _add_explicit_wall(gx: int, gy: int, side: str, room_id: int) -> None:
+                edge = (gx, gy, side)
+                if edge in skip_explicit or edge in seen_explicit:
+                    return
+                seen_explicit.add(edge)
+                ra = storey.rooms[room_id - 1]
+                w_idx = flat_walls.get(id(ra), room_wall.get(ra.kind, interior_idx))
+                t_idx = C.INTERIOR_WALL_TRIM if ra.kind in trimmed else 0
+                by_style.setdefault((w_idx, t_idx), []).append(edge)
+
             for gy in range(sh):
                 row = storey.grid[gy]
                 for gx in range(sw):
                     a = row[gx]
                     if not a:
                         continue
-                    ra = storey.rooms[a - 1]
-                    na = ROOM_NAME.get(ra.kind, ra.kind)
+                    na = ROOM_NAME.get(storey.rooms[a - 1].kind, storey.rooms[a - 1].kind)
                     if gx > 0:
                         b = row[gx - 1]
                         if b and b != a and ROOM_NAME.get(storey.rooms[b - 1].kind, storey.rooms[b - 1].kind) == na:
-                            edge = (gx, gy, "W")
-                            if edge not in skip_same:
-                                w_idx = flat_walls.get(id(ra), room_wall.get(ra.kind, interior_idx))
-                                t_idx = C.INTERIOR_WALL_TRIM if ra.kind in trimmed else 0
-                                by_style.setdefault((w_idx, t_idx), []).append(edge)
+                            _add_explicit_wall(gx, gy, "W", a)
                     if gy > 0:
                         b = storey.grid[gy - 1][gx]
                         if b and b != a and ROOM_NAME.get(storey.rooms[b - 1].kind, storey.rooms[b - 1].kind) == na:
-                            edge = (gx, gy, "N")
-                            if edge not in skip_same:
-                                w_idx = flat_walls.get(id(ra), room_wall.get(ra.kind, interior_idx))
-                                t_idx = C.INTERIOR_WALL_TRIM if ra.kind in trimmed else 0
-                                by_style.setdefault((w_idx, t_idx), []).append(edge)
+                            _add_explicit_wall(gx, gy, "N", a)
+            for gx, gy, side in sorted(getattr(storey, "kept_walls", ())):
+                if 0 <= gx < sw and 0 <= gy < sh:
+                    a = storey.grid[gy][gx]
+                    if a:
+                        _add_explicit_wall(gx, gy, side, a)
             for (w_idx, t_idx), edges in sorted(by_style.items()):
                 for d, fixed, start, length in _edge_runs(edges):
                     wx, wy = (fixed, start) if d == "W" else (start, fixed)

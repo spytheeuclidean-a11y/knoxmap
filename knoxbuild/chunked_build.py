@@ -392,6 +392,8 @@ def build_chunked(
             for x0, y0, mask, storeys, kind in stitch.get("peopled", ()):
                 all_peopled.append((x0 + hx0, y0 + hy0, mask, storeys, kind))
                 taken.append((x0 + hx0, y0 + hy0, mask))
+            taken.extend((x0 + hx0, y0 + hy0, mask)
+                         for x0, y0, mask in stitch.get("grown_garages", ()))
             for x0, y0, x1, y1 in stitch.get("pitches", ()):
                 pitches.append((x0 + hx0, y0 + hy0, np.ones((y1 - y0, x1 - x0), dtype=bool)))
             for ring, kind, name in stitch.get("outlines", ()):

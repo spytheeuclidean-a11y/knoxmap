@@ -552,7 +552,8 @@ def _wall_off(ground, squares: list[tuple[int, int]], door: tuple[int, int, str]
     """Make `squares` a hall of their own, of the same flat as the room they
     are cut from, with `door` into that room. Returns what has to be cleared
     of furniture: the hall, and the squares either side of its door."""
-    from .layout import Room
+    from .layout import Room, _cells_for, _is_wall_piece
+    from .layout.assemble import _wall_edge
     a, b = squares[0]
     was = ground.rooms[ground.grid[b][a] - 1]
     xs, ys = [p[0] for p in squares], [p[1] for p in squares]
@@ -561,6 +562,17 @@ def _wall_off(ground, squares: list[tuple[int, int]], door: tuple[int, int, str]
     for x, y in squares:
         ground.grid[y][x] = len(ground.rooms)
     ground.doors.append(door)
+    # A wall thin_plan() kept inside the room would stand across the stairs:
+    # it goes, and what hung on it with it.
+    inside = set(squares)
+    across = {(x, y, d) for x, y, d in ground.kept_walls
+              if {(x, y), (x, y - 1) if d == "N" else (x - 1, y)} <= inside}
+    if across:
+        ground.kept_walls -= across
+        ground.wall_pieces -= across
+        ground.furniture = [f for f in ground.furniture if not _is_wall_piece(f[0])
+                            or not any(_wall_edge(cx, cy, f[3]) in across
+                                       for cx, cy in _cells_for(*f))]
     x, y, e = door
     return set(squares) | {(x, y), (x, y - 1) if e == "N" else (x - 1, y)}
 

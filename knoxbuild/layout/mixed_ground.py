@@ -216,7 +216,7 @@ def _join_floor(width, height, level, sections, profile, party, flat_seed):
                                      for e, allowed in src.entrance_limits.items())
         floor.blocked_entrances.update(_edge_at(e, dx, dy) for e in src.blocked_entrances)
         floor.furniture.extend((role, x + dx, y + dy, d) for role, x, y, d in src.furniture)
-        for key in ("railing", "open_edge", "wall_pieces"):
+        for key in ("railing", "open_edge", "wall_pieces", "kept_walls"):
             getattr(floor, key).update(_edge_at(e, dx, dy) for e in getattr(src, key))
         for key in ("holes", "void", "sleeve", "public_path", "stair_steps", "clear_access"):
             getattr(floor, key).update((x + dx, y + dy) for x, y in getattr(src, key))

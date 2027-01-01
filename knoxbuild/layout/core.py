@@ -107,6 +107,10 @@ class Plan:
     # it the edge falls back to the building's exterior wall, and the way off
     # the escalator came out bricked up.
     open_edge: set = field(default_factory=set)
+    # Interior walls whose separating rooms were merged by thin_plan(): keeping
+    # them as explicit wall objects lets doors and wall furniture keep their
+    # walls even after the room count is trimmed for the game's save buffer.
+    kept_walls: set[tuple[int, int, str]] = field(default_factory=set)
     # The stair shaft, as (x0, y0, x1, y1) inclusive, identical on every
     # storey of a building. Painted last so it is always exactly one room.
     core: tuple[int, int, int, int] | None = None

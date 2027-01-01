@@ -1389,21 +1389,73 @@ def _make_thin_batch(pairs: list[tuple]) -> list[tuple]:
     return [_make_one(job, limit) for job, limit in pairs]
 
 
+def _worker_tile_flags() -> tuple[bool | None, bool | None, bool | None]:
+    """Current process-level mod-tile gates to propagate into spawned workers."""
+    from .layout import furnishing as _F
+    return (
+        _F._ERIKA_ALLOWED[0] if _F._ERIKA_ALLOWED else None,
+        _F._MELOS_ALLOWED[0] if _F._MELOS_ALLOWED else None,
+        _F._PROJECT_RUSSIA_ALLOWED[0] if _F._PROJECT_RUSSIA_ALLOWED else None,
+    )
+
+
+def _init_worker(erika: bool | None, melos: bool | None, project_russia: bool | None) -> None:
+    """Apply the parent's mod-tile settings inside a spawned worker process."""
+    from .layout import furnishing as _F
+    if erika is not None:
+        _F._ERIKA_ALLOWED[:] = [bool(erika)]
+        _F._ERIKA.clear()
+    if melos is not None:
+        _F._MELOS_ALLOWED[:] = [bool(melos)]
+        _F._MELOS.clear()
+    if project_russia is not None:
+        _F.use_project_russia_tiles(project_russia)
+
+
+def _garage_growth(jobs: list[tuple], decided: list[tuple], occupied: np.ndarray) -> list:
+    """Keep garages from being widened into the building next door.
+
+    build_building widens a rectangular garage to five tiles each way to hold a
+    car. One whose extra tiles are not free is given its whole mask, in place,
+    which holds it to its mapped size. Returns the widened ones as (x0, y0, mask)."""
+    claimed = occupied.copy()
+    grown = []
+    for j, (job, d) in enumerate(zip(jobs, decided)):
+        x, y, w, h = d[2:6]
+        gw, gh = max(w, 5), max(h, 5)
+        if job[5] != "garage" or job[6] is not None or job[19] or (gw, gh) == (w, h):
+            continue
+        box = claimed[y:y + gh, x:x + gw]
+        if box.shape == (gh, gw) and box.sum() == box[:h, :w].sum():
+            box[:] = True
+            grown.append((x, y, np.ones((gh, gw), dtype=bool)))
+        else:
+            jobs[j] = job[:6] + ([[True] * w for _ in range(h)],) + job[7:]
+    return grown
+
+
 class Workers:
     """The worker processes, kept from one part of a big map to the next:
     starting them again for each part cost it several seconds of nothing."""
 
     def __init__(self):
         self.pool = None
+        self._flags = None
 
     def start(self, count: int):
         from concurrent.futures import ProcessPoolExecutor
+        flags = _worker_tile_flags()
+        if self.pool is not None and self._flags != flags:
+            self.close()
         if self.pool is None:
-            self.pool = ProcessPoolExecutor(max_workers=count)
+            self.pool = ProcessPoolExecutor(
+                max_workers=count, initializer=_init_worker, initargs=flags,
+            )
+            self._flags = flags
         return self.pool
 
     def close(self, wait: bool = True) -> None:
-        pool, self.pool = self.pool, None
+        pool, self.pool, self._flags = self.pool, None, None
         if pool is not None:
             pool.shutdown(wait=wait, cancel_futures=not wait)
 
@@ -2304,6 +2356,8 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
 
     say("Fitting the buildings together", 0.04)
 
+    grown_garages = _garage_growth(jobs, decided, occupied)
+
     # Walls shared with the building next door, now every building has its
     # tiles: no window, shop window or door goes in one, up to the height of
     # the neighbour. Laid out on its own footprint, a terrace of shops had
@@ -2885,6 +2939,7 @@ def build(out_dir: str, seed: int | None = None, min_size: int | None = None,
             "left_out": left_out,
             "layout_audit": audit_report,
             "peopled": peopled,
+            "grown_garages": grown_garages,
             "pitches": [box for box, _fenced in pitches.boxes] if pitches else [],
             "outlines": outlines,
             "gunshops": gunshops,

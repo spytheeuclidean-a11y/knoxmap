@@ -3,6 +3,7 @@ import random
 import re
 import unittest
 from dataclasses import replace
+from unittest import mock
 
 from knoxbuild import catalog, layout, ru_interiors
 from knoxbuild.layout import build_building
@@ -795,28 +796,71 @@ class WallTests(unittest.TestCase):
 
     def test_wall_for_is_none_without_a_profile_or_a_kind(self):
         self.assertIsNone(ru_interiors.wall_for(None, "kitchen", "s"))
-        self.assertIsNone(ru_interiors.wall_for(ru_interiors.ru_interior(False), "bathroom", "s"))
+        self.assertIsNone(ru_interiors.wall_for(ru_interiors.ru_interior(True), "bathroom", "s"))
+        self.assertIsNone(ru_interiors.wall_for(ru_interiors.ru_interior(False), "kitchen", "s"))
+        self.assertIsNone(ru_interiors.wall_for(ru_interiors.ru_interior(False), "livingroom", "s"))
 
     def test_wall_for_is_stable_and_shared_by_a_prefix(self):
-        ru = ru_interiors.ru_interior(False)
+        ru = ru_interiors.ru_interior(True)
         self.assertEqual(ru_interiors.wall_for(ru, "bedroom", "f1"),
                          ru_interiors.wall_for(ru, "livingroom", "f1"))
         self.assertEqual(ru_interiors.wall_for(ru, "kitchen", "f1"),
                          ru_interiors.wall_for(ru, "hall", "f1"))
 
     def test_flats_get_wallpaper_and_a_panelled_kitchen(self):
-        text = _built("apartment", 24, 12, 5, ru_interiors.ru_interior(False))
+        text = _built("apartment", 24, 12, 5, ru_interiors.ru_interior(True))
         self.assertTrue(self._walls(text, "kitchen"), text[:200])
         for tile in self._walls(text, "kitchen"):
             self.assertTrue(tile.startswith("podjezd_walls_loz"), tile)
         for tile in self._walls(text, "bedroom"):
             self.assertTrue(tile.startswith("RUS_Interior_Walls_2"), tile)
 
+    def test_no_mod_never_emits_project_russia_wall_sheets(self):
+        for kind, w, h, levels in (("apartment", 24, 12, 5), ("house", 14, 10, 2)):
+            text = _built(kind, w, h, levels, ru_interiors.ru_interior(False))
+            self.assertFalse(catalog.uses_project_russia(text.encode("utf-8")), kind)
+
     def test_bathroom_walls_are_left_as_they_were(self):
         ru, base = (_built("apartment", 24, 12, 5, i)
-                    for i in (ru_interiors.ru_interior(False), None))
+                    for i in (ru_interiors.ru_interior(True), None))
         for tile in self._walls(ru, "bathroom"):
             self.assertFalse(str(tile).startswith(("podjezd", "RUS_Interior")), tile)
+
+    def test_a_lamp_or_plant_beside_a_ru_wall_stays(self):
+        """Counting the mod's wall sheets as structure took every lamp and
+        plant off their squares, and saved no wall."""
+        from knoxbuild import buildtiles
+        house = buildtiles.Building(1, 1, {}, [], [], [buildtiles.Floor([[0]])])
+        for wall in ("RUS_Walls_house_08_1", "RUS_Exterior_Walls_22_0",
+                     "podjezd_walls_outside_1_1", "location_trailer_01_3"):
+            for prop in ("lighting_outdoor_01_2", "f_bushes_1_0"):
+                stack = {(0, 0): [("walls_north", wall), ("wall_furniture_nw", prop)]}
+                with mock.patch.object(buildtiles, "level_layers", return_value=stack):
+                    self.assertEqual(buildtiles.compose_lots([(house, 0, 0, 0)])[(0, 0, 0)],
+                                     [wall, prop])
+
+    def test_workers_propagate_mod_tile_flags_across_spawn(self):
+        from knoxbuild import build as B
+        from knoxbuild.layout import furnishing as F
+        saved = (list(F._ERIKA_ALLOWED), list(F._MELOS_ALLOWED), list(F._PROJECT_RUSSIA_ALLOWED))
+        w = B.Workers()
+        try:
+            F.use_mod_tiles(False)
+            F.use_project_russia_tiles(False)
+            pool = w.start(1)
+            self.assertEqual(pool.submit(B._worker_tile_flags).result(), (False, False, False))
+            F.use_project_russia_tiles(True)
+            pool2 = w.start(1)
+            self.assertIsNot(pool2, pool)
+            self.assertEqual(pool2.submit(B._worker_tile_flags).result(), (False, False, True))
+        finally:
+            w.close()
+            F._ERIKA_ALLOWED[:] = saved[0]
+            F._ERIKA.clear()
+            F._MELOS_ALLOWED[:] = saved[1]
+            F._MELOS.clear()
+            F._PROJECT_RUSSIA_ALLOWED[:] = saved[2]
+            F._PROJECT_RUSSIA.clear()
 
 
 if __name__ == "__main__":

@@ -871,6 +871,19 @@ def thin_plan(plan: Plan, limit: int) -> int:
         if best is None:
             break                      # nothing left that may be joined
         keep, gone = (best[1], best[2]) if best[1] < best[2] else (best[2], best[1])
+        pair = (keep, gone)
+        skip_edges = plan.open_edge | plan.railing
+        for y in range(plan.height):
+            row = plan.grid[y]
+            for x in range(plan.width):
+                cur = row[x]
+                if cur not in pair:
+                    continue
+                other = gone if cur == keep else keep
+                if x > 0 and row[x - 1] == other and (x, y, "W") not in skip_edges:
+                    plan.kept_walls.add((x, y, "W"))
+                if y > 0 and plan.grid[y - 1][x] == other and (x, y, "N") not in skip_edges:
+                    plan.kept_walls.add((x, y, "N"))
         for y in range(plan.height):
             row = plan.grid[y]
             for x in range(plan.width):
